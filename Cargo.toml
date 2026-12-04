@@ -1,0 +1,62 @@
+# Capitaine: one package per part of the app, in crates/ (see README, Architecture).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/capitaine"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+# The oldest Rust known to build everything (GPUI needs recent library features).
+rust-version = "1.100"
+license = "MIT"
+authors = ["Lucas Burlot"]
+repository = "https://github.com/lucas-burlot/Capitaine"
+
+[workspace.dependencies]
+# The app's own packages.
+store = { path = "crates/store" }
+agents = { path = "crates/agents" }
+ui = { path = "crates/ui" }
+git = { path = "crates/git" }
+git_ui = { path = "crates/git_ui" }
+terminal = { path = "crates/terminal" }
+chat = { path = "crates/chat" }
+files = { path = "crates/files" }
+pages = { path = "crates/pages" }
+
+gpui-kit = { version = "0.12", features = ["tree-sitter-languages"] }
+alacritty_terminal = "0.26"
+portable-pty = "0.9"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+uuid = { version = "1", features = ["v4"] }
+log = "0.4"
+env_logger = "0.11"
+async-channel = "2"
+parking_lot = "0.12"
+base64 = "0.22"
+notify-rust = "4"
+similar = "2"
+trash = "5"
+rust-embed = "8"
+ureq = { version = "2", features = ["json"] }
+sha2 = "0.10"
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[profile.dev]
+# GPUI is slow in debug builds: optimise the dependencies, keep our own code fast to compile.
+opt-level = 0
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

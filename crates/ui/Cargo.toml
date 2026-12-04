@@ -1,0 +1,19 @@
+[package]
+name = "ui"
+description = "Palette, icônes (de l'app et des fichiers), glisser-déposer et utilitaires partagés par les vues"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+gpui-kit.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+alacritty_terminal.workspace = true
+
+[lints]
+workspace = true

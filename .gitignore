@@ -1,7 +1,6 @@
-node_modules
-out
-dist
+/target
 *.log
 .DS_Store
-smoke-shots
-*.tsbuildinfo
+# Screenshots from `cargo run --bin screenshots` and `--bin e2e`, when written here.
+/shots
+/e2e-shots

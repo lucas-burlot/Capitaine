@@ -1,0 +1,24 @@
+[package]
+name = "files"
+description = "L'explorateur de fichiers, la recherche de fichiers et l'éditeur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# What the end-to-end test and the screenshots tool drive the app with.
+headless = []
+
+[dependencies]
+git.workspace = true
+store.workspace = true
+ui.workspace = true
+gpui-kit.workspace = true
+trash.workspace = true
+uuid.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true
