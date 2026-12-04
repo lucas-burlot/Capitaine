@@ -124,6 +124,7 @@ pub struct Workspace {
     config_pages: HashMap<String, (Entity<ClaudeConfigPage>, Subscription)>,
     docker_page: Option<(Entity<DockerPage>, Subscription)>,
     usage: Entity<UsageFooter>,
+    update_card: Entity<crate::updater::UpdateCard>,
     editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
     /// Bounds of each split container from its last paint, keyed by tab id and path.
@@ -230,6 +231,7 @@ impl Workspace {
             config_pages: HashMap::new(),
             docker_page: None,
             usage: cx.new(UsageFooter::new),
+            update_card: cx.new(crate::updater::UpdateCard::new),
             editor_subscriptions: HashMap::new(),
             divider_drag: None,
             split_bounds: Default::default(),
@@ -932,6 +934,11 @@ impl Workspace {
     /// Shows the Skills et agents page (`true`) or the Docker page (the screenshot tool).
     pub fn show_page(&mut self, claude: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
+    }
+
+    /// Checks for an update now (the screenshot tool, with a fixture).
+    pub fn check_update(&mut self, cx: &mut Context<Self>) {
+        self.update_card.update(cx, |card, cx| card.check_now(cx));
     }
 
     /// Shows the file explorer in the right panel.
@@ -2242,6 +2249,7 @@ impl Render for Workspace {
                     .children(right),
             )
             .child(self.usage.clone())
+            .child(self.update_card.clone())
             .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
     }
 }

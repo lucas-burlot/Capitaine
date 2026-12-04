@@ -5,11 +5,44 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-default-run = "capitaine"
+default-run = "capitaine-native"
+
+# Installers: `cargo packager --release -f deb,appimage` (Linux), `-f dmg` (macOS), `-f nsis` (Windows).
+[package.metadata.packager]
+# "-native" while the Electron app is still installed alongside: its package and /usr/bin/capitaine stay its own.
+product-name = "Capitaine natif"
+identifier = "dev.capitaine.native"
+description = "IDE IA-first : projets, terminaux et agents Claude Code"
+homepage = "https://github.com/lucas-burlot/Capitaine"
+authors = ["Lucas Burlot"]
+publisher = "Lucas Burlot"
+category = "DeveloperTool"
+license-file = "../../../LICENSE"
+before-packaging-command = "cargo build --release -p capitaine --bin capitaine-native"
+out-dir = "../../target/dist"
+binaries-dir = "../../target/release"
+icons = [
+    "../../../resources/icons/32x32.png",
+    "../../../resources/icons/64x64.png",
+    "../../../resources/icons/128x128.png",
+    "../../../resources/icons/256x256.png",
+    "../../../resources/icons/512x512.png",
+]
+binaries = [{ path = "capitaine-native", main = true }]
+
+[package.metadata.packager.deb]
+depends = ["libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libvulkan1", "libfontconfig1", "libfreetype6", "libxcb1", "git"]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
 
 [features]
 # Headless rendering, for `cargo run --bin screenshots --features screenshots`.
 screenshots = ["gpui-kit/test-support", "dep:image"]
+
+[[bin]]
+name = "capitaine-native"
+path = "src/main.rs"
 
 [[bin]]
 name = "screenshots"

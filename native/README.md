@@ -21,6 +21,26 @@ CAPITAINE_DATA_DIR=/tmp/cap cargo run --bin screenshots --features screenshots -
 `CAPITAINE_DATA_DIR` remplace le dossier de données (par défaut celui de la version Electron :
 `~/.config/Capitaine`, `~/Library/Application Support/Capitaine`, `%APPDATA%\Capitaine`).
 
+## Paquets et versions
+
+```bash
+cargo install cargo-packager --locked
+cargo packager --release -p capitaine -f deb,appimage   # Linux ; -f dmg sur macOS, -f nsis sur Windows
+```
+
+Les installeurs arrivent dans `target/dist/` : `capitaine-native_X.Y.Z_amd64.deb`, `…_x86_64.AppImage`,
+`…_aarch64.dmg`, `…_x64-setup.exe`. Tant que la version Electron existe, le paquet et la commande
+s’appellent `capitaine-native` pour ne pas remplacer les siens (`capitaine`, `/usr/bin/capitaine`).
+
+Si l’AppImage échoue sur « AppRun … cannot execute » : `chmod 755 ~/.cache/.cargo-packager/AppImage/*`
+(cargo-packager télécharge ses outils en mode 0764).
+
+**Publier une version** : change `version` dans `native/Cargo.toml`, commite, puis
+`git tag native-vX.Y.Z && git push --tags`. Le workflow [Native](../.github/workflows/native.yml)
+construit les installeurs des trois plateformes et les publie dans une release `native-vX.Y.Z`
+(jamais marquée « latest » : celle-là reste à la version Electron, que son updater lit).
+L’app native vérifie ces releases au démarrage puis toutes les 6 h et propose la mise à jour.
+
 ## Données partagées avec la version Electron
 
 - `projects.json` : la même liste de projets, lue et écrite par les deux versions.
@@ -37,7 +57,7 @@ CAPITAINE_DATA_DIR=/tmp/cap cargo run --bin screenshots --features screenshots -
 | 3 | Git : changements, diff, commit (message par Claude), pull / push, branches, merge, stash, conflits (résolution par Claude) | ✅ |
 | 4 | Explorateur (couleurs git, icônes, créer / renommer / corbeille, glisser vers un terminal ou un chat), recherche de fichiers, éditeur Tree-sitter, aperçu Markdown, rechargement quand un agent modifie le fichier | ✅ (sauf blame) |
 | 5 | Docker (conteneurs du projet en premier, démarrer / arrêter, logs, shell, ports), Skills et agents, quota Claude | ✅ |
-| 6 | Paquets, mises à jour, CI | à faire |
+| 6 | Paquets (`.deb`, AppImage, `.dmg`, installeur Windows), mises à jour depuis les releases GitHub, CI | ✅ |
 
 ## Code
 
