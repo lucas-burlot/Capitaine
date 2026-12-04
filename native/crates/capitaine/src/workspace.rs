@@ -77,6 +77,8 @@ enum RightView {
 enum RenameTarget {
     Project(String),
     Tab(String),
+    /// An agent in the sidebar, by its pane.
+    Agent(String),
 }
 
 struct Rename {
@@ -440,17 +442,46 @@ impl Workspace {
                         log::error!("renommage du projet : {error:#}");
                     }
                 }
-                // An empty name gives the tab back its automatic title.
+                // An empty name gives back the automatic title. A tab holding one pane and its
+                // agent in the sidebar are one name: renaming either renames both.
                 RenameTarget::Tab(id) => {
-                    if let Some(tab) = self.tabs.get_mut(&id) {
-                        tab.custom_title = (!value.is_empty()).then_some(value);
+                    let name = (!value.is_empty()).then_some(value);
+                    match self.single_pane(&id) {
+                        Some(pane) => self.name_pane(&pane, name),
+                        None => {
+                            if let Some(tab) = self.tabs.get_mut(&id) {
+                                tab.custom_title = name;
+                            }
+                        }
                     }
+                    self.schedule_save(cx);
+                }
+                RenameTarget::Agent(pane) => {
+                    self.name_pane(&pane, (!value.is_empty()).then_some(value));
                     self.schedule_save(cx);
                 }
             }
         }
         self.focus_active_pane(window, cx);
         cx.notify();
+    }
+
+    /// The tab's only pane, when it holds just one (terminal or chat).
+    fn single_pane(&self, tab_id: &str) -> Option<String> {
+        let ids = self.tabs.get(tab_id)?.layout.pane_ids();
+        (ids.len() == 1 && self.panes.contains_key(&ids[0])).then(|| ids[0].clone())
+    }
+
+    /// Names a pane; its tab, when it holds only that pane, takes the same name.
+    fn name_pane(&mut self, pane_id: &str, name: Option<String>) {
+        let Some(pane) = self.panes.get_mut(pane_id) else { return };
+        pane.custom_title = name;
+        let tab_id = pane.tab_id.clone();
+        if self.single_pane(&tab_id).is_some()
+            && let Some(tab) = self.tabs.get_mut(&tab_id)
+        {
+            tab.custom_title = None;
+        }
     }
 
     fn rename_field(&self, target: &RenameTarget, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1188,6 +1219,28 @@ impl Workspace {
     pub fn agent_states(&self) -> Vec<AgentState> {
         let Some(project) = &self.active_project else { return Vec::new() };
         self.pane_order.get(project).into_iter().flatten().filter_map(|id| self.panes.get(id)?.agent.as_ref().map(|a| a.state)).collect()
+    }
+
+    /// Renames as the field does once Enter is pressed: the agent of `pane_id` in the sidebar, or
+    /// (`tab`) the tab holding it.
+    pub fn rename_for_test(&mut self, pane_id: &str, tab: bool, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab_id) = self.panes.get(pane_id).map(|p| p.tab_id.clone()) else { return };
+        let target = if tab { RenameTarget::Tab(tab_id) } else { RenameTarget::Agent(pane_id.to_string()) };
+        self.start_rename(target, String::new(), window, cx);
+        if let Some(rename) = &self.renaming {
+            rename.input.update(cx, |state, cx| state.set_value(name.to_string(), window, cx));
+        }
+        self.finish_rename(true, window, cx);
+    }
+
+    /// The pane's name, as the sidebar and its tab show it.
+    pub fn pane_label(&self, pane_id: &str) -> Option<String> {
+        self.panes.get(pane_id).map(|p| p.label())
+    }
+
+    /// A tab's own name, when it has one.
+    pub fn tab_custom_title(&self, tab_id: &str) -> Option<String> {
+        self.tabs.get(tab_id).and_then(|t| t.custom_title.clone())
     }
 
     pub fn project_ids(&self) -> Vec<String> {
@@ -1975,6 +2028,8 @@ impl Workspace {
         let pane_id = pane.id.clone();
         let name = agent_status::display_name(&agent.app);
         let label = format!("{name} · {}", pane.label());
+        let title = pane.label();
+        let entity = cx.entity();
         let elapsed = agent.since.elapsed().as_secs();
         let state = agent_status::state_label(agent.state, agent.kind);
         let state_line = if agent.state == AgentState::Working && elapsed >= 5 { format!("{state} · {}", format_duration(elapsed)) } else { state.to_string() };
@@ -1990,14 +2045,35 @@ impl Workspace {
             .rounded_md()
             .cursor_pointer()
             .hover(|this| this.bg(theme::panel_2()))
-            .on_click(cx.listener(move |this, _, window, cx| this.focus_pane(&pane_id, window, cx)))
+            .on_click(cx.listener({
+                let (pane_id, title) = (pane_id.clone(), title.clone());
+                move |this, event, window, cx| {
+                    // Double-click: rename it, as a project or a tab.
+                    if is_double_click(event) {
+                        this.start_rename(RenameTarget::Agent(pane_id.clone()), title.clone(), window, cx);
+                    } else {
+                        this.focus_pane(&pane_id, window, cx);
+                    }
+                }
+            }))
+            .context_menu({
+                let (pane_id, title) = (pane_id.clone(), title.clone());
+                move |menu, _, _| {
+                    let (e1, e2, id1, id2, title) = (entity.clone(), entity.clone(), pane_id.clone(), pane_id.clone(), title.clone());
+                    menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| e1.update(cx, |this, cx| this.start_rename(RenameTarget::Agent(id1.clone()), title.clone(), window, cx))))
+                        .item(PopupMenuItem::new("Aller à l’agent").on_click(move |_, window, cx| e2.update(cx, |this, cx| this.focus_pane(&id2, window, cx))))
+                }
+            })
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1p5()
                     .child(status_dot(agent.state, agent.kind))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::fg()).child(label)),
+                    .child(match self.rename_field(&RenameTarget::Agent(pane_id.clone()), cx) {
+                        Some(field) => field,
+                        None => div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::fg()).child(label).into_any_element(),
+                    }),
             )
             .child(div().pl(px(14.)).text_size(px(11.)).text_color(tone).child(state_line))
             .when_some(message, |this, msg| this.child(div().pl(px(14.)).text_size(px(11.)).text_color(theme::muted()).line_clamp(2).child(msg)))

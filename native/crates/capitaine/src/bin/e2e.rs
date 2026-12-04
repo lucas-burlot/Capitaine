@@ -215,6 +215,17 @@ fn main() {
     let states = run.read(|ws, _| ws.agent_states());
     run.check("un chat au repos reste dans la barre latérale", ensure(ok, || format!("agents listés : {states:?}")));
 
+    let chat_pane = run.read(|ws, _| ws.active_pane_id()).expect("panneau du chat");
+    run.ws(|ws, window, cx| ws.rename_for_test(&chat_pane, false, "Revue du parseur", window, cx));
+    let from_sidebar = run.read(|ws, _| ws.pane_label(&chat_pane));
+    run.ws(|ws, window, cx| ws.rename_for_test(&chat_pane, true, "Tests du parseur", window, cx));
+    let from_tab = run.read(|ws, _| ws.pane_label(&chat_pane));
+    let tab = run.read(|ws, _| ws.tab_ids().last().and_then(|t| ws.tab_custom_title(t)));
+    run.check(
+        "un agent se renomme depuis la barre latérale, et son onglet suit (et inversement)",
+        ensure(from_sidebar.as_deref() == Some("Revue du parseur") && from_tab.as_deref() == Some("Tests du parseur") && tab.is_none(), || format!("barre latérale : {from_sidebar:?}, onglet : {from_tab:?}, titre propre de l’onglet : {tab:?}")),
+    );
+
     let attachment = capitaine::chat::images::from_bytes(ImageFormat::Png, tiny_png()).expect("image");
     run.cx.update(|cx| {
         chat.update(cx, |c, cx| {
