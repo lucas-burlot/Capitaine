@@ -15,6 +15,7 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, Rgb};
 use gpui_kit::*;
 
+use super::links::{self, Link};
 use super::{GridSize, StartOptions, TerminalEvent, TerminalSession, keys};
 use crate::agent_status::AgentMessage;
 use crate::theme;
@@ -43,6 +44,8 @@ pub struct TerminalView {
     foreground: Option<String>,
     /// Where the grid was last painted, to map mouse positions to cells.
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The link under the mouse, underlined; a click opens it.
+    hovered_link: Option<Link>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -76,6 +79,7 @@ impl TerminalView {
             snapshot: options.restored_screen.clone(),
             foreground: None,
             bounds: Rc::new(Cell::new(Bounds::default())),
+            hovered_link: None,
             _tasks: Vec::new(),
         };
         cx.on_focus(&focus, window, |_, _, cx| cx.emit(TerminalViewEvent::Focused)).detach();
@@ -240,6 +244,19 @@ impl TerminalView {
         }
     }
 
+    fn link_under(&self, position: Point<Pixels>, window: &mut Window) -> Option<Link> {
+        let (point, _) = self.grid_point(position, self.bounds.get(), window)?;
+        let session = self.session.as_ref()?;
+        links::link_at(&*session.term.lock(), point)
+    }
+
+    fn set_hovered_link(&mut self, link: Option<Link>, cx: &mut Context<Self>) {
+        if self.hovered_link != link {
+            self.hovered_link = link;
+            cx.notify();
+        }
+    }
+
     fn grid_point(&self, position: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window) -> Option<(AlacPoint, Direction)> {
         let session = self.session.as_ref()?;
         let cell = self.cell_size(window);
@@ -265,6 +282,7 @@ impl Render for TerminalView {
         let focused = self.focus.is_focused(window);
         let error = self.start_error.clone();
         let painted_bounds = self.bounds.clone();
+        let link_cells = self.hovered_link.as_ref().map(|l| l.cells.clone()).unwrap_or_default();
 
         div()
             .id("terminal")
@@ -272,7 +290,7 @@ impl Render for TerminalView {
             .key_context("Terminal")
             .size_full()
             .bg(theme::terminal_bg())
-            .cursor(CursorStyle::IBeam)
+            .cursor(if self.hovered_link.is_some() { CursorStyle::PointingHand } else { CursorStyle::IBeam })
             .on_key_down(cx.listener(Self::on_key_down))
             // Files dropped from the system: their paths, quoted, as if typed.
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(theme::accent().opacity(0.08)))
@@ -291,6 +309,7 @@ impl Render for TerminalView {
                 }
             }))
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                this.hovered_link = None;
                 let Some(session) = &this.session else { return };
                 let delta = event.delta.pixel_delta(cell.height).y;
                 let lines = (delta / cell.height).round() as i32;
@@ -326,6 +345,11 @@ impl Render for TerminalView {
                 }
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if event.pressed_button.is_none() {
+                    let link = this.link_under(event.position, window);
+                    this.set_hovered_link(link, cx);
+                    return;
+                }
                 if !this.selecting || event.pressed_button != Some(MouseButton::Left) {
                     return;
                 }
@@ -338,13 +362,22 @@ impl Render for TerminalView {
                 }
                 cx.notify();
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| {
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| {
                 this.selecting = false;
+                let mut clicked = false;
                 if let Some(session) = &this.session {
                     let mut term = session.term.lock();
                     if term.selection.as_ref().is_some_and(|s| s.is_empty()) {
                         term.selection = None;
+                        clicked = true;
                     }
+                }
+                // A plain click on a link opens it.
+                if clicked
+                    && event.click_count == 1
+                    && let Some(link) = this.link_under(event.position, window)
+                {
+                    cx.open_url(&link.url);
                 }
                 // Linux habit: the selection is also the primary clipboard.
                 #[cfg(target_os = "linux")]
@@ -385,10 +418,32 @@ impl Render for TerminalView {
                             return;
                         };
                         paint_grid(&session, bounds, &font, font_size, cell, focused, window, cx);
+                        paint_link(&session, &link_cells, bounds, cell, window);
                     },
                 )
                 .size_full(),
             )
+    }
+}
+
+/// The hovered link's underline.
+fn paint_link(session: &TerminalSession, cells: &[(Line, std::ops::Range<usize>)], bounds: Bounds<Pixels>, cell: Size<Pixels>, window: &mut Window) {
+    if cells.is_empty() {
+        return;
+    }
+    let (offset, lines) = {
+        let term = session.term.lock();
+        (term.grid().display_offset() as i32, term.screen_lines() as i32)
+    };
+    let origin = bounds.origin + point(px(PADDING_X), px(PADDING_Y));
+    for (line, cols) in cells {
+        let row = line.0 + offset;
+        if row < 0 || row >= lines {
+            continue;
+        }
+        let y = origin.y + cell.height * (row + 1) as f32 - px(1.);
+        let rect = Bounds::new(point(origin.x + cell.width * cols.start as f32, y), size(cell.width * cols.len() as f32, px(1.)));
+        window.paint_quad(fill(rect, theme::accent()));
     }
 }
 

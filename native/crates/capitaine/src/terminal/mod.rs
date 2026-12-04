@@ -2,6 +2,7 @@
 //! the grid and picks out the agent status reports (OSC 7501); the UI only reads the grid to paint.
 
 pub mod keys;
+pub mod links;
 pub mod serialize;
 pub mod view;
 
