@@ -56,8 +56,8 @@ Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supp
 
 <div align="center">
 <br />
-<img src="docs/images/diff.png" alt="Le diff d'un fichier modifié par un agent, ouvert depuis le panneau Git" width="100%" />
-<sub><b>Ce que l'agent a changé, ligne par ligne.</b> Un clic dans le panneau Git.</sub>
+<img src="docs/images/diff.png" alt="Un conflit de merge ouvert depuis le panneau Git, avec le bouton Résoudre avec l'IA" width="100%" />
+<sub><b>Un conflit, côte à côte.</b> Garde une version, l'autre, ou laisse Claude proposer une résolution.</sub>
 <br /><br />
 </div>
 
