@@ -1,5 +1,5 @@
 # Tests on every pull request and push to main: the unit tests, and the app driven headlessly
-# through its critical paths against stand-ins for Claude (tests/e2e.rs, tests/fixtures).
+# through its critical paths against stand-ins for Claude (crates/capitaine/tests).
 name: CI
 
 on:
@@ -21,7 +21,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # Software Vulkan (mesa) draws the headless window; screenshots of the main steps on failure.
-      - run: cargo test --features headless
+      - run: cargo test-all
         env:
           E2E_SHOTS: e2e-shots
       - if: failure()

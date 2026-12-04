@@ -1,0 +1,94 @@
+[package]
+name = "capitaine"
+description = "L'espace de travail pour piloter tes sessions Claude Code, projet par projet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+default-run = "capitaine"
+
+# Installers: `cargo packager --release -p capitaine -f deb,appimage` (Linux), `-f dmg` (macOS),
+# `-f nsis` (Windows). The identifier is the Electron app's (dev.capitaine.app): 1.0 installs over it.
+[package.metadata.packager]
+product-name = "Capitaine"
+identifier = "dev.capitaine.app"
+description = "L'espace de travail pour piloter tes sessions Claude Code, projet par projet"
+homepage = "https://github.com/lucas-burlot/Capitaine"
+authors = ["Lucas Burlot"]
+publisher = "Lucas Burlot"
+category = "DeveloperTool"
+license-file = "../../LICENSE"
+before-packaging-command = "cargo build --release -p capitaine --bin capitaine"
+out-dir = "../../target/dist"
+binaries-dir = "../../target/release"
+icons = ["../../assets/icons/32x32.png", "../../assets/icons/64x64.png", "../../assets/icons/128x128.png", "../../assets/icons/256x256.png", "../../assets/icons/512x512.png"]
+binaries = [{ path = "capitaine", main = true }]
+
+[package.metadata.packager.deb]
+depends = ["libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libvulkan1", "libfontconfig1", "libfreetype6", "libxcb1", "git"]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+
+[features]
+# Headless rendering and the hooks the tests drive the app with: the end-to-end test, the
+# screenshots tool and the Claude stand-ins. Never part of the app that ships.
+headless = ["gpui-kit/test-support", "dep:image", "chat/headless", "files/headless", "git_ui/headless"]
+
+[[bin]]
+name = "capitaine"
+path = "src/main.rs"
+
+# Screenshots of the interface, without a display: `cargo run --features headless --bin screenshots`.
+[[bin]]
+name = "screenshots"
+required-features = ["headless"]
+
+# Stand-ins for Claude Code, for the tests and the screenshots: the chat (`claude -p` in stream-json)
+# and the status a terminal Claude reports (OSC 7501).
+[[bin]]
+name = "fake-claude"
+path = "tests/fixtures/fake_claude.rs"
+required-features = ["headless"]
+
+[[bin]]
+name = "fake-agent"
+path = "tests/fixtures/fake_agent.rs"
+required-features = ["headless"]
+
+# End-to-end test, headless: `cargo test --features headless` (with the unit tests).
+[[test]]
+name = "e2e"
+harness = false
+required-features = ["headless"]
+
+[dependencies]
+store.workspace = true
+agents.workspace = true
+ui.workspace = true
+git.workspace = true
+git_ui.workspace = true
+terminal.workspace = true
+chat.workspace = true
+files.workspace = true
+pages.workspace = true
+gpui-kit.workspace = true
+async-channel.workspace = true
+dirs.workspace = true
+log.workspace = true
+env_logger.workspace = true
+notify-rust.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+base64.workspace = true
+image = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

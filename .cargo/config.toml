@@ -1,0 +1,3 @@
+# `cargo test-all`: every package's unit tests, and the end-to-end test (headless).
+[alias]
+test-all = "test --workspace --features capitaine/headless"

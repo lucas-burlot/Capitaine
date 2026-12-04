@@ -190,6 +190,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "agents"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "store",
+ "ureq",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -970,25 +983,26 @@ dependencies = [
 name = "capitaine"
 version = "1.0.0"
 dependencies = [
- "alacritty_terminal",
- "anyhow",
+ "agents",
  "async-channel",
  "base64 0.22.1",
+ "chat",
  "dirs 6.0.0",
  "env_logger",
+ "files",
+ "git",
+ "git_ui",
  "gpui-kit",
  "image",
  "libc",
  "log",
  "notify-rust",
- "parking_lot",
- "portable-pty",
- "rust-embed",
+ "pages",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "similar",
- "trash",
+ "store",
+ "terminal",
+ "ui",
  "ureq",
  "uuid",
 ]
@@ -1065,6 +1079,26 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "chat"
+version = "1.0.0"
+dependencies = [
+ "agents",
+ "anyhow",
+ "async-channel",
+ "base64 0.22.1",
+ "git",
+ "gpui-kit",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "similar",
+ "store",
+ "ui",
+ "uuid",
 ]
 
 [[package]]
@@ -1956,6 +1990,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "files"
+version = "1.0.0"
+dependencies = [
+ "git",
+ "gpui-kit",
+ "log",
+ "store",
+ "trash",
+ "ui",
+ "uuid",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2323,6 +2370,26 @@ name = "gimli"
 version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
+
+[[package]]
+name = "git"
+version = "1.0.0"
+dependencies = [
+ "agents",
+ "libc",
+ "uuid",
+]
+
+[[package]]
+name = "git_ui"
+version = "1.0.0"
+dependencies = [
+ "git",
+ "gpui-kit",
+ "similar",
+ "store",
+ "ui",
+]
 
 [[package]]
 name = "gl_generator"
@@ -5342,6 +5409,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pages"
+version = "1.0.0"
+dependencies = [
+ "agents",
+ "anyhow",
+ "gpui-kit",
+ "log",
+ "serde",
+ "serde_json",
+ "store",
+ "ui",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7054,6 +7135,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "store"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "log",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7310,6 +7403,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "terminal"
+version = "1.0.0"
+dependencies = [
+ "agents",
+ "alacritty_terminal",
+ "anyhow",
+ "async-channel",
+ "base64 0.22.1",
+ "gpui-kit",
+ "libc",
+ "log",
+ "parking_lot",
+ "portable-pty",
+ "store",
+ "ui",
 ]
 
 [[package]]
@@ -8068,6 +8179,18 @@ dependencies = [
  "memoffset",
  "tempfile",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ui"
+version = "1.0.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "gpui-kit",
+ "rust-embed",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

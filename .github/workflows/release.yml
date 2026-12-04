@@ -84,7 +84,7 @@ jobs:
         env:
           # linuxdeploy is itself an AppImage: run it without FUSE.
           APPIMAGE_EXTRACT_AND_RUN: 1
-        run: cargo packager --release -f ${{ matrix.formats }}
+        run: cargo packager --release -p capitaine -f ${{ matrix.formats }}
       # Stable names: Capitaine-mac-arm64.dmg, Capitaine-mac-x64.dmg, Capitaine-win-x64.exe,
       # capitaine-linux-amd64.deb, Capitaine-linux-x86_64.AppImage.
       - name: Upload to the release
