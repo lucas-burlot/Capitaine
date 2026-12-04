@@ -1155,6 +1155,62 @@ impl Workspace {
         self.split_with(direction, startup, window, cx);
     }
 
+    // ---- For the end-to-end test (bin/e2e.rs) -------------------------------------------------
+
+    /// The terminal in the active pane, if it is one.
+    pub fn active_terminal(&self) -> Option<Entity<TerminalView>> {
+        match self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| &p.view) {
+            Some(PaneView::Terminal(view)) => Some(view.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn active_pane_id(&self) -> Option<String> {
+        self.current_tab().map(|t| t.active_pane.clone())
+    }
+
+    /// How many panes the active tab is split into.
+    pub fn tab_pane_count(&self) -> usize {
+        self.current_tab().map(|t| t.layout.pane_ids().len()).unwrap_or(0)
+    }
+
+    /// The active project's tabs, in order.
+    pub fn tab_ids(&self) -> Vec<String> {
+        self.active_project.as_ref().and_then(|p| self.tab_order.get(p)).cloned().unwrap_or_default()
+    }
+
+    /// What the agents of the active project are doing.
+    pub fn agent_states(&self) -> Vec<AgentState> {
+        let Some(project) = &self.active_project else { return Vec::new() };
+        self.pane_order.get(project).into_iter().flatten().filter_map(|id| self.panes.get(id)?.agent.as_ref().map(|a| a.state)).collect()
+    }
+
+    pub fn project_ids(&self) -> Vec<String> {
+        self.projects.list().iter().map(|p| p.id.clone()).collect()
+    }
+
+    pub fn select_project_id(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_project(id, window, cx);
+    }
+
+    /// The number on the Git tab: files changed in the active project.
+    pub fn git_change_count(&self) -> u32 {
+        self.active_project.as_ref().and_then(|p| self.branches.get(p)).map(|b| b.changes).unwrap_or(0)
+    }
+
+    /// As if the notification about `pane_id` had been clicked.
+    pub fn notification_clicked(&self, pane_id: &str) {
+        let _ = self.notification_clicks.try_send(pane_id.to_string());
+    }
+
+    pub fn update_card(&self) -> Entity<crate::updater::UpdateCard> {
+        self.update_card.clone()
+    }
+
+    pub fn right_panel(&self) -> (bool, bool) {
+        (self.right_open, self.right_view == RightView::Git)
+    }
+
     // ---- Actions --------------------------------------------------------------------------
 
     fn on_new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {

@@ -442,6 +442,29 @@ impl GitPanel {
         cx.emit(GitPanelEvent::OpenDiff(DiffRequest { key, title: format!("{name} ({area_label})"), repo_root: root, path, original, modified, resolution: None }));
     }
 
+    /// The merge being confirmed: (commits it brings, can fast-forward), once read.
+    pub fn merge_preview(&self) -> Option<Result<MergePreview, String>> {
+        self.merge.as_ref()?.preview.clone()
+    }
+
+    /// The last merge, while its follow-up is offered.
+    pub fn merged(&self) -> Option<MergeDone> {
+        self.merged.clone()
+    }
+
+    pub fn status(&self) -> Option<RepoStatus> {
+        self.status.clone()
+    }
+
+    /// The outcome last shown (ok, text).
+    pub fn last_message(&self) -> Option<(bool, String)> {
+        self.message.clone()
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy.is_some()
+    }
+
     /// Opens the diff of the first change listed (the screenshot tool).
     pub fn open_first_change(&mut self, cx: &mut Context<Self>) {
         let Some(status) = self.status.clone() else { return };

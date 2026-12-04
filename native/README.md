@@ -14,6 +14,8 @@ Linux : `build-essential clang cmake pkg-config libxkbcommon-dev libxkbcommon-x1
 cargo run              # l'app
 cargo run --release    # optimisée
 cargo test             # tests unitaires
+# Test de bout en bout, sans écran : échoue tout seul si une fonctionnalité casse (git et node requis) :
+cargo run --bin e2e --features screenshots -- /tmp/e2e-shots
 # Captures sans écran (rendu GPU hors fenêtre) :
 CAPITAINE_DATA_DIR=/tmp/cap cargo run --bin screenshots --features screenshots -- /tmp/shots
 ```
@@ -46,6 +48,8 @@ L’app native vérifie ces releases au démarrage puis toutes les 6 h et propos
 - `projects.json` : la même liste de projets, lue et écrite par les deux versions.
 - `session-native.json` : les onglets et terminaux de la version native, séparés de `session.json`
   pour que les deux versions puissent tourner en même temps sans relancer les sessions Claude l'une de l'autre.
+- `ui-native.json` (version native seulement) : la disposition (barre latérale, panneau de droite, largeurs,
+  taille de la fenêtre), le blame de l'éditeur, la vue en arbre du panneau Git et le choix d'avance rapide des merges.
 
 ## Avancement
 
@@ -53,11 +57,12 @@ L’app native vérifie ces releases au démarrage puis toutes les 6 h et propos
 | :--- | :--- | :--- |
 | 0 | Fenêtre, thème, barre latérale des projets (branche git, renommer, retirer) | ✅ |
 | 1 | Terminaux, onglets, divisions, statuts des agents (OSC 7501), sous-agents, notifications, restauration | ✅ |
-| 2 | Claude en chat (`claude -p` stream-json), cartes de permission, questions et plans, `/` et `@`, bascule chat ↔ terminal | ✅ (sauf images collées) |
+| 2 | Claude en chat (`claude -p` stream-json), cartes de permission, questions et plans, `/` et `@`, bascule chat ↔ terminal | ✅ |
 | 3 | Git : changements, diff, commit (message par Claude), pull / push, branches, merge, stash, conflits (résolution par Claude) | ✅ |
-| 4 | Explorateur (couleurs git, icônes, créer / renommer / corbeille, glisser vers un terminal ou un chat), recherche de fichiers, éditeur Tree-sitter, aperçu Markdown, rechargement quand un agent modifie le fichier | ✅ (sauf blame) |
+| 4 | Explorateur (couleurs git, icônes, créer / renommer / corbeille, glisser vers un terminal ou un chat), recherche de fichiers, éditeur Tree-sitter, aperçu Markdown, rechargement quand un agent modifie le fichier | ✅ |
 | 5 | Docker (conteneurs du projet en premier, démarrer / arrêter, logs, shell, ports), Skills et agents, quota Claude | ✅ |
 | 6 | Paquets (`.deb`, AppImage, `.dmg`, installeur Windows), mises à jour depuis les releases GitHub, CI | ✅ |
+| 7 | Parité avec Electron : images et recherche (Ctrl+F) dans le chat, chemins cliquables vers l’éditeur, URL cliquables dans le terminal, blame, merge vers une autre branche (aperçu, avance rapide, suite), changements en arbre, menus des onglets et de l’explorateur, projets glissés, disposition mémorisée, clic sur les notifications, menu de l’app, test de bout en bout | ✅ |
 
 ## Code
 

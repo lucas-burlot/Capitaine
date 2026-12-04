@@ -48,6 +48,11 @@ path = "src/main.rs"
 name = "screenshots"
 required-features = ["screenshots"]
 
+# End-to-end check, headless: `cargo run --bin e2e --features screenshots`.
+[[bin]]
+name = "e2e"
+required-features = ["screenshots"]
+
 [dependencies]
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 gpui-kit = { version = "0.12", features = ["tree-sitter-languages"] }

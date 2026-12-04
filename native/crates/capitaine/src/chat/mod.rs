@@ -803,6 +803,36 @@ impl ChatView {
         None
     }
 
+    /// The conversation as plain text, one row per line (the end-to-end test reads it).
+    pub fn transcript(&self) -> String {
+        self.fold
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                ItemKind::User { text, .. } => Some(format!("> {text}")),
+                ItemKind::Text { text, .. } | ItemKind::Notice { text, .. } => Some(text.clone()),
+                ItemKind::Tool { name, .. } => Some(format!("[{name}]")),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub fn pending_permissions(&self) -> usize {
+        self.permissions.len()
+    }
+
+    /// How many images each of your messages carries.
+    pub fn sent_images(&self) -> Vec<usize> {
+        self.fold.items.iter().filter_map(|i| if let ItemKind::User { images, .. } = &i.kind { Some(images.len()) } else { None }).collect()
+    }
+
+    /// Ctrl+F with `query` typed.
+    pub fn search(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_find(window, cx);
+        self.set_find_query(query, window, cx);
+    }
+
     /// What a terminal needs to carry on this conversation (also what the session file keeps).
     pub fn agent(&self) -> SavedAgent {
         let mut args = Vec::new();

@@ -34,6 +34,17 @@ jobs:
         with:
           workspaces: native
       - run: cargo test
+      # The app driven headlessly (software Vulkan), against stand-ins for Claude: fails on its own.
+      - run: sudo apt-get install -y mesa-vulkan-drivers
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo run --bin e2e --features screenshots -- e2e-shots
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shots
+          path: native/e2e-shots
 
   create-release:
     if: startsWith(github.ref, 'refs/tags/native-v')
