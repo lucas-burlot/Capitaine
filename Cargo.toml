@@ -5,7 +5,7 @@ members = ["crates/*"]
 default-members = ["crates/capitaine"]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 # The oldest Rust known to build everything (GPUI needs recent library features).
 rust-version = "1.100"
