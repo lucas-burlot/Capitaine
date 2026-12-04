@@ -89,6 +89,25 @@ impl Run {
         }
     }
 
+    /// A wheel turn at the middle of the main area (positive: towards the top).
+    fn wheel(&mut self, dy: Pixels) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                let size = window.viewport_size();
+                let position = point(size.width * 0.4, size.height * 0.5);
+                window.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position,
+                        delta: ScrollDelta::Pixels(point(px(0.), dy)),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .expect("fenêtre");
+        self.settle(STEP * 4);
+    }
+
     fn shot(&mut self, name: &str) {
         let Some(dir) = self.shots.clone() else { return };
         self.cx.update_window(self.window, |_, window, _| window.refresh()).ok();
@@ -236,6 +255,23 @@ fn main() {
                 screen.lines().rev().take(3).collect::<Vec<_>>()
             )
         }),
+    );
+
+    // The wheel scrolls back through the output.
+    run.ws(|_, window, cx| terminal.update(cx, |t, cx| t.focus(window, cx)));
+    run.press("s e q space 3 0 0 enter");
+    run.wait(Duration::from_secs(5), |cx| {
+        plain(&cx.update(|cx| terminal.update(cx, |t, _| t.snapshot()))).contains("300")
+    });
+    run.settle(Duration::from_millis(300));
+    let offset = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| terminal.read(cx).session().map(|s| s.term.lock().grid().display_offset()))
+    };
+    run.wheel(px(240.));
+    let scrolled = offset(&mut run.cx);
+    run.check(
+        "la molette remonte dans l’historique du terminal",
+        ensure(scrolled.unwrap_or(0) > 0, || format!("décalage : {scrolled:?}")),
     );
 
     run.ws(|ws, window, cx| ws.split_active(SplitDirection::Row, Some("exit".into()), window, cx));
