@@ -2386,6 +2386,7 @@ version = "1.0.0"
 dependencies = [
  "git",
  "gpui-kit",
+ "log",
  "similar",
  "store",
  "ui",
