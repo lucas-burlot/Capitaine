@@ -20,6 +20,7 @@ pub mod session;
 pub mod shell;
 pub mod terminal;
 pub mod theme;
+pub mod ui_state;
 pub mod updater;
 pub mod usage;
 pub mod workspace;

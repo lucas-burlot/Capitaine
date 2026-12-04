@@ -1,15 +1,18 @@
 //! An editor tab: one file, highlighted with Tree-sitter. It reloads when an agent changes the file
-//! on disk (unless you have unsaved changes), and Markdown files get a preview side by side.
+//! on disk (unless you have unsaved changes), and Markdown files get a preview side by side. Its
+//! header says who last changed the cursor's line (git blame), and it can be opened at a line.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use gpui_kit::component::input::{Editor, EditorState, InputEvent};
+use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::files::{FileContent, modified_at, read_text};
+use crate::git::blame::{self, FileBlame};
+use crate::ui_state::UiState;
 use crate::{icons, theme};
 
 pub enum EditorEvent {
@@ -42,6 +45,14 @@ pub struct EditorView {
     loading_value: bool,
     /// Text read from disk, put into the editor at the next render.
     pending_text: Option<String>,
+    /// Where the cursor goes once the text is in (0-based line, column).
+    pending_position: Option<(u32, u32)>,
+    blame_on: bool,
+    blame: Option<FileBlame>,
+    /// HEAD and the file's time when `blame` was made: it's made again when one moves.
+    blame_key: Option<(String, Option<SystemTime>)>,
+    blame_running: bool,
+    cursor_line: usize,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -55,6 +66,7 @@ impl Focusable for EditorView {
 }
 
 const POLL: Duration = Duration::from_secs(1);
+const BLAME_POLL_TICKS: u32 = 5;
 
 /// Tree-sitter grammar for a file name (gpui-component's names).
 pub fn language_for(path: &std::path::Path) -> &'static str {
@@ -123,12 +135,28 @@ impl EditorView {
             InputEvent::Focus => cx.emit(EditorEvent::Focused),
             _ => {}
         });
+        // The header follows the cursor's line.
+        let cursor = cx.observe(&state, |this, state, cx| {
+            let line = state.read(cx).cursor_position().line as usize;
+            if line != this.cursor_line {
+                this.cursor_line = line;
+                if this.blame_on {
+                    cx.notify();
+                }
+            }
+        });
         let poll = cx.spawn(async move |this, cx| {
+            let mut tick = 0u32;
             loop {
                 cx.background_executor().timer(POLL).await;
+                tick += 1;
                 let Ok(path) = this.update(cx, |this, _| this.path.clone()) else { break };
                 let modified = cx.background_executor().spawn(async move { modified_at(&path) }).await;
                 if this.update(cx, |this, cx| this.on_disk_check(modified, cx)).is_err() {
+                    break;
+                }
+                // A commit or a branch switch changes the blame without touching the file.
+                if tick.is_multiple_of(BLAME_POLL_TICKS) && this.update(cx, |this, cx| this.refresh_blame(cx)).is_err() {
                     break;
                 }
             }
@@ -146,7 +174,13 @@ impl EditorView {
             focus: cx.focus_handle(),
             loading_value: false,
             pending_text: None,
-            _subscriptions: vec![subscription],
+            pending_position: None,
+            blame_on: UiState::load().blame,
+            blame: None,
+            blame_key: None,
+            blame_running: false,
+            cursor_line: 0,
+            _subscriptions: vec![subscription, cursor],
             _poll: poll,
         };
         this.reload(cx);
@@ -166,9 +200,77 @@ impl EditorView {
         window.focus(&handle, cx);
     }
 
+    /// Puts the cursor on a 1-based line (and column), now or once the file is loaded.
+    pub fn go_to(&mut self, line: u32, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        let position = (line.saturating_sub(1), column.unwrap_or(1).saturating_sub(1));
+        if matches!(self.load, Load::Ready) && self.pending_text.is_none() {
+            self.state.update(cx, |state, cx| state.set_cursor_position(Position { line: position.0, character: position.1 }, window, cx));
+        } else {
+            self.pending_position = Some(position);
+        }
+        cx.notify();
+    }
+
+    /// The cursor's 0-based line.
+    pub fn cursor_line(&self, cx: &App) -> usize {
+        self.state.read(cx).cursor_position().line as usize
+    }
+
+    /// What the header says about the cursor's line (who changed it, when).
+    pub fn blame_label(&self) -> Option<String> {
+        let commit = self.blame.as_ref()?.at(self.cursor_line)?;
+        Some(commit.label(SystemTime::now()))
+    }
+
+    pub fn toggle_blame(&mut self, cx: &mut Context<Self>) {
+        self.blame_on = !self.blame_on;
+        let on = self.blame_on;
+        UiState::update(|s| s.blame = on);
+        if on {
+            self.blame_key = None;
+            self.refresh_blame(cx);
+        }
+        cx.notify();
+    }
+
+    /// Blames the file again when HEAD or the file moved since the last time.
+    fn refresh_blame(&mut self, cx: &mut Context<Self>) {
+        if !self.blame_on || self.blame_running || !matches!(self.load, Load::Ready) {
+            return;
+        }
+        self.blame_running = true;
+        let path = self.path.clone();
+        let known = self.blame_key.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let dir = path.parent()?.to_string_lossy().into_owned();
+                    let head = crate::git::git(&dir, &["rev-parse", "HEAD"]).unwrap_or_default().trim().to_string();
+                    let key = (head, modified_at(&path));
+                    if known.as_ref() == Some(&key) {
+                        return None;
+                    }
+                    Some((key, blame::blame(&path)))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.blame_running = false;
+                if let Some((key, blame)) = result {
+                    this.blame_key = Some(key);
+                    this.blame = blame;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Follows a rename made in the explorer.
     pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.path = path;
+        self.blame_key = None;
+        self.refresh_blame(cx);
         cx.emit(EditorEvent::DirtyChanged);
         cx.notify();
     }
@@ -194,6 +296,7 @@ impl EditorView {
                     cx.emit(EditorEvent::DirtyChanged);
                 }
                 this.changed_on_disk = false;
+                this.refresh_blame(cx);
                 cx.notify();
             });
         })
@@ -227,6 +330,7 @@ impl EditorView {
                     self.dirty = false;
                     cx.emit(EditorEvent::DirtyChanged);
                 }
+                self.refresh_blame(cx);
             }
             Err(error) => self.error = Some(format!("Enregistrement impossible : {error}")),
         }
@@ -249,6 +353,13 @@ impl Render for EditorView {
             self.state.update(cx, |state, cx| state.set_value(text, window, cx));
             self.loading_value = false;
         }
+        if matches!(self.load, Load::Ready)
+            && let Some((line, character)) = self.pending_position.take()
+        {
+            self.state.update(cx, |state, cx| state.set_cursor_position(Position { line, character }, window, cx));
+        }
+        // Unsaved lines no longer match the saved file's: no blame then.
+        let blamed = (self.blame_on && !self.dirty).then(|| self.blame.as_ref().and_then(|b| b.at(self.cursor_line)).cloned()).flatten();
         let save_key = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
         let body = match &self.load {
             Load::Loading => div().flex_1().into_any_element(),
@@ -338,6 +449,40 @@ impl Render for EditorView {
                     .child(div().min_w_0().truncate().font_family(theme::mono_family()).text_color(theme::muted()).child(crate::paths::tildify(&self.path.to_string_lossy())))
                     .when(self.dirty, |d| d.child(div().text_color(theme::accent()).child("● non enregistré")))
                     .child(div().flex_1())
+                    .when_some(blamed, |d, commit| {
+                        let tip = if commit.uncommitted() {
+                            "Modification pas encore commitée".to_string()
+                        } else {
+                            format!("{}\n{}\n{}", commit.author, commit.summary, &commit.hash[..8.min(commit.hash.len())])
+                        };
+                        d.child(
+                            div()
+                                .id("blame")
+                                .min_w_0()
+                                .max_w(px(420.))
+                                .truncate()
+                                .text_color(theme::faint())
+                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                                .child(commit.label(SystemTime::now())),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("toggle-blame")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py(px(2.))
+                            .rounded_md()
+                            .cursor_pointer()
+                            .text_color(if self.blame_on { theme::accent() } else { theme::muted() })
+                            .hover(|d| d.bg(theme::panel_2()))
+                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Qui a modifié la ligne du curseur, et quand").build(window, cx))
+                            .child(icons::icon("git-branch").size(px(12.)))
+                            .child("Blame")
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_blame(cx))),
+                    )
                     .when(self.is_markdown(), |d| {
                         d.child(
                             div()

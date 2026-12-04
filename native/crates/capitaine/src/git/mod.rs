@@ -3,6 +3,7 @@
 //! them from a background task.
 
 pub mod ai;
+pub mod blame;
 pub mod diff_view;
 pub mod panel;
 
