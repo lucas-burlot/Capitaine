@@ -848,7 +848,8 @@ impl ChatView {
         SavedAgent { session_id: self.session_id.clone(), cwd: self.cwd.clone(), args }
     }
 
-    /// The chat as the sidebar shows agents: like a terminal Claude would report itself.
+    /// The chat as the sidebar shows agents: like a terminal Claude would report itself. A chat at
+    /// rest (or not started yet) is "En attente d’une consigne", so it stays listed.
     pub fn agent_session(&self, previous: Option<&AgentSession>) -> Option<AgentSession> {
         let (state, kind, msg) = if let Some(permission) = self.permissions.first() {
             (AgentState::Blocked, Some(if permission.is_question() { BlockKind::Question } else { BlockKind::Permission }), Some(permission.summary()))
@@ -859,7 +860,7 @@ impl ChatView {
         } else if self.unseen_done {
             (AgentState::Done, None, None)
         } else {
-            return None;
+            (AgentState::Idle, None, None)
         };
         let since = match previous {
             Some(p) if p.state == state && p.kind == kind => p.since,

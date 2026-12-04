@@ -489,6 +489,11 @@ impl Workspace {
             (_, start) => start,
         };
         let (view, subscription) = self.make_view(&id, &project_path, restored, start, window, cx);
+        // A chat is listed under its project from the start, even before it's shown.
+        let agent = match &view {
+            PaneView::Chat(chat) => chat.read(cx).agent_session(None),
+            PaneView::Terminal(_) => None,
+        };
         self.panes.insert(
             id.clone(),
             Pane {
@@ -500,7 +505,7 @@ impl Workspace {
                 custom_title: saved.and_then(|s| s.custom_title),
                 unread: false,
                 exit_code: None,
-                agent: None,
+                agent,
                 view,
                 quiet_until: Some(Instant::now() + RESTORED_QUIET).filter(|_| saved_restored),
                 _subscription: subscription,
@@ -1275,9 +1280,12 @@ impl Workspace {
         let (view, subscription) = self.make_view(pane_id, &project_path, restored, start, window, cx);
         if let Some(pane) = self.panes.get_mut(pane_id) {
             // The old view goes: a terminal's shell (and the Claude in it) is killed with it.
+            pane.agent = match &view {
+                PaneView::Chat(chat) => chat.read(cx).agent_session(None),
+                PaneView::Terminal(_) => None,
+            };
             pane.view = view;
             pane._subscription = subscription;
-            pane.agent = None;
             pane.exit_code = None;
             pane.shell_title = None;
         }

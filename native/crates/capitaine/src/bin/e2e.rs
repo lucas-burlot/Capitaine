@@ -211,6 +211,9 @@ fn main() {
     let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("Réponse à : Bonjour"));
     let text = transcript(&mut run.cx, &chat);
     run.check("le chat envoie un message et affiche la réponse", ensure(ok, || format!("fil : {text:?}")));
+    let ok = run.wait(Duration::from_secs(5), |cx| cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Idle)));
+    let states = run.read(|ws, _| ws.agent_states());
+    run.check("un chat au repos reste dans la barre latérale", ensure(ok, || format!("agents listés : {states:?}")));
 
     let attachment = capitaine::chat::images::from_bytes(ImageFormat::Png, tiny_png()).expect("image");
     run.cx.update(|cx| {
