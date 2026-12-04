@@ -51,7 +51,7 @@ impl Workspace {
             return Some(explorer.clone());
         }
         let path = self.projects.get(project_id)?.path.clone();
-        let explorer = cx.new(|cx| FileExplorer::new(std::path::PathBuf::from(path), cx));
+        let explorer = cx.new(|cx| FileExplorer::new(std::path::PathBuf::from(path), window, cx));
         let id = project_id.to_string();
         let subscription =
             cx.subscribe_in(&explorer, window, move |this, _, event: &ExplorerEvent, window, cx| match event {

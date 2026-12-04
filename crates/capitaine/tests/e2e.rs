@@ -76,6 +76,19 @@ impl Run {
         self.results.push((name.to_string(), result));
     }
 
+    /// Types keys as the keyboard would, one after the other ("l s space tab enter").
+    fn press(&mut self, keys: &'static str) {
+        for key in keys.split(' ') {
+            let keystroke = Keystroke::parse(key).unwrap_or_else(|_| panic!("touche inconnue : {key}"));
+            self.cx
+                .update_window(self.window, |_, window, cx| {
+                    window.dispatch_keystroke(keystroke, cx);
+                })
+                .expect("fenêtre");
+            self.settle(STEP);
+        }
+    }
+
     fn shot(&mut self, name: &str) {
         let Some(dir) = self.shots.clone() else { return };
         self.cx.update_window(self.window, |_, window, _| window.refresh()).ok();
@@ -84,6 +97,27 @@ impl Run {
             let _ = image.save(dir.join(format!("{name}.png")));
         }
     }
+}
+
+/// The screen's text without its colors (zsh bolds the `/` it completes).
+fn plain(screen: &str) -> String {
+    let mut text = String::new();
+    let mut chars = screen.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            // CSI: ESC [ parameters… final letter.
+            if chars.next() == Some('[') {
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            text.push(c);
+        }
+    }
+    text
 }
 
 fn ensure(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
@@ -184,6 +218,25 @@ fn main() {
         cx.update(|cx| terminal.update(cx, |t, _| t.snapshot())).contains("capitaine-e2e-42")
     });
     run.check("un terminal lance le shell et affiche sa sortie", ensure(ok, || "la commande n’a rien affiché".into()));
+
+    // Tab completes in the shell instead of moving the focus to a button.
+    run.ws(|_, window, cx| terminal.update(cx, |t, cx| t.focus(window, cx)));
+    run.settle(Duration::from_millis(200));
+    run.press("l s space s r tab");
+    let ok = run.wait(Duration::from_secs(5), |cx| {
+        plain(&cx.update(|cx| terminal.update(cx, |t, _| t.snapshot()))).contains("ls src/")
+    });
+    let screen = plain(&run.cx.update(|cx| terminal.update(cx, |t, _| t.snapshot())));
+    run.press("ctrl-u");
+    run.check(
+        "Tab complète le chemin dans le terminal",
+        ensure(ok, || {
+            format!(
+                "« ls sr » + Tab n’a pas donné « ls src/ » : {:?}",
+                screen.lines().rev().take(3).collect::<Vec<_>>()
+            )
+        }),
+    );
 
     run.ws(|ws, window, cx| ws.split_active(SplitDirection::Row, Some("exit".into()), window, cx));
     let split = run.read(|ws, _| ws.tab_pane_count());
@@ -301,6 +354,38 @@ fn main() {
     let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).git_change_count()) == 2);
     let count = run.read(|ws, _| ws.git_change_count());
     run.check("l’onglet Git compte les fichiers modifiés", ensure(ok, || format!("compteur : {count}")));
+
+    // The explorer's search: a few letters, ↓ to the second result, Enter opens it, Escape clears.
+    run.ws(|ws, _, cx| ws.show_files(cx));
+    run.settle(Duration::from_millis(300));
+    let explorer = run.read(|ws, _| ws.active_explorer()).expect("explorateur");
+    run.ws(|_, window, cx| explorer.update(cx, |e, cx| e.focus_search(window, cx)));
+    run.settle(Duration::from_millis(200));
+    run.press("m d");
+    run.shot("3-file-search");
+    let found = |cx: &mut HeadlessAppContext| cx.update(|cx| explorer.read(cx).search_results());
+    let ok = run.wait(Duration::from_secs(5), |cx| found(cx).1.len() == 2);
+    let (query, results) = found(&mut run.cx);
+    run.check(
+        "la recherche de l’explorateur trouve les fichiers",
+        ensure(ok && query == "md", || format!("« {query} » : {results:?}")),
+    );
+    run.press("down enter");
+    let second = repo.join(results.get(1).cloned().unwrap_or_default());
+    let ok = run.wait(Duration::from_secs(5), |cx| {
+        cx.update(|cx| workspace.read(cx).active_editor().map(|e| e.read(cx).path.clone())) == Some(second.clone())
+    });
+    let opened = run.read(|ws, cx| ws.active_editor().map(|e| e.read(cx).path.clone()));
+    run.check(
+        "↓ puis Entrée ouvrent le deuxième résultat",
+        ensure(ok, || format!("attendu {second:?}, ouvert {opened:?}")),
+    );
+    run.ws(|_, window, cx| explorer.update(cx, |e, cx| e.focus_search(window, cx)));
+    run.settle(Duration::from_millis(200));
+    run.press("escape");
+    let (query, _) = found(&mut run.cx);
+    run.check("Échap vide la recherche", ensure(query.is_empty(), || format!("requête restante : « {query} »")));
+    run.ws(|ws, _, cx| ws.set_right_panel(true, cx));
 
     run.cx.update(|cx| panel.update(cx, |p, cx| p.start_merge("feat/x", "main", cx)));
     let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| panel.read(cx).merge_preview()).is_some());
