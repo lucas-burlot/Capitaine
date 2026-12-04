@@ -32,7 +32,7 @@ pub fn mode_label(mode: &str) -> &'static str {
 }
 
 fn file() -> std::path::PathBuf {
-    crate::paths::data_file("settings.json", "settings-native.json")
+    crate::store::paths::data_file("settings.json", "settings-native.json")
 }
 
 impl AgentSettings {
@@ -46,7 +46,7 @@ impl AgentSettings {
 
     pub fn save(&self) {
         if let Ok(bytes) = serde_json::to_vec_pretty(self) {
-            let _ = crate::paths::write_atomic(&file(), &bytes);
+            let _ = crate::store::paths::write_atomic(&file(), &bytes);
         }
     }
 

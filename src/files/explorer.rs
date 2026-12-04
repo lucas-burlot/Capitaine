@@ -11,7 +11,8 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{DirEntry, FileStatus, icons::file_icon, list_dir, status_of};
+use super::{DirEntry, FileStatus, list_dir, status_of};
+use crate::ui::file_icons::file_icon;
 use crate::ui::{icons, theme};
 
 pub enum ExplorerEvent {
@@ -22,19 +23,6 @@ pub enum ExplorerEvent {
     InsertPath(PathBuf),
 }
 
-/// Paths dragged out of the explorer, dropped on a terminal or a chat.
-#[derive(Clone)]
-pub struct DraggedPaths(pub Vec<PathBuf>);
-
-impl Render for DraggedPaths {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let label = match self.0.as_slice() {
-            [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            many => format!("{} éléments", many.len()),
-        };
-        div().px_2().py_1().rounded_md().bg(theme::panel_2()).border_1().border_color(theme::accent().opacity(0.5)).text_size(px(12.)).text_color(theme::fg()).child(label)
-    }
-}
 
 /// A name being typed: a new file or folder in `dir`, or a new name for `path`.
 enum Editing {
@@ -297,7 +285,7 @@ impl FileExplorer {
         let path = entry.path.clone();
         let is_dir = entry.is_dir;
         let entity = cx.entity();
-        let drag = DraggedPaths(vec![entry.path.clone()]);
+        let drag = crate::ui::drag::DraggedPaths(vec![entry.path.clone()]);
         let row_el = div()
             .id(SharedString::from(format!("file-{}", entry.rel_path)))
             .flex()

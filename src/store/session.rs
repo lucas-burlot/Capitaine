@@ -5,9 +5,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::agents::sessions::SavedAgent;
-use crate::app::layout::LayoutNode;
-use crate::paths;
+use crate::store::layout::LayoutNode;
+use crate::store::paths;
+
+/// A Claude Code session that was open in a terminal or a chat, to resume it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedAgent {
+    /// None when Claude was open but the conversation had no message yet: it reopens fresh.
+    pub session_id: Option<String>,
+    /// Where Claude ran; its conversations are stored per folder.
+    pub cwd: String,
+    /// Launch options carried over (permission mode, model, effort).
+    #[serde(default)]
+    pub args: Vec<String>,
+}
 
 // A runaway scrollback (e.g. a huge `cat`) must not bloat the file read at every launch.
 const MAX_SCROLLBACK_CHARS: usize = 1_000_000;
@@ -95,9 +107,6 @@ pub fn load() -> Option<SavedSession> {
     let mut session: SavedSession = serde_json::from_str(&text).ok()?;
     if session.version != 1 {
         return None;
-    }
-    for terminal in session.terminals.values_mut() {
-        terminal.agent = terminal.agent.as_ref().and_then(crate::agents::sessions::resumable);
     }
     for tab in session.workspace.tabs.values_mut() {
         if let Some(layout) = tab.layout.clone().sanitized() {

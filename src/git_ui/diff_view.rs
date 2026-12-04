@@ -4,7 +4,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Blob, Side, read_side};
+use crate::git::{Blob, Side, read_side};
 use crate::ui::{icons, theme};
 
 pub struct DiffRequest {

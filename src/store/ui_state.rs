@@ -40,7 +40,7 @@ impl Default for UiState {
 }
 
 fn file() -> std::path::PathBuf {
-    crate::paths::data_file("ui.json", "ui-native.json")
+    crate::store::paths::data_file("ui.json", "ui-native.json")
 }
 
 impl UiState {
@@ -50,7 +50,7 @@ impl UiState {
 
     pub fn save(&self) {
         if let Ok(bytes) = serde_json::to_vec_pretty(self) {
-            let _ = crate::paths::write_atomic(&file(), &bytes);
+            let _ = crate::store::paths::write_atomic(&file(), &bytes);
         }
     }
 

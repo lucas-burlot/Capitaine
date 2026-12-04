@@ -19,14 +19,14 @@ use crate::files::explorer::{ExplorerEvent, FileExplorer};
 use crate::files::search::{FileSearch, SearchEvent};
 use crate::git::BranchInfo;
 use crate::pages::{ClaudeConfigPage, DockerPage, PageEvent, UsageFooter};
-use crate::git::diff_view::{DiffRequest, DiffView, DiffViewEvent};
-use crate::git::panel::{GitPanel, GitPanelEvent};
-use crate::app::layout::{self, LayoutNode, SplitDirection};
-use crate::app::projects::{Project, ProjectStore};
-use crate::app::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
-use crate::chat::settings::AgentSettings;
+use crate::git_ui::diff_view::{DiffRequest, DiffView, DiffViewEvent};
+use crate::git_ui::panel::{GitPanel, GitPanelEvent};
+use crate::store::layout::{self, LayoutNode, SplitDirection};
+use crate::store::projects::{Project, ProjectStore};
+use crate::store::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
+use crate::store::settings::AgentSettings;
 use crate::chat::{ChatOptions, ChatView, ChatViewEvent};
-use crate::app::ui_state::{UiState, WindowPlace};
+use crate::store::ui_state::{UiState, WindowPlace};
 use crate::terminal::view::{TerminalView, TerminalViewEvent};
 use crate::terminal::{GridSize, StartOptions};
 use crate::app::{actions::*, notifications};
@@ -559,7 +559,7 @@ impl Workspace {
         match start {
             PaneStart::Shell(startup) => {
                 let options = StartOptions {
-                    cwd: restored.as_ref().and_then(|r| r.cwd.clone()).filter(|d| crate::paths::is_dir(d)).unwrap_or(project_path.to_string()),
+                    cwd: restored.as_ref().and_then(|r| r.cwd.clone()).filter(|d| crate::store::paths::is_dir(d)).unwrap_or(project_path.to_string()),
                     size: GridSize { cols: 100, rows: 30 },
                     restored_screen: restored.as_ref().map(|r| r.scrollback.clone()),
                     resume_agent: restored.as_ref().and_then(|r| r.agent.clone()),
@@ -925,7 +925,11 @@ impl Workspace {
     // ---- Session --------------------------------------------------------------------------
 
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(saved) = session::load() else { return };
+        let Some(mut saved) = session::load() else { return };
+        // Only the Claude sessions that can still be resumed come back.
+        for terminal in saved.terminals.values_mut() {
+            terminal.agent = terminal.agent.as_ref().and_then(claude_sessions::resumable);
+        }
         let ws = saved.workspace;
         let known: std::collections::HashSet<String> = self.projects.list().iter().map(|p| p.id.clone()).collect();
         self.restored = saved.terminals;
@@ -2107,7 +2111,7 @@ impl Workspace {
                 }
             })
             .child(match (agent, editor_name) {
-                (_, Some(name)) => crate::files::icons::file_icon(&name, false, false).size(px(13.)).into_any_element(),
+                (_, Some(name)) => crate::ui::file_icons::file_icon(&name, false, false).size(px(13.)).into_any_element(),
                 (Some(agent), None) => status_dot(agent.state, agent.kind).into_any_element(),
                 (None, None) => icons::icon(if is_diff { "file-pen" } else if panes.iter().any(|p| p.view.is_chat()) { "message-square" } else { "square-terminal" })
                     .size(px(12.))
@@ -2432,7 +2436,7 @@ impl Render for Workspace {
         };
 
         let right = self.render_right_panel(window, cx);
-        let title = project.as_ref().map(|p| format!("{} — {}", p.name, crate::paths::tildify(&p.path))).unwrap_or_default();
+        let title = project.as_ref().map(|p| format!("{} — {}", p.name, crate::store::paths::tildify(&p.path))).unwrap_or_default();
         window.set_window_title(&if title.is_empty() { "Capitaine".to_string() } else { format!("{title} · Capitaine") });
 
         div()

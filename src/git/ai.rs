@@ -15,7 +15,7 @@ const LOCKFILES: [&str; 11] = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml
 
 /// Sends one prompt, returns the model's text answer.
 pub fn ask_claude(prompt: &str, system: &str, cwd: &str, timeout: Duration) -> GitResult<String> {
-    let claude = crate::chat::process::resolve_claude().ok_or("Claude Code est introuvable. Installe-le (https://claude.com/claude-code) puis réessaie.")?;
+    let claude = crate::agents::cli::resolve_claude().ok_or("Claude Code est introuvable. Installe-le (https://claude.com/claude-code) puis réessaie.")?;
     let base = ["-p", "--model", MODEL, "--output-format", "text", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", system];
     let attempt = |safe: bool| -> GitResult<String> {
         let mut command = Command::new(&claude.program);

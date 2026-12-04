@@ -14,8 +14,9 @@ pub mod app;
 pub mod chat;
 pub mod files;
 pub mod git;
+pub mod git_ui;
 pub mod pages;
-pub mod paths;
+pub mod store;
 pub mod terminal;
 pub mod ui;
 
@@ -25,6 +26,7 @@ use gpui_kit::App;
 pub fn init(cx: &mut App) {
     gpui_kit::init(cx);
     app::actions::bind(cx);
+    chat::init(cx);
     cx.on_action(|_: &app::actions::Quit, cx| cx.quit());
     cx.on_action(|_: &app::actions::OpenReleases, cx| cx.open_url(app::updater::RELEASES_PAGE));
     cx.set_menus(app::actions::menus());

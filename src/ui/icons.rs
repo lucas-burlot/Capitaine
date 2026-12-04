@@ -19,7 +19,7 @@ impl AssetSource for Assets {
             return Ok(Some(Cow::Borrowed(LOGO)));
         }
         if let Some(name) = path.strip_prefix("file-icons/") {
-            return Ok(crate::files::icons::FileIconAssets::get(name).map(|f| f.data));
+            return Ok(crate::ui::file_icons::FileIconAssets::get(name).map(|f| f.data));
         }
         // The kit's own source errors (rather than answering None) for paths it doesn't have.
         if let Ok(Some(found)) = gpui_kit::assets::Assets.load(path) {

@@ -82,7 +82,7 @@ fn read_credentials() -> Option<Credentials> {
             return Some(found);
         }
     }
-    let dir = dir.map(std::path::PathBuf::from).unwrap_or_else(|| crate::paths::home_dir().join(".claude"));
+    let dir = dir.map(std::path::PathBuf::from).unwrap_or_else(|| crate::store::paths::home_dir().join(".claude"));
     parse_credentials(&std::fs::read_to_string(dir.join(".credentials.json")).ok()?)
 }
 

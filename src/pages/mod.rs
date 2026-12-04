@@ -182,7 +182,7 @@ impl Render for ClaudeConfigPage {
                 groups.entry(item.kind).or_default().push(item.clone());
             }
         }
-        let home = crate::paths::home_dir();
+        let home = crate::store::paths::home_dir();
         div()
             .id("claude-config")
             .flex()

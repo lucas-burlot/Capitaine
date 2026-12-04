@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use capitaine::agents::status::AgentState;
-use capitaine::app::layout::SplitDirection;
+use capitaine::store::layout::SplitDirection;
 use capitaine::app::workspace::Workspace;
 use capitaine::ui::{icons, theme};
 use gpui_kit::*;

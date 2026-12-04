@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::fold::{ChatImage, ChatItem, ItemKind, Outcome, Tone, UserState};
 use super::images;
-use super::settings::{PERMISSION_MODES, mode_label};
+use crate::store::settings::{PERMISSION_MODES, mode_label};
 use super::tools;
 use super::{ChatView, ChatViewEvent, Permission, Status};
 use crate::ui::{icons, theme};
@@ -545,7 +545,7 @@ impl ChatView {
             .child(div().text_color(theme::muted()).child(label))
             .when_some(model, |d, m| d.child(div().text_color(theme::faint()).child(format!("· {m}"))))
             .child(div().flex_1())
-            .child(div().min_w_0().truncate().font_family(crate::ui::theme::mono_family()).text_size(px(11.)).text_color(theme::faint()).child(crate::paths::tildify(&self.cwd)))
+            .child(div().min_w_0().truncate().font_family(crate::ui::theme::mono_family()).text_size(px(11.)).text_color(theme::faint()).child(crate::store::paths::tildify(&self.cwd)))
     }
 
     fn render_empty(&self) -> Div {
@@ -559,7 +559,7 @@ impl ChatView {
             .gap_2()
             .child(icons::icon("sparkles").size(px(22.)).text_color(theme::accent()))
             .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child("Nouvelle conversation avec Claude"))
-            .child(div().max_w(px(440.)).text_center().font_family(crate::ui::theme::mono_family()).text_size(px(12.)).text_color(theme::faint()).child(crate::paths::tildify(&self.cwd)))
+            .child(div().max_w(px(440.)).text_center().font_family(crate::ui::theme::mono_family()).text_size(px(12.)).text_color(theme::faint()).child(crate::store::paths::tildify(&self.cwd)))
             .child(div().mt_2().max_w(px(440.)).text_center().text_size(px(12.)).text_color(theme::muted()).child(format!(
                 "/ pour les commandes et skills, @ pour citer un fichier. {} pour passer la conversation dans un terminal.",
                 if cfg!(target_os = "macos") { "⌘⇧M" } else { "Ctrl+Shift+M" }
@@ -1229,7 +1229,7 @@ impl Render for ChatView {
             .size_full()
             .bg(theme::bg())
             .text_color(theme::fg())
-            .on_drop(cx.listener(|this, paths: &crate::files::explorer::DraggedPaths, window, cx| {
+            .on_drop(cx.listener(|this, paths: &crate::ui::drag::DraggedPaths, window, cx| {
                 let mentions: Vec<String> = paths.0.iter().map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd)))).collect();
                 this.insert(&mentions.join(" "), window, cx);
             }))
@@ -1302,7 +1302,7 @@ impl Render for ChatView {
                     this.close_find(window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &crate::app::actions::FindInChat, window, cx| this.open_find(window, cx)))
+            .on_action(cx.listener(|this, _: &super::FindInChat, window, cx| this.open_find(window, cx)))
             .child(self.render_status_bar())
             .child(div().relative().flex_1().min_h_0().child(list).when(empty, |d| d.child(self.render_empty())).children(self.render_find(cx)))
             // While Claude waits on you, the cards say so: no "working" line above them.

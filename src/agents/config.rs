@@ -216,7 +216,7 @@ fn imports_of(text: &str, dir: &Path) -> Vec<PathBuf> {
                 continue;
             }
             let path = if let Some(rest) = reference.strip_prefix("~/") {
-                crate::paths::home_dir().join(rest)
+                crate::store::paths::home_dir().join(rest)
             } else if reference.starts_with('/') {
                 PathBuf::from(reference)
             } else {

@@ -174,7 +174,7 @@ pub fn logs(id: &str, tail: usize) -> Result<String, String> {
     let out = Command::new(cli).args(["logs", "--tail", &tail.clamp(1, 2000).to_string(), id]).output().map_err(|e| e.to_string())?;
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
-    Ok(crate::chat::fold::strip_ansi(&text))
+    Ok(crate::ui::text::strip_ansi(&text))
 }
 
 /// What to type in a terminal to get a shell inside a running container: bash when the image has

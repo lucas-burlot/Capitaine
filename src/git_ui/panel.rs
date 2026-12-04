@@ -10,9 +10,9 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::diff_view::DiffRequest;
-use super::{Branch, Change, ChangeKind, GitResult, MergeDone, MergePreview, RepoStatus, Side, Stash, StashPart};
-use crate::app::ui_state::UiState;
+use crate::git_ui::diff_view::DiffRequest;
+use crate::git::{Branch, Change, ChangeKind, GitResult, MergeDone, MergePreview, RepoStatus, Side, Stash, StashPart};
+use crate::store::ui_state::UiState;
 use crate::ui::{icons, theme};
 
 pub enum GitPanelEvent {
@@ -277,8 +277,8 @@ impl GitPanel {
             let (status, stashes) = cx
                 .background_executor()
                 .spawn(async move {
-                    let status = super::status(&cwd);
-                    let stashes = status.as_ref().map(|s| super::stashes(&s.repo_root)).unwrap_or_default();
+                    let status = crate::git::status(&cwd);
+                    let stashes = status.as_ref().map(|s| crate::git::stashes(&s.repo_root)).unwrap_or_default();
                     (status, stashes)
                 })
                 .await;
@@ -301,7 +301,7 @@ impl GitPanel {
         let Some(root) = self.status.as_ref().filter(|s| s.has_remote).map(|s| s.repo_root.clone()) else { return };
         cx.background_executor()
             .spawn(async move {
-                let _ = super::fetch(&root);
+                let _ = crate::git::fetch(&root);
             })
             .detach();
     }
@@ -336,11 +336,11 @@ impl GitPanel {
     }
 
     fn stage(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
-        self.quiet(cx, move |root| super::stage(root, &paths));
+        self.quiet(cx, move |root| crate::git::stage(root, &paths));
     }
 
     fn unstage(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
-        self.quiet(cx, move |root| super::unstage(root, &paths));
+        self.quiet(cx, move |root| crate::git::unstage(root, &paths));
     }
 
     /// An action whose success needs no message (staging).
@@ -374,16 +374,16 @@ impl GitPanel {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut text = super::commit(&root, &message, all, false)?;
+                    let mut text = crate::git::commit(&root, &message, all, false)?;
                     match after {
                         After::Nothing => {}
-                        After::Push => text = format!("{text} · {}", super::push(&root)?),
+                        After::Push => text = format!("{text} · {}", crate::git::push(&root)?),
                         After::Sync => {
-                            let (pulled, conflicts) = super::pull(&root)?;
+                            let (pulled, conflicts) = crate::git::pull(&root)?;
                             if conflicts {
                                 return Ok(format!("{text} · {pulled}"));
                             }
-                            text = format!("{text} · {}", super::push(&root)?);
+                            text = format!("{text} · {}", crate::git::push(&root)?);
                         }
                     }
                     Ok::<_, String>(text)
@@ -414,7 +414,7 @@ impl GitPanel {
         cx.notify();
         let input = self.commit_input.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { super::ai::commit_message(&root, all) }).await;
+            let result = cx.background_executor().spawn(async move { crate::git::ai::commit_message(&root, all) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.generating = false;
                 match result {
@@ -519,7 +519,7 @@ impl GitPanel {
         cx.spawn(async move |this, cx| {
             let p = path.clone();
             let r = root.clone();
-            let result = cx.background_executor().spawn(async move { super::ai::resolve_conflict(&r, &p) }).await;
+            let result = cx.background_executor().spawn(async move { crate::git::ai::resolve_conflict(&r, &p) }).await;
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok((content, explanation)) => {
@@ -556,7 +556,7 @@ impl GitPanel {
     /// The resolution was accepted in its diff tab: write it and stage the file.
     pub fn accept_resolution(&mut self, path: String, content: String, cx: &mut Context<Self>) {
         self.resolutions.remove(&path);
-        self.act("Application…", cx, move |root| super::write_resolution(root, &path, &content).map(|_| format!("Résolution appliquée : {path}")));
+        self.act("Application…", cx, move |root| crate::git::write_resolution(root, &path, &content).map(|_| format!("Résolution appliquée : {path}")));
     }
 
     pub fn reject_resolution(&mut self, path: String, cx: &mut Context<Self>) {
@@ -584,7 +584,7 @@ impl GitPanel {
         self.branch_picker = Some((input, Vec::new()));
         let Some(root) = self.root() else { return };
         cx.spawn(async move |this, cx| {
-            let list = cx.background_executor().spawn(async move { super::branches(&root).unwrap_or_default() }).await;
+            let list = cx.background_executor().spawn(async move { crate::git::branches(&root).unwrap_or_default() }).await;
             let _ = this.update(cx, |this, cx| {
                 if let Some((_, branches)) = &mut this.branch_picker {
                     *branches = list;
@@ -605,7 +605,7 @@ impl GitPanel {
         let Some(root) = self.root() else { return };
         cx.spawn(async move |this, cx| {
             let (s, t) = (source.clone(), target.clone());
-            let preview = cx.background_executor().spawn(async move { super::merge_preview(&root, &s, &t) }).await;
+            let preview = cx.background_executor().spawn(async move { crate::git::merge_preview(&root, &s, &t) }).await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(dialog) = &mut this.merge
                     && dialog.source == source
@@ -629,7 +629,7 @@ impl GitPanel {
         self.merged = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { super::merge_branch(&root, &dialog.source, &dialog.target, fast_forward) }).await;
+            let result = cx.background_executor().spawn(async move { crate::git::merge_branch(&root, &dialog.source, &dialog.target, fast_forward) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = None;
                 match result {
@@ -660,7 +660,7 @@ impl GitPanel {
         cx.spawn(async move |this, cx| {
             let name = done.source.clone();
             let also_remote = done.source_upstream.is_some();
-            let result = cx.background_executor().spawn(async move { super::delete_branch(&root, &name, also_remote) }).await;
+            let result = cx.background_executor().spawn(async move { crate::git::delete_branch(&root, &name, also_remote) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = None;
                 match result {
@@ -681,12 +681,12 @@ impl GitPanel {
 
     fn switch_to(&mut self, name: String, cx: &mut Context<Self>) {
         self.branch_picker = None;
-        self.act("Changement de branche…", cx, move |root| super::switch_branch(root, &name));
+        self.act("Changement de branche…", cx, move |root| crate::git::switch_branch(root, &name));
     }
 
     fn create_branch(&mut self, name: String, cx: &mut Context<Self>) {
         self.branch_picker = None;
-        self.act("Création de la branche…", cx, move |root| super::create_branch(root, &name, None));
+        self.act("Création de la branche…", cx, move |root| crate::git::create_branch(root, &name, None));
     }
 
     fn open_stash_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -713,7 +713,7 @@ impl GitPanel {
             None => (label, true),
         };
         self.stash_form = None;
-        self.act("Stash…", cx, move |root| super::stash_push(root, &message, untracked, &paths));
+        self.act("Stash…", cx, move |root| crate::git::stash_push(root, &message, untracked, &paths));
     }
 
     // ---- Rendering ------------------------------------------------------------------------
@@ -722,17 +722,17 @@ impl GitPanel {
         let Some(status) = self.status.clone() else { return div() };
         let branch = status.branch.clone().unwrap_or_else(|| "HEAD détachée".into());
         let sync = if status.upstream.is_none() && status.branch.is_some() && status.has_remote {
-            Some(pill("publish", "Publier", true).on_click(cx.listener(|this, _, _, cx| this.act("Publication…", cx, super::push))).into_any_element())
+            Some(pill("publish", "Publier", true).on_click(cx.listener(|this, _, _, cx| this.act("Publication…", cx, crate::git::push))).into_any_element())
         } else if status.ahead > 0 && status.behind > 0 {
             Some(
                 pill("sync", format!("↓{} ↑{} Synchroniser", status.behind, status.ahead), true)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.act("Synchronisation…", cx, |root| {
-                            let (pulled, conflicts) = super::pull(root)?;
+                            let (pulled, conflicts) = crate::git::pull(root)?;
                             if conflicts {
                                 return Ok(pulled);
                             }
-                            Ok(format!("{pulled} · {}", super::push(root)?))
+                            Ok(format!("{pulled} · {}", crate::git::push(root)?))
                         })
                     }))
                     .into_any_element(),
@@ -787,13 +787,13 @@ impl GitPanel {
                     )
                     .when(status.upstream.is_some(), |d| {
                         d.child(pill("pull", format!("↓{}", status.behind), status.behind > 0).on_click(cx.listener(|this, _, _, cx| {
-                            this.act("Récupération…", cx, |root| super::pull(root).map(|(m, _)| m))
+                            this.act("Récupération…", cx, |root| crate::git::pull(root).map(|(m, _)| m))
                         })))
-                        .child(pill("push", format!("↑{}", status.ahead), status.ahead > 0).on_click(cx.listener(|this, _, _, cx| this.act("Envoi…", cx, super::push))))
+                        .child(pill("push", format!("↑{}", status.ahead), status.ahead > 0).on_click(cx.listener(|this, _, _, cx| this.act("Envoi…", cx, crate::git::push))))
                     })
                     .child(hover_action("refresh", "refresh-cw", "Rafraîchir et récupérer les branches distantes (fetch)").on_click(cx.listener(|this, _, _, cx| {
                         if this.status.as_ref().is_some_and(|s| s.has_remote) {
-                            this.act("Fetch…", cx, super::fetch);
+                            this.act("Fetch…", cx, crate::git::fetch);
                         } else {
                             this.refresh(cx);
                         }
@@ -1099,7 +1099,7 @@ impl GitPanel {
                                 pill("merge-push", format!("Pousser {}", merged.target), true)
                                     .when(busy, |d| d.opacity(0.5))
                                     .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
-                                    .on_click(cx.listener(|this, _, _, cx| this.act("Envoi…", cx, super::push))),
+                                    .on_click(cx.listener(|this, _, _, cx| this.act("Envoi…", cx, crate::git::push))),
                             )
                         })
                         .when(can_delete, |d| {
@@ -1147,13 +1147,13 @@ impl GitPanel {
                                 }
                             })))
                         })
-                        .child(pill("abort", "Annuler", false).on_click(cx.listener(|this, _, _, cx| this.act("Annulation…", cx, |root| super::finish_operation(root, true).map(|(m, _)| m)))))
+                        .child(pill("abort", "Annuler", false).on_click(cx.listener(|this, _, _, cx| this.act("Annulation…", cx, |root| crate::git::finish_operation(root, true).map(|(m, _)| m)))))
                         .child(
-                            pill("continue", if operation == super::Operation::Merge { "Créer le commit de fusion" } else { "Continuer" }, remaining == 0)
+                            pill("continue", if operation == crate::git::Operation::Merge { "Créer le commit de fusion" } else { "Continuer" }, remaining == 0)
                                 .when(remaining > 0, |d| d.opacity(0.5))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if remaining == 0 {
-                                        this.act("Suite…", cx, |root| super::finish_operation(root, false).map(|(m, _)| m));
+                                        this.act("Suite…", cx, |root| crate::git::finish_operation(root, false).map(|(m, _)| m));
                                     }
                                 })),
                         ),
@@ -1394,7 +1394,7 @@ impl GitPanel {
                 cx.notify();
             }))
             .child(icons::icon(if expanded { "chevron-down" } else { "chevron-right" }).size(px(11.)).text_color(theme::faint()))
-            .child(crate::files::icons::file_icon(name.rsplit('/').next().unwrap_or(name), true, expanded).size(px(14.)))
+            .child(crate::ui::file_icons::file_icon(name.rsplit('/').next().unwrap_or(name), true, expanded).size(px(14.)))
             .child(div().min_w_0().flex_1().truncate().text_color(theme::fg()).child(name.to_string()))
             .child(
                 div()
@@ -1453,7 +1453,7 @@ impl GitPanel {
             .items_center()
             .when(depth.is_none(), |d| d.gap_1p5().pl(px(22.)))
             // In the tree: under the folder's chevron, the file's icon in place of its folder.
-            .when_some(depth, |d, depth| d.gap_1().pl(px(10. + depth as f32 * 12.)).child(div().w(px(11.)).flex_shrink_0()).child(crate::files::icons::file_icon(name, false, false).size(px(14.))))
+            .when_some(depth, |d, depth| d.gap_1().pl(px(10. + depth as f32 * 12.)).child(div().w(px(11.)).flex_shrink_0()).child(crate::ui::file_icons::file_icon(name, false, false).size(px(14.))))
             .h(px(if depth.is_some() { 22. } else { 24. }))
             .pr_1()
             .cursor_pointer()
@@ -1540,7 +1540,7 @@ impl GitPanel {
                                     move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         let p = p.clone();
-                                        this.act("Résolution…", cx, move |root| super::take_side(root, &p, false).map(|_| format!("Ta version gardée : {p}")));
+                                        this.act("Résolution…", cx, move |root| crate::git::take_side(root, &p, false).map(|_| format!("Ta version gardée : {p}")));
                                     }
                                 })))
                                 .child(hover_action(SharedString::from(format!("theirs-{path}")), "arrow-right", "Garder la version entrante").on_click(cx.listener({
@@ -1548,7 +1548,7 @@ impl GitPanel {
                                     move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         let p = p.clone();
-                                        this.act("Résolution…", cx, move |root| super::take_side(root, &p, true).map(|_| format!("Version entrante gardée : {p}")));
+                                        this.act("Résolution…", cx, move |root| crate::git::take_side(root, &p, true).map(|_| format!("Version entrante gardée : {p}")));
                                     }
                                 })))
                                 .child(hover_action(SharedString::from(format!("resolved-{path}")), "check", "Marquer comme résolu (indexer le fichier tel quel)").on_click(cx.listener(move |this, _, _, cx| {
@@ -1643,17 +1643,17 @@ impl GitPanel {
                                             .child(hover_action(SharedString::from(format!("apply-{}", stash.hash)), "check", "Appliquer (le stash reste dans la liste)").on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 let s = s1.clone();
-                                                this.act("Application du stash…", cx, move |root| super::stash_apply(root, &s, false).map(|(m, _)| m));
+                                                this.act("Application du stash…", cx, move |root| crate::git::stash_apply(root, &s, false).map(|(m, _)| m));
                                             })))
                                             .child(hover_action(SharedString::from(format!("pop-{}", stash.hash)), "arrow-down", "Appliquer et supprimer (pop)").on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 let s = s2.clone();
-                                                this.act("Application du stash…", cx, move |root| super::stash_apply(root, &s, true).map(|(m, _)| m));
+                                                this.act("Application du stash…", cx, move |root| crate::git::stash_apply(root, &s, true).map(|(m, _)| m));
                                             })))
                                             .child(hover_action(SharedString::from(format!("drop-{}", stash.hash)), "delete", "Supprimer ce stash").on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 let s = s3.clone();
-                                                this.act("Suppression du stash…", cx, move |root| super::stash_drop(root, &s));
+                                                this.act("Suppression du stash…", cx, move |root| crate::git::stash_drop(root, &s));
                                             }))),
                                     ),
                             )
@@ -1688,10 +1688,10 @@ fn matches_empty_hint(merge_into: bool, branches: &[Branch]) -> bool {
 
 /// The files a stash holds (its untracked ones flagged), read on demand.
 fn super_stash_files(root: &str, stash: &Stash) -> Vec<(String, bool)> {
-    let mut files: Vec<(String, bool)> = super::git(root, &["diff", "--name-only", "-z", &format!("{}^1", stash.reference), &stash.reference])
+    let mut files: Vec<(String, bool)> = crate::git::git(root, &["diff", "--name-only", "-z", &format!("{}^1", stash.reference), &stash.reference])
         .map(|s| s.split('\0').filter(|p| !p.is_empty()).map(|p| (p.to_string(), false)).collect())
         .unwrap_or_default();
-    if let Some(untracked) = super::git(root, &["ls-tree", "-r", "--name-only", "-z", &format!("{}^3", stash.reference)]) {
+    if let Some(untracked) = crate::git::git(root, &["ls-tree", "-r", "--name-only", "-z", &format!("{}^3", stash.reference)]) {
         files.extend(untracked.split('\0').filter(|p| !p.is_empty()).map(|p| (p.to_string(), true)));
     }
     files

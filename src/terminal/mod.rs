@@ -126,8 +126,8 @@ impl TerminalSession {
             .map(|a| a.cwd.clone())
             .into_iter()
             .chain(std::iter::once(options.cwd.clone()))
-            .find(|dir| crate::paths::is_dir(dir))
-            .unwrap_or_else(|| crate::paths::home_dir().to_string_lossy().into_owned());
+            .find(|dir| crate::store::paths::is_dir(dir))
+            .unwrap_or_else(|| crate::store::paths::home_dir().to_string_lossy().into_owned());
         cmd.cwd(&cwd);
         cmd.env_clear();
         for (key, value) in shell::shell_env() {

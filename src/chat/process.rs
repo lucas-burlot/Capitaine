@@ -5,11 +5,13 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
+
+use crate::agents::cli::resolve_claude;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -48,62 +50,9 @@ fn valid_option(value: &str) -> bool {
     (1..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:[]-".contains(&b))
 }
 
-/// PATH as the user's login shell sets it: apps launched from a dock or menu don't inherit it.
-fn login_shell_path() -> String {
-    if cfg!(windows) {
-        return String::new();
-    }
-    let shell = std::env::var("SHELL").ok().filter(|s| Path::new(s).exists()).unwrap_or_else(|| "/bin/sh".into());
-    Command::new(shell)
-        .args(["-lc", "printf \"%s\" \"$PATH\""])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default()
-}
 
-pub struct ClaudeCli {
-    pub program: PathBuf,
-    pub env: Vec<(String, String)>,
-}
 
-/// The `claude` executable and the environment to run it with; None when it isn't installed.
-pub fn resolve_claude() -> Option<&'static ClaudeCli> {
-    static RESOLVED: OnceLock<Option<ClaudeCli>> = OnceLock::new();
-    RESOLVED
-        .get_or_init(|| {
-            let login = login_shell_path();
-            let own = std::env::var("PATH").unwrap_or_default();
-            let sep = if cfg!(windows) { ";" } else { ":" };
-            let path_value = [login.as_str(), own.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(sep);
-            // Test hook: a stand-in for Claude Code.
-            let program = std::env::var_os("CAPITAINE_CLAUDE_BIN").map(PathBuf::from).or_else(|| find_claude(&path_value))?;
-            let mut env: Vec<(String, String)> = std::env::vars()
-                // The markers that make Claude think it runs inside another Claude.
-                .filter(|(k, _)| k != "CLAUDECODE" && k != "CLAUDE_CODE_ENTRYPOINT" && k != "PATH")
-                .collect();
-            let dir = program.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-            // npm installs are node scripts: their interpreter must be on PATH too.
-            env.push(("PATH".into(), format!("{dir}{sep}{path_value}")));
-            Some(ClaudeCli { program, env })
-        })
-        .as_ref()
-}
 
-fn find_claude(path_value: &str) -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
-    let home = crate::paths::home_dir();
-    let sep = if cfg!(windows) { ';' } else { ':' };
-    let mut dirs: Vec<PathBuf> = path_value.split(sep).filter(|d| !d.is_empty()).map(PathBuf::from).collect();
-    dirs.extend([home.join(".local/bin"), home.join(".claude/local"), home.join(".npm-global/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()]);
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        dirs.push(PathBuf::from(appdata).join("npm"));
-    }
-    dirs.into_iter().flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|c| c.is_file())
-}
 
 impl ChatProcess {
     pub fn start(options: StartOptions) -> Result<Arc<Self>> {
@@ -137,7 +86,7 @@ impl ChatProcess {
             args.extend(["--effort".into(), effort.into()]);
         }
 
-        let cwd = if crate::paths::is_dir(&options.cwd) { PathBuf::from(&options.cwd) } else { crate::paths::home_dir() };
+        let cwd = if crate::store::paths::is_dir(&options.cwd) { PathBuf::from(&options.cwd) } else { crate::store::paths::home_dir() };
         let mut command = Command::new(&claude.program);
         command
             .args(&args)

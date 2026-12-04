@@ -1,4 +1,5 @@
-use capitaine::app::{ui_state::UiState, workspace};
+use capitaine::app::workspace;
+use capitaine::store::ui_state::UiState;
 use capitaine::ui::{icons, theme};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;

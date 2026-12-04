@@ -2,22 +2,11 @@
 //! interactive Claude writes `<config>/sessions/<pid>.json` (its current session id and folder,
 //! kept up to date across `/clear` and `/resume`), and the process tree says which shell it runs in.
 
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// A Claude Code session that was open in a terminal.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedAgent {
-    /// None when Claude was open but the conversation had no message yet: it reopens fresh.
-    pub session_id: Option<String>,
-    /// Where Claude ran; its conversations are stored per folder.
-    pub cwd: String,
-    /// Launch options carried over (permission mode, model, effort).
-    #[serde(default)]
-    pub args: Vec<String>,
-}
+pub use crate::store::session::SavedAgent;
+
 
 // Claude may sit under wrappers (npx, a script…); never walk further than this.
 const MAX_DEPTH: usize = 16;
@@ -25,7 +14,7 @@ const KEPT_SWITCHES: [&str; 2] = ["--dangerously-skip-permissions", "--allow-dan
 const KEPT_OPTIONS: [&str; 3] = ["--model", "--permission-mode", "--effort"];
 
 pub fn config_dir() -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| crate::paths::home_dir().join(".claude"))
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| crate::store::paths::home_dir().join(".claude"))
 }
 
 pub fn is_session_id(value: &str) -> bool {
@@ -54,7 +43,7 @@ pub fn sanitize(agent: &SavedAgent) -> Option<SavedAgent> {
     {
         return None;
     }
-    if !crate::paths::is_dir(&agent.cwd) {
+    if !crate::store::paths::is_dir(&agent.cwd) {
         return None;
     }
     let mut argv = vec!["claude".to_string()];

@@ -3,8 +3,6 @@
 
 pub mod ai;
 pub mod blame;
-pub mod diff_view;
-pub mod panel;
 
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;

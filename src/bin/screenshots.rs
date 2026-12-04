@@ -80,7 +80,7 @@ fn main() {
     // An agent reporting its status (the fake one replays Claude Code's OSC 7501 sequence).
     let fake = fixture("fake-agent");
     cx.update_window(window, |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.split_active(capitaine::app::layout::SplitDirection::Row, Some(format!("FAKE_AGENT_STEP_MS=1200 '{}'", fake.display())), window, cx));
+        workspace.update(cx, |ws, cx| ws.split_active(capitaine::store::layout::SplitDirection::Row, Some(format!("FAKE_AGENT_STEP_MS=1200 '{}'", fake.display())), window, cx));
     })
     .unwrap();
     settle(&mut cx, Duration::from_millis(5200));

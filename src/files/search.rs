@@ -7,7 +7,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{fuzzy_score, icons::file_icon};
+use super::fuzzy_score;
+use crate::ui::file_icons::file_icon;
 use crate::ui::theme;
 
 pub enum SearchEvent {

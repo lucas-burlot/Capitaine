@@ -12,7 +12,7 @@ use gpui_kit::*;
 
 use crate::files::{FileContent, modified_at, read_text};
 use crate::git::blame::{self, FileBlame};
-use crate::app::ui_state::UiState;
+use crate::store::ui_state::UiState;
 use crate::ui::{icons, theme};
 
 pub enum EditorEvent {
@@ -447,8 +447,8 @@ impl Render for EditorView {
                     .border_b_1()
                     .border_color(theme::line())
                     .text_size(px(12.))
-                    .child(crate::files::icons::file_icon(&self.name(), false, false).size(px(14.)))
-                    .child(div().min_w_0().truncate().font_family(theme::mono_family()).text_color(theme::muted()).child(crate::paths::tildify(&self.path.to_string_lossy())))
+                    .child(crate::ui::file_icons::file_icon(&self.name(), false, false).size(px(14.)))
+                    .child(div().min_w_0().truncate().font_family(theme::mono_family()).text_color(theme::muted()).child(crate::store::paths::tildify(&self.path.to_string_lossy())))
                     .when(self.dirty, |d| d.child(div().text_color(theme::accent()).child("● non enregistré")))
                     .child(div().flex_1())
                     .when_some(blamed, |d, commit| {

@@ -295,8 +295,8 @@ impl Render for TerminalView {
             // Files dropped from the system: their paths, quoted, as if typed.
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(theme::accent().opacity(0.08)))
             // …and files dragged from the explorer.
-            .drag_over::<crate::files::explorer::DraggedPaths>(|style, _, _, _| style.bg(theme::accent().opacity(0.08)))
-            .on_drop(cx.listener(|this, paths: &crate::files::explorer::DraggedPaths, window, cx| {
+            .drag_over::<crate::ui::drag::DraggedPaths>(|style, _, _, _| style.bg(theme::accent().opacity(0.08)))
+            .on_drop(cx.listener(|this, paths: &crate::ui::drag::DraggedPaths, window, cx| {
                 let paths: Vec<String> = paths.0.iter().map(|p| p.to_string_lossy().into_owned()).collect();
                 this.paste(&crate::terminal::shell::quote_paths(&paths));
                 this.focus(window, cx);

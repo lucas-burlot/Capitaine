@@ -9,7 +9,6 @@ pub mod history;
 pub mod images;
 pub mod links;
 pub mod process;
-pub mod settings;
 pub mod tools;
 
 mod view;
@@ -26,7 +25,15 @@ use crate::agents::status::{AgentChild, AgentSession, AgentState, BlockKind};
 use crate::agents::sessions::SavedAgent;
 use fold::{ChatFold, ChatImage, ItemKind, Signals, Tone};
 use process::{ChatEvent, ChatProcess};
-use settings::AgentSettings;
+use crate::store::settings::AgentSettings;
+
+gpui_kit::actions!(chat, [FindInChat]);
+
+/// The chat's shortcuts: Ctrl/⌘+F searches the conversation.
+pub fn init(cx: &mut App) {
+    let key = if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-f" };
+    cx.bind_keys([KeyBinding::new(key, FindInChat, Some("Chat"))]);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -202,7 +209,7 @@ impl ChatView {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
         let mut this = Self {
-            cwd: options.agent.as_ref().map(|a| a.cwd.clone()).filter(|d| crate::paths::is_dir(d)).unwrap_or(options.cwd),
+            cwd: options.agent.as_ref().map(|a| a.cwd.clone()).filter(|d| crate::store::paths::is_dir(d)).unwrap_or(options.cwd),
             session_id: session_id.clone(),
             status: Status::New,
             error: None,
