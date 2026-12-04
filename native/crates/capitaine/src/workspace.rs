@@ -1355,7 +1355,11 @@ impl Workspace {
                 }))
         };
         let files_tab = tab("right-files", "folder-open", "Fichiers", RightView::Files, cx);
-        let git_tab = tab("right-git", "git-branch", "Git", RightView::Git, cx);
+        // How many files changed, like the sidebar's branch line.
+        let changes = self.branches.get(&project).map(|b| b.changes).unwrap_or(0);
+        let git_tab = tab("right-git", "git-branch", "Git", RightView::Git, cx).when(changes > 0, |d| {
+            d.child(div().rounded_full().px_1p5().bg(theme::accent().opacity(0.15)).text_size(px(10.)).text_color(theme::accent()).child(if changes > 999 { "999+".to_string() } else { changes.to_string() }))
+        });
         Some(
             div()
                 .relative()
