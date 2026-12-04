@@ -13,11 +13,16 @@ pub struct Stash {
 }
 
 pub(crate) fn valid_stash_ref(reference: &str) -> bool {
-    reference.strip_prefix("stash@{").and_then(|r| r.strip_suffix('}')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    reference
+        .strip_prefix("stash@{")
+        .and_then(|r| r.strip_suffix('}'))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub fn stashes(repo_root: &str) -> Vec<Stash> {
-    let Some(out) = git(repo_root, &["stash", "list", "--format=%gd%x1f%H%x1f%ct%x1f%gs%x1e"]) else { return Vec::new() };
+    let Some(out) = git(repo_root, &["stash", "list", "--format=%gd%x1f%H%x1f%ct%x1f%gs%x1e"]) else {
+        return Vec::new();
+    };
     out.split('\x1e')
         .map(str::trim)
         .filter(|r| !r.is_empty())
@@ -25,7 +30,10 @@ pub fn stashes(repo_root: &str) -> Vec<Stash> {
             let f: Vec<&str> = record.split('\x1f').collect();
             let subject = f.get(3).copied().unwrap_or_default();
             // Subjects look like "WIP on main: 1a2b3c msg" or "On main: msg".
-            let parsed = subject.strip_prefix("WIP on ").or_else(|| subject.strip_prefix("On ")).and_then(|r| r.split_once(": "));
+            let parsed = subject
+                .strip_prefix("WIP on ")
+                .or_else(|| subject.strip_prefix("On "))
+                .and_then(|r| r.split_once(": "));
             Stash {
                 reference: f.first().copied().unwrap_or_default().into(),
                 hash: f.get(1).copied().unwrap_or_default().into(),
@@ -91,11 +99,17 @@ pub fn stash_apply(repo_root: &str, stash: &Stash, drop: bool) -> GitResult<(Str
         let conflicts = unmerged_paths(repo_root);
         if !conflicts.is_empty() {
             let kept = if drop { " (il est conservé)" } else { "" };
-            return Ok((format!("Stash appliqué avec {} à résoudre{kept}", plural(conflicts.len(), "conflit", "conflits")), true));
+            return Ok((
+                format!("Stash appliqué avec {} à résoudre{kept}", plural(conflicts.len(), "conflit", "conflits")),
+                true,
+            ));
         }
         return Err(error_of(&out, &args));
     }
-    Ok((if drop { "Stash appliqué et supprimé".into() } else { "Stash appliqué (toujours dans la liste)".into() }, false))
+    Ok((
+        if drop { "Stash appliqué et supprimé".into() } else { "Stash appliqué (toujours dans la liste)".into() },
+        false,
+    ))
 }
 
 pub fn stash_drop(repo_root: &str, stash: &Stash) -> GitResult<String> {

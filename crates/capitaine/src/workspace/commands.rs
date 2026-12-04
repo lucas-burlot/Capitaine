@@ -112,7 +112,9 @@ impl Workspace {
     }
 
     pub(super) fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(PaneView::Terminal(view)) = self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone()) {
+        if let Some(PaneView::Terminal(view)) =
+            self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone())
+        {
             view.update(cx, |view, cx| view.copy(cx));
         }
     }

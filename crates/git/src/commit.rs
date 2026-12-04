@@ -28,7 +28,9 @@ pub fn unstage(repo_root: &str, paths: &[String]) -> GitResult<()> {
 }
 
 pub(crate) fn unmerged_paths(repo_root: &str) -> Vec<String> {
-    git(repo_root, &["diff", "--name-only", "--diff-filter=U", "-z"]).map(|s| s.split('\0').filter(|p| !p.is_empty()).map(String::from).collect()).unwrap_or_default()
+    git(repo_root, &["diff", "--name-only", "--diff-filter=U", "-z"])
+        .map(|s| s.split('\0').filter(|p| !p.is_empty()).map(String::from).collect())
+        .unwrap_or_default()
 }
 
 /// Commits what is staged; with `all`, stages every change first (VS Code's "smart commit").
@@ -51,7 +53,10 @@ pub fn commit(repo_root: &str, message: &str, all: bool, amend: bool) -> GitResu
     }
     let out = run(repo_root, &args, &[], HOOK_TIMEOUT);
     if !out.ok {
-        if out.stdout.contains("nothing to commit") || out.stdout.contains("nothing added to commit") || out.stdout.contains("no changes added to commit") {
+        if out.stdout.contains("nothing to commit")
+            || out.stdout.contains("nothing added to commit")
+            || out.stdout.contains("no changes added to commit")
+        {
             return Err("Rien à commiter".into());
         }
         return Err(error_of(&out, &args));

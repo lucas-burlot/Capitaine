@@ -34,7 +34,11 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
     use gpui_kit::{Menu, MenuItem};
     let mut menus = Vec::new();
     if cfg!(target_os = "macos") {
-        menus.push(Menu::new("Capitaine").items([MenuItem::action("Rechercher les mises à jour…", CheckForUpdates), MenuItem::separator(), MenuItem::action("Quitter Capitaine", Quit)]));
+        menus.push(Menu::new("Capitaine").items([
+            MenuItem::action("Rechercher les mises à jour…", CheckForUpdates),
+            MenuItem::separator(),
+            MenuItem::action("Quitter Capitaine", Quit),
+        ]));
     }
     menus.push(Menu::new("Fichier").items([
         MenuItem::action("Ajouter un projet…", AddProject),
@@ -56,7 +60,10 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
         MenuItem::separator(),
         MenuItem::action("Basculer Chat ↔ Terminal", ToggleAgentView),
     ]));
-    menus.push(Menu::new("Affichage").items([MenuItem::action("Barre latérale", ToggleSidebar), MenuItem::action("Panneau de droite", ToggleRightPanel)]));
+    menus.push(Menu::new("Affichage").items([
+        MenuItem::action("Barre latérale", ToggleSidebar),
+        MenuItem::action("Panneau de droite", ToggleRightPanel),
+    ]));
     menus.push(Menu::new("Aide").items([
         MenuItem::action("Rechercher les mises à jour…", CheckForUpdates),
         MenuItem::action("Toutes les versions (GitHub)", OpenReleases),

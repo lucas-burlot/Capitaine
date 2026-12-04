@@ -88,16 +88,27 @@ fn pick_asset(assets: &[Value]) -> Option<(String, String)> {
 fn check() -> Result<Option<Release>, String> {
     // Screenshots and tests: `{ "version": "…", "notes": ["…"] }` instead of the network.
     if let Some(path) = std::env::var_os("CAPITAINE_UPDATE_FIXTURE") {
-        let data: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
         return Ok(Some(Release {
             version: data["version"].as_str().unwrap_or("9.9.9").into(),
-            notes: data["notes"].as_array().map(|n| n.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default(),
+            notes: data["notes"]
+                .as_array()
+                .map(|n| n.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default(),
             url: "https://github.com/lucas-burlot/Capitaine/releases".into(),
             asset: None,
         }));
     }
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).build();
-    let releases: Value = agent.get(RELEASES_API).set("User-Agent", "Capitaine").set("Accept", "application/vnd.github+json").call().map_err(|e| e.to_string())?.into_json().map_err(|e| e.to_string())?;
+    let releases: Value = agent
+        .get(RELEASES_API)
+        .set("User-Agent", "Capitaine")
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| e.to_string())?
+        .into_json()
+        .map_err(|e| e.to_string())?;
     let newest = releases
         .as_array()
         .into_iter()
@@ -126,7 +137,13 @@ fn check() -> Result<Option<Release>, String> {
 
 /// Downloads the file, reporting progress; an AppImage replaces the running one in place.
 fn download(name: &str, url: &str, progress: impl Fn(u8)) -> Result<PathBuf, String> {
-    let response = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).build().get(url).set("User-Agent", "Capitaine").call().map_err(|e| e.to_string())?;
+    let response = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .build()
+        .get(url)
+        .set("User-Agent", "Capitaine")
+        .call()
+        .map_err(|e| e.to_string())?;
     let total: Option<u64> = response.header("Content-Length").and_then(|l| l.parse().ok());
     let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("Capitaine").join("updates");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -243,7 +260,9 @@ impl UpdateCard {
     /// The version a card offers, if one does.
     pub fn offered_version(&self) -> Option<String> {
         match &self.state {
-            State::Available(r) | State::Downloading(r, _) | State::Ready(r, _) | State::Failed(r, _) => Some(r.version.clone()),
+            State::Available(r) | State::Downloading(r, _) | State::Ready(r, _) | State::Failed(r, _) => {
+                Some(r.version.clone())
+            }
             _ => None,
         }
     }
@@ -273,7 +292,14 @@ impl UpdateCard {
         })
         .detach();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { download(&name, &url, |p| { let _ = tx.try_send(p); }) }).await;
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    download(&name, &url, |p| {
+                        let _ = tx.try_send(p);
+                    })
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.state = match result {
                     Ok(path) => State::Ready(release, path),
@@ -343,14 +369,30 @@ impl Render for UpdateCard {
                 .cursor_pointer()
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
-                .map(|d| if primary { d.bg(theme::accent()).text_color(theme::bg()) } else { d.border_1().border_color(theme::line()).text_color(theme::fg()).hover(|d| d.bg(theme::panel_2())) })
+                .map(|d| {
+                    if primary {
+                        d.bg(theme::accent()).text_color(theme::bg())
+                    } else {
+                        d.border_1()
+                            .border_color(theme::line())
+                            .text_color(theme::fg())
+                            .hover(|d| d.bg(theme::panel_2()))
+                    }
+                })
                 .child(label)
         };
         let actions = match self.state.clone() {
             State::Available(r) => div()
                 .flex()
                 .gap_2()
-                .child(button("update-install", if r.asset.is_some() { "Installer".into() } else { "Télécharger".into() }, true).on_click(cx.listener(|this, _, _, cx| this.install(cx))))
+                .child(
+                    button(
+                        "update-install",
+                        if r.asset.is_some() { "Installer".into() } else { "Télécharger".into() },
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.install(cx))),
+                )
                 .child(button("update-later", "Plus tard".into(), false).on_click(cx.listener(|this, _, _, cx| {
                     if let State::Available(r) = &this.state {
                         this.dismissed = Some(r.version.clone());
@@ -362,11 +404,26 @@ impl Render for UpdateCard {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(12.)).text_color(theme::muted()).child(format!("Téléchargement… {percent} %")))
-                .child(div().h(px(4.)).rounded_full().bg(theme::line()).child(div().h_full().rounded_full().bg(theme::accent()).w(relative(percent as f32 / 100.)))),
+                .child(
+                    div().text_size(px(12.)).text_color(theme::muted()).child(format!("Téléchargement… {percent} %")),
+                )
+                .child(
+                    div()
+                        .h(px(4.))
+                        .rounded_full()
+                        .bg(theme::line())
+                        .child(div().h_full().rounded_full().bg(theme::accent()).w(relative(percent as f32 / 100.))),
+                ),
             State::Ready(_, path) => {
                 let appimage = path.extension().is_some_and(|e| e == "AppImage");
-                div().flex().gap_2().child(button("update-finish", if appimage { "Relancer Capitaine".into() } else { "Ouvrir l’installeur".into() }, true).on_click(cx.listener(move |this, _, _, cx| this.finish(path.clone(), cx))))
+                div().flex().gap_2().child(
+                    button(
+                        "update-finish",
+                        if appimage { "Relancer Capitaine".into() } else { "Ouvrir l’installeur".into() },
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.finish(path.clone(), cx))),
+                )
             }
             State::Failed(r, error) => {
                 let url = r.url.clone();
@@ -374,8 +431,16 @@ impl Render for UpdateCard {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_size(px(12.)).text_color(theme::danger_text()).child(format!("Échec du téléchargement : {error}")))
-                    .child(button("update-page", "Ouvrir la page de la version".into(), false).on_click(move |_, _, cx| cx.open_url(&url)))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::danger_text())
+                            .child(format!("Échec du téléchargement : {error}")),
+                    )
+                    .child(
+                        button("update-page", "Ouvrir la page de la version".into(), false)
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
             }
             _ => div(),
         };
@@ -394,10 +459,38 @@ impl Render for UpdateCard {
             .border_color(theme::accent().opacity(0.4))
             .bg(theme::panel())
             .shadow_lg()
-            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(format!("Capitaine {} est disponible", release.version)))
-            .child(div().text_size(px(11.)).text_color(theme::faint()).child(format!("Tu as la version {}", current_version())))
-            .when(!release.notes.is_empty(), |d| d.child(div().flex().flex_col().gap(px(2.)).text_size(px(12.)).text_color(theme::muted()).children(release.notes.iter().take(6).map(|n| div().child(format!("• {n}"))))))
-            .child(div().id("update-notes").cursor_pointer().text_size(px(11.)).text_color(theme::accent()).child("Toutes les nouveautés").on_click(move |_, _, cx| cx.open_url(&url)))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Capitaine {} est disponible", release.version)),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::faint())
+                    .child(format!("Tu as la version {}", current_version())),
+            )
+            .when(!release.notes.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .text_size(px(12.))
+                        .text_color(theme::muted())
+                        .children(release.notes.iter().take(6).map(|n| div().child(format!("• {n}")))),
+                )
+            })
+            .child(
+                div()
+                    .id("update-notes")
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(theme::accent())
+                    .child("Toutes les nouveautés")
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            )
             .child(actions)
             .into_any_element()
     }

@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
-use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -19,7 +19,10 @@ use ui::{icons, theme};
 pub enum ExplorerEvent {
     OpenFile(PathBuf),
     /// A file or folder was renamed or trashed: editor tabs on it follow.
-    Moved { from: PathBuf, to: Option<PathBuf> },
+    Moved {
+        from: PathBuf,
+        to: Option<PathBuf>,
+    },
     /// "Insérer le chemin dans le terminal": typed into the active terminal (or chat).
     InsertPath(PathBuf),
 }
@@ -117,12 +120,14 @@ impl FileExplorer {
             let (listings, statuses) = cx
                 .background_executor()
                 .spawn(async move {
-                    let listings: HashMap<PathBuf, Vec<DirEntry>> = dirs.into_iter().filter(|d| d.is_dir()).map(|d| (d.clone(), list_dir(&root, &d))).collect();
+                    let listings: HashMap<PathBuf, Vec<DirEntry>> =
+                        dirs.into_iter().filter(|d| d.is_dir()).map(|d| (d.clone(), list_dir(&root, &d))).collect();
                     (listings, super::git_status(&root.to_string_lossy()))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let changed = this.statuses != statuses || listings.iter().any(|(d, l)| this.children.get(d) != Some(l));
+                let changed =
+                    this.statuses != statuses || listings.iter().any(|(d, l)| this.children.get(d) != Some(l));
                 // Folders that vanished close.
                 this.expanded.retain(|d| listings.contains_key(d) || !d.starts_with(&this.root) || d == &this.root);
                 this.children.extend(listings);
@@ -141,10 +146,13 @@ impl FileExplorer {
             if !self.children.contains_key(&dir) {
                 let root = self.root.clone();
                 cx.spawn(async move |this, cx| {
-                    let list = cx.background_executor().spawn({
-                        let dir = dir.clone();
-                        async move { list_dir(&root, &dir) }
-                    }).await;
+                    let list = cx
+                        .background_executor()
+                        .spawn({
+                            let dir = dir.clone();
+                            async move { list_dir(&root, &dir) }
+                        })
+                        .await;
                     let _ = this.update(cx, |this, cx| {
                         this.children.insert(dir, list);
                         cx.notify();
@@ -185,7 +193,9 @@ impl FileExplorer {
 
     fn start_create(&mut self, dir: PathBuf, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.expanded.insert(dir.clone());
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(if folder { "Nom du dossier" } else { "Nom du fichier" }));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(if folder { "Nom du dossier" } else { "Nom du fichier" })
+        });
         self.watch_input(&input, window, cx);
         input.update(cx, |state, cx| state.focus(window, cx));
         self.editing = Some(Editing::Create { dir, folder, input });
@@ -269,7 +279,14 @@ impl FileExplorer {
     }
 
     fn render_name_field(&self, input: &Entity<InputState>, depth: usize) -> AnyElement {
-        div().h(px(24.)).pl(px(8. + 14. * depth as f32 + 20.)).pr_2().flex().items_center().child(Input::new(input).xsmall()).into_any_element()
+        div()
+            .h(px(24.))
+            .pl(px(8. + 14. * depth as f32 + 20.))
+            .pr_2()
+            .flex()
+            .items_center()
+            .child(Input::new(input).xsmall())
+            .into_any_element()
     }
 
     fn render_row(&self, row: &Row, cx: &mut Context<Self>) -> AnyElement {
@@ -308,34 +325,110 @@ impl FileExplorer {
                 cx.notify();
             }))
             .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
-            .child(div().w(px(12.)).flex_shrink_0().when(entry.is_dir, |d| d.child(icons::icon(if open { "chevron-down" } else { "chevron-right" }).size(px(11.)).text_color(theme::faint()))))
+            .child(div().w(px(12.)).flex_shrink_0().when(entry.is_dir, |d| {
+                d.child(
+                    icons::icon(if open { "chevron-down" } else { "chevron-right" })
+                        .size(px(11.))
+                        .text_color(theme::faint()),
+                )
+            }))
             .child(file_icon(&entry.name, entry.is_dir, open))
-            .child(div().min_w_0().flex_1().truncate().text_color(status_color(status)).when(status == Some(FileStatus::Deleted), |d| d.line_through()).child(entry.name.clone()));
-        let (menu_path, menu_dir) = (entry.path.clone(), if entry.is_dir { entry.path.clone() } else { entry.path.parent().map(Path::to_path_buf).unwrap_or_default() });
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_color(status_color(status))
+                    .when(status == Some(FileStatus::Deleted), |d| d.line_through())
+                    .child(entry.name.clone()),
+            );
+        let (menu_path, menu_dir) = (
+            entry.path.clone(),
+            if entry.is_dir {
+                entry.path.clone()
+            } else {
+                entry.path.parent().map(Path::to_path_buf).unwrap_or_default()
+            },
+        );
         let rel = entry.rel_path.clone();
         row_el
             .context_menu(move |menu, _, _| {
-                let (e1, e2, e3, e4, e5, e6, e7) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
-                let (d1, d2, p1, p2, p3, p4, p5, p6, p7) =
-                    (menu_dir.clone(), menu_dir.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone());
+                let (e1, e2, e3, e4, e5, e6, e7) = (
+                    entity.clone(),
+                    entity.clone(),
+                    entity.clone(),
+                    entity.clone(),
+                    entity.clone(),
+                    entity.clone(),
+                    entity.clone(),
+                );
+                let (d1, d2, p1, p2, p3, p4, p5, p6, p7) = (
+                    menu_dir.clone(),
+                    menu_dir.clone(),
+                    menu_path.clone(),
+                    menu_path.clone(),
+                    menu_path.clone(),
+                    menu_path.clone(),
+                    menu_path.clone(),
+                    menu_path.clone(),
+                    menu_path.clone(),
+                );
                 let (abs, rel) = (menu_path.to_string_lossy().into_owned(), rel.clone());
                 menu.when(!is_dir, |menu| {
-                    menu.item(PopupMenuItem::new("Ouvrir dans l’éditeur").on_click(move |_, _, cx| e5.update(cx, |_, cx| cx.emit(ExplorerEvent::OpenFile(p5.clone())))))
-                        .item(PopupMenuItem::new("Ouvrir avec l’application par défaut").on_click(move |_, _, cx| cx.open_with_system(&p6)))
-                        .separator()
+                    menu.item(
+                        PopupMenuItem::new("Ouvrir dans l’éditeur").on_click(move |_, _, cx| {
+                            e5.update(cx, |_, cx| cx.emit(ExplorerEvent::OpenFile(p5.clone())))
+                        }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Ouvrir avec l’application par défaut")
+                            .on_click(move |_, _, cx| cx.open_with_system(&p6)),
+                    )
+                    .separator()
                 })
-                .item(PopupMenuItem::new("Nouveau fichier").on_click(move |_, window, cx| e1.update(cx, |this, cx| this.start_create(d1.clone(), false, window, cx))))
-                .item(PopupMenuItem::new("Nouveau dossier").on_click(move |_, window, cx| e2.update(cx, |this, cx| this.start_create(d2.clone(), true, window, cx))))
+                .item(PopupMenuItem::new("Nouveau fichier").on_click(move |_, window, cx| {
+                    e1.update(cx, |this, cx| this.start_create(d1.clone(), false, window, cx))
+                }))
+                .item(PopupMenuItem::new("Nouveau dossier").on_click(move |_, window, cx| {
+                    e2.update(cx, |this, cx| this.start_create(d2.clone(), true, window, cx))
+                }))
                 .separator()
-                .item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| e3.update(cx, |this, cx| this.start_rename(p1.clone(), window, cx))))
-                .item(PopupMenuItem::new("Dupliquer").on_click(move |_, _, cx| e6.update(cx, |this, cx| this.duplicate(p4.clone(), cx))))
-                .item(PopupMenuItem::new("Mettre à la corbeille").on_click(move |_, _, cx| e4.update(cx, |this, cx| this.trash(p3.clone(), cx))))
+                .item(
+                    PopupMenuItem::new("Renommer").on_click(move |_, window, cx| {
+                        e3.update(cx, |this, cx| this.start_rename(p1.clone(), window, cx))
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Dupliquer")
+                        .on_click(move |_, _, cx| e6.update(cx, |this, cx| this.duplicate(p4.clone(), cx))),
+                )
+                .item(
+                    PopupMenuItem::new("Mettre à la corbeille")
+                        .on_click(move |_, _, cx| e4.update(cx, |this, cx| this.trash(p3.clone(), cx))),
+                )
                 .separator()
-                .item(PopupMenuItem::new("Insérer le chemin dans le terminal").on_click(move |_, _, cx| e7.update(cx, |_, cx| cx.emit(ExplorerEvent::InsertPath(p7.clone())))))
-                .item(PopupMenuItem::new("Copier le chemin").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(abs.clone()))))
-                .item(PopupMenuItem::new("Copier le chemin relatif").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone()))))
+                .item(
+                    PopupMenuItem::new("Insérer le chemin dans le terminal").on_click(move |_, _, cx| {
+                        e7.update(cx, |_, cx| cx.emit(ExplorerEvent::InsertPath(p7.clone())))
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Copier le chemin")
+                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(abs.clone()))),
+                )
+                .item(
+                    PopupMenuItem::new("Copier le chemin relatif")
+                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone()))),
+                )
                 .separator()
-                .item(PopupMenuItem::new(if cfg!(target_os = "macos") { "Afficher dans le Finder" } else { "Afficher dans le gestionnaire de fichiers" }).on_click(move |_, _, cx| cx.reveal_path(&p2)))
+                .item(
+                    PopupMenuItem::new(if cfg!(target_os = "macos") {
+                        "Afficher dans le Finder"
+                    } else {
+                        "Afficher dans le gestionnaire de fichiers"
+                    })
+                    .on_click(move |_, _, cx| cx.reveal_path(&p2)),
+                )
             })
             .into_any_element()
     }
@@ -379,15 +472,28 @@ impl Render for FileExplorer {
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::muted())
-                    .child(div().flex_1().truncate().child(self.root.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default()))
-                    .child(small_icon_button("new-file", "file-plus", "Nouveau fichier").on_click(cx.listener(move |this, _, window, cx| this.start_create(root.clone(), false, window, cx))))
-                    .child(small_icon_button("new-folder", "folder-plus", "Nouveau dossier").on_click(cx.listener(move |this, _, window, cx| this.start_create(root2.clone(), true, window, cx))))
-                    .child(small_icon_button("collapse", "chevrons-up-down", "Tout replier").on_click(cx.listener(|this, _, _, cx| {
-                        let root = this.root.clone();
-                        this.expanded.retain(|d| *d == root);
-                        cx.notify();
-                    })))
-                    .child(small_icon_button("refresh-files", "refresh-cw", "Rafraîchir").on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))),
+                    .child(
+                        div().flex_1().truncate().child(
+                            self.root.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default(),
+                        ),
+                    )
+                    .child(small_icon_button("new-file", "file-plus", "Nouveau fichier").on_click(
+                        cx.listener(move |this, _, window, cx| this.start_create(root.clone(), false, window, cx)),
+                    ))
+                    .child(small_icon_button("new-folder", "folder-plus", "Nouveau dossier").on_click(
+                        cx.listener(move |this, _, window, cx| this.start_create(root2.clone(), true, window, cx)),
+                    ))
+                    .child(small_icon_button("collapse", "chevrons-up-down", "Tout replier").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let root = this.root.clone();
+                            this.expanded.retain(|d| *d == root);
+                            cx.notify();
+                        },
+                    )))
+                    .child(
+                        small_icon_button("refresh-files", "refresh-cw", "Rafraîchir")
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                    ),
             )
             .when_some(self.error.clone(), |d, error| {
                 d.child(
@@ -418,7 +524,9 @@ impl Render for FileExplorer {
                             .map(|i| match this.lines.get(i).cloned() {
                                 Some(Line::Entry(row)) => this.render_row(&row, cx),
                                 Some(Line::NameField(depth)) => match &this.editing {
-                                    Some(Editing::Create { input, .. }) => this.render_name_field(&input.clone(), depth),
+                                    Some(Editing::Create { input, .. }) => {
+                                        this.render_name_field(&input.clone(), depth)
+                                    }
                                     _ => div().into_any_element(),
                                 },
                                 None => div().into_any_element(),
@@ -426,9 +534,8 @@ impl Render for FileExplorer {
                             .collect()
                     }),
                 )
-                    .track_scroll(&self.scroll)
-                    .flex_1(),
+                .track_scroll(&self.scroll)
+                .flex_1(),
             )
     }
 }
-

@@ -50,13 +50,11 @@ fn valid_option(value: &str) -> bool {
     (1..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:[]-".contains(&b))
 }
 
-
-
-
-
 impl ChatProcess {
     pub fn start(options: StartOptions) -> Result<Arc<Self>> {
-        let claude = resolve_claude().ok_or_else(|| anyhow!("Claude Code est introuvable. Installe-le (https://claude.com/claude-code) puis réessaie."))?;
+        let claude = resolve_claude().ok_or_else(|| {
+            anyhow!("Claude Code est introuvable. Installe-le (https://claude.com/claude-code) puis réessaie.")
+        })?;
         // `--replay-user-messages` echoes each message once Claude takes it, which tells queued from started.
         let mut args: Vec<String> = [
             "-p",
@@ -86,7 +84,8 @@ impl ChatProcess {
             args.extend(["--effort".into(), effort.into()]);
         }
 
-        let cwd = if store::paths::is_dir(&options.cwd) { PathBuf::from(&options.cwd) } else { store::paths::home_dir() };
+        let cwd =
+            if store::paths::is_dir(&options.cwd) { PathBuf::from(&options.cwd) } else { store::paths::home_dir() };
         let mut command = Command::new(&claude.program);
         command
             .args(&args)
@@ -111,7 +110,13 @@ impl ChatProcess {
         let (tx, rx) = async_channel::unbounded();
         let pending: Pending = Default::default();
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let process = Arc::new(Self { stdin: Mutex::new(stdin), child: Mutex::new(child), pending: pending.clone(), stopped: stopped.clone(), events: rx });
+        let process = Arc::new(Self {
+            stdin: Mutex::new(stdin),
+            child: Mutex::new(child),
+            pending: pending.clone(),
+            stopped: stopped.clone(),
+            events: rx,
+        });
 
         let stderr_text = Arc::new(Mutex::new(String::new()));
         {
@@ -211,7 +216,12 @@ impl ChatProcess {
                 }
             }
             "system" if DROPPED_SYSTEM.contains(&message["subtype"].as_str().unwrap_or_default()) => return None,
-            "stream_event" if message["event"]["type"] == "content_block_delta" && message["event"]["delta"]["type"] == "signature_delta" => return None,
+            "stream_event"
+                if message["event"]["type"] == "content_block_delta"
+                    && message["event"]["delta"]["type"] == "signature_delta" =>
+            {
+                return None;
+            }
             _ => {}
         }
         Some(message)
@@ -263,7 +273,10 @@ impl Drop for ChatProcess {
 fn friendly_exit(stderr: &str, code: Option<i32>) -> String {
     let text = stderr.trim();
     let lower = text.to_lowercase();
-    if ["not logged in", "please run /login", "invalid api key", "authentication", "oauth token"].iter().any(|p| lower.contains(p)) {
+    if ["not logged in", "please run /login", "invalid api key", "authentication", "oauth token"]
+        .iter()
+        .any(|p| lower.contains(p))
+    {
         return "Claude Code n’est pas connecté : ouvre ce chat en terminal et lance /login.".into();
     }
     if lower.contains("no conversation found") || (lower.contains("session") && lower.contains("not found")) {
@@ -271,5 +284,9 @@ fn friendly_exit(stderr: &str, code: Option<i32>) -> String {
     }
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let tail = lines[lines.len().saturating_sub(4)..].join("\n");
-    if tail.is_empty() { format!("Claude Code s’est arrêté (code {}).", code.map(|c| c.to_string()).unwrap_or("?".into())) } else { tail }
+    if tail.is_empty() {
+        format!("Claude Code s’est arrêté (code {}).", code.map(|c| c.to_string()).unwrap_or("?".into()))
+    } else {
+        tail
+    }
 }

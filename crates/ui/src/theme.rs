@@ -106,7 +106,8 @@ pub fn named(color: NamedColor) -> Hsla {
     }
 }
 
-const MONO_FONTS: [&str; 7] = ["JetBrains Mono", "Cascadia Code", "SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Ubuntu Mono"];
+const MONO_FONTS: [&str; 7] =
+    ["JetBrains Mono", "Cascadia Code", "SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Ubuntu Mono"];
 const UI_FONTS: [&str; 6] = ["Inter", "SF Pro Text", "Segoe UI", "Ubuntu Sans", "Ubuntu", "Cantarell"];
 
 fn first_installed(window: &Window, candidates: &[&str]) -> Option<SharedString> {

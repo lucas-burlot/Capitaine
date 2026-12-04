@@ -16,17 +16,31 @@ pub fn finish_operation(repo_root: &str, abort: bool) -> GitResult<(String, bool
         return Err(format!("Il reste {} à résoudre", plural(unresolved.len(), "conflit", "conflits")));
     }
     // A merge is concluded by committing it, with the message git prepared.
-    let args: Vec<&str> = if operation == Operation::Merge { vec!["commit", "--no-edit"] } else { vec![operation.command(), "--continue"] };
+    let args: Vec<&str> = if operation == Operation::Merge {
+        vec!["commit", "--no-edit"]
+    } else {
+        vec![operation.command(), "--continue"]
+    };
     let out = run(repo_root, &args, &[], HOOK_TIMEOUT);
     if !out.ok {
         let conflicts = unmerged_paths(repo_root);
         if !conflicts.is_empty() {
-            return Ok((format!("Étape suivante : {} à résoudre", plural(conflicts.len(), "conflit", "conflits")), true));
+            return Ok((
+                format!("Étape suivante : {} à résoudre", plural(conflicts.len(), "conflit", "conflits")),
+                true,
+            ));
         }
         return Err(error_of(&out, &args));
     }
     let still = operation_in_progress(repo_root).is_some();
-    Ok((if still { format!("{} : étape suivante", operation.label()) } else { format!("{} terminé{e}", operation.label()) }, false))
+    Ok((
+        if still {
+            format!("{} : étape suivante", operation.label())
+        } else {
+            format!("{} terminé{e}", operation.label())
+        },
+        false,
+    ))
 }
 
 /// Keeps one side of a conflict whole: "current" is HEAD (stage 2), "incoming" what's merged in (stage 3).

@@ -26,7 +26,10 @@ pub enum TerminalViewEvent {
     /// New output arrived (for the unread dot).
     Output,
     /// The foreground process changed (back at the shell: the agent is gone).
-    ProcessChanged { name: String, is_shell: bool },
+    ProcessChanged {
+        name: String,
+        is_shell: bool,
+    },
     Exited(i32),
     Focused,
 }
@@ -200,7 +203,14 @@ impl TerminalView {
     }
 
     fn cell_size(&self, window: &mut Window) -> Size<Pixels> {
-        let run = TextRun { len: 1, font: self.font.clone(), color: black(), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun {
+            len: 1,
+            font: self.font.clone(),
+            color: black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
         let shaped = window.text_system().shape_line("M".into(), self.font_size, &[run], None);
         let width = if shaped.width > px(0.) { shaped.width } else { self.font_size * 0.6 };
         size(width, (self.font_size * LINE_HEIGHT).round())
@@ -257,7 +267,12 @@ impl TerminalView {
         }
     }
 
-    fn grid_point(&self, position: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window) -> Option<(AlacPoint, Direction)> {
+    fn grid_point(
+        &self,
+        position: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+    ) -> Option<(AlacPoint, Direction)> {
         let session = self.session.as_ref()?;
         let cell = self.cell_size(window);
         let x = (position.x - bounds.origin.x - px(PADDING_X)).max(px(0.));
@@ -319,7 +334,9 @@ impl Render for TerminalView {
                 let mut term = session.term.lock();
                 let mode = *term.mode();
                 // Full-screen programs scroll themselves: send them arrows instead.
-                if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) && !mode.intersects(TermMode::MOUSE_MODE) {
+                if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL)
+                    && !mode.intersects(TermMode::MOUSE_MODE)
+                {
                     drop(term);
                     let key = if lines > 0 { "\x1b[A" } else { "\x1b[B" };
                     let app = if mode.contains(TermMode::APP_CURSOR) { key.replace('[', "O") } else { key.to_string() };
@@ -329,21 +346,24 @@ impl Render for TerminalView {
                 }
                 cx.notify();
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                this.focus(window, cx);
-                let bounds = this.bounds.get();
-                let Some((point, side)) = this.grid_point(event.position, bounds, window) else { return };
-                if let Some(session) = &this.session {
-                    let ty = match event.click_count {
-                        2 => SelectionType::Semantic,
-                        3 => SelectionType::Lines,
-                        _ => SelectionType::Simple,
-                    };
-                    session.term.lock().selection = Some(Selection::new(ty, point, side));
-                    this.selecting = true;
-                    cx.notify();
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.focus(window, cx);
+                    let bounds = this.bounds.get();
+                    let Some((point, side)) = this.grid_point(event.position, bounds, window) else { return };
+                    if let Some(session) = &this.session {
+                        let ty = match event.click_count {
+                            2 => SelectionType::Semantic,
+                            3 => SelectionType::Lines,
+                            _ => SelectionType::Simple,
+                        };
+                        session.term.lock().selection = Some(Selection::new(ty, point, side));
+                        this.selecting = true;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 if event.pressed_button.is_none() {
                     let link = this.link_under(event.position, window);
@@ -362,39 +382,45 @@ impl Render for TerminalView {
                 }
                 cx.notify();
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                this.selecting = false;
-                let mut clicked = false;
-                if let Some(session) = &this.session {
-                    let mut term = session.term.lock();
-                    if term.selection.as_ref().is_some_and(|s| s.is_empty()) {
-                        term.selection = None;
-                        clicked = true;
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    this.selecting = false;
+                    let mut clicked = false;
+                    if let Some(session) = &this.session {
+                        let mut term = session.term.lock();
+                        if term.selection.as_ref().is_some_and(|s| s.is_empty()) {
+                            term.selection = None;
+                            clicked = true;
+                        }
                     }
-                }
-                // A plain click on a link opens it.
-                if clicked
-                    && event.click_count == 1
-                    && let Some(link) = this.link_under(event.position, window)
-                {
-                    cx.open_url(&link.url);
-                }
-                // Linux habit: the selection is also the primary clipboard.
-                #[cfg(target_os = "linux")]
-                if let Some(session) = &this.session
-                    && let Some(text) = session.term.lock().selection_to_string().filter(|t| !t.is_empty())
-                {
-                    cx.write_to_primary(ClipboardItem::new_string(text));
-                }
-                cx.notify();
-            }))
-            .on_mouse_down(MouseButton::Middle, cx.listener(|this, _: &MouseDownEvent, _, _cx| {
-                #[cfg(target_os = "linux")]
-                if let Some(text) = _cx.read_from_primary().and_then(|c| c.text()) {
-                    this.paste(&text);
-                }
-                let _ = this;
-            }))
+                    // A plain click on a link opens it.
+                    if clicked
+                        && event.click_count == 1
+                        && let Some(link) = this.link_under(event.position, window)
+                    {
+                        cx.open_url(&link.url);
+                    }
+                    // Linux habit: the selection is also the primary clipboard.
+                    #[cfg(target_os = "linux")]
+                    if let Some(session) = &this.session
+                        && let Some(text) = session.term.lock().selection_to_string().filter(|t| !t.is_empty())
+                    {
+                        cx.write_to_primary(ClipboardItem::new_string(text));
+                    }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, _: &MouseDownEvent, _, _cx| {
+                    #[cfg(target_os = "linux")]
+                    if let Some(text) = _cx.read_from_primary().and_then(|c| c.text()) {
+                        this.paste(&text);
+                    }
+                    let _ = this;
+                }),
+            )
             .child(
                 canvas(
                     move |bounds, _window, _cx| {
@@ -413,7 +439,16 @@ impl Render for TerminalView {
                         window.handle_input(&focus, ElementInputHandler::new(bounds, entity.clone()), cx);
                         let Some(session) = session else {
                             if let Some(error) = error {
-                                paint_text_line(&error, bounds.origin + point(px(PADDING_X), px(PADDING_Y)), &font, font_size, cell, theme::ansi(1), window, cx);
+                                paint_text_line(
+                                    &error,
+                                    bounds.origin + point(px(PADDING_X), px(PADDING_Y)),
+                                    &font,
+                                    font_size,
+                                    cell,
+                                    theme::ansi(1),
+                                    window,
+                                    cx,
+                                );
                             }
                             return;
                         };
@@ -427,7 +462,13 @@ impl Render for TerminalView {
 }
 
 /// The hovered link's underline.
-fn paint_link(session: &TerminalSession, cells: &[(Line, std::ops::Range<usize>)], bounds: Bounds<Pixels>, cell: Size<Pixels>, window: &mut Window) {
+fn paint_link(
+    session: &TerminalSession,
+    cells: &[(Line, std::ops::Range<usize>)],
+    bounds: Bounds<Pixels>,
+    cell: Size<Pixels>,
+    window: &mut Window,
+) {
     if cells.is_empty() {
         return;
     }
@@ -442,20 +483,40 @@ fn paint_link(session: &TerminalSession, cells: &[(Line, std::ops::Range<usize>)
             continue;
         }
         let y = origin.y + cell.height * (row + 1) as f32 - px(1.);
-        let rect = Bounds::new(point(origin.x + cell.width * cols.start as f32, y), size(cell.width * cols.len() as f32, px(1.)));
+        let rect = Bounds::new(
+            point(origin.x + cell.width * cols.start as f32, y),
+            size(cell.width * cols.len() as f32, px(1.)),
+        );
         window.paint_quad(fill(rect, theme::accent()));
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_text_line(text: &str, origin: Point<Pixels>, font: &Font, font_size: Pixels, cell: Size<Pixels>, color: Hsla, window: &mut Window, cx: &mut App) {
-    let run = TextRun { len: text.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+fn paint_text_line(
+    text: &str,
+    origin: Point<Pixels>,
+    font: &Font,
+    font_size: Pixels,
+    cell: Size<Pixels>,
+    color: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let run = TextRun {
+        len: text.len(),
+        font: font.clone(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
     let shaped = window.text_system().shape_line(text.to_string().into(), font_size, &[run], None);
     let _ = shaped.paint(origin, cell.height, TextAlign::Left, None, window, cx);
 }
 
 fn resolve(color: Color, colors: &Colors, bold: bool, dim: bool) -> Hsla {
-    let rgb_to_hsla = |rgb: Rgb| -> Hsla { gpui_kit::rgb(((rgb.r as u32) << 16) | ((rgb.g as u32) << 8) | rgb.b as u32).into() };
+    let rgb_to_hsla =
+        |rgb: Rgb| -> Hsla { gpui_kit::rgb(((rgb.r as u32) << 16) | ((rgb.g as u32) << 8) | rgb.b as u32).into() };
     let mut hsla = match color {
         Color::Spec(rgb) => rgb_to_hsla(rgb),
         Color::Indexed(index) => {
@@ -483,7 +544,16 @@ fn resolve(color: Color, colors: &Colors, bold: bool, dim: bool) -> Hsla {
 type PaintedCell = (usize, char, Option<Vec<char>>, Hsla, Hsla, Flags);
 
 #[allow(clippy::too_many_arguments)]
-fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, font_size: Pixels, cell: Size<Pixels>, focused: bool, window: &mut Window, cx: &mut App) {
+fn paint_grid(
+    session: &TerminalSession,
+    bounds: Bounds<Pixels>,
+    font: &Font,
+    font_size: Pixels,
+    cell: Size<Pixels>,
+    focused: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let term = session.term.lock();
     let content = term.renderable_content();
     let colors = content.colors;
@@ -498,7 +568,9 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
     // One row at a time: backgrounds merged, text in runs of the same style.
     let mut rows: Vec<Vec<PaintedCell>> = vec![Vec::new(); lines];
     for indexed in content.display_iter {
-        let Some(row) = usize::try_from(indexed.point.line.0 + offset as i32).ok().filter(|r| *r < lines) else { continue };
+        let Some(row) = usize::try_from(indexed.point.line.0 + offset as i32).ok().filter(|r| *r < lines) else {
+            continue;
+        };
         let c = indexed.cell;
         if c.flags.contains(Flags::WIDE_CHAR_SPACER) {
             continue;
@@ -527,7 +599,10 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
             if color == default_bg {
                 return;
             }
-            let rect = Bounds::new(point(origin.x + cell.width * from as f32, y), size(cell.width * (to - from) as f32, cell.height));
+            let rect = Bounds::new(
+                point(origin.x + cell.width * from as f32, y),
+                size(cell.width * (to - from) as f32, cell.height),
+            );
             window.paint_quad(fill(rect, color));
         };
         let mut last_col = 0;
@@ -551,15 +626,28 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
         let mut i = 0;
         while i < cells.len() {
             let (col, _, _, fg, _, flags) = &cells[i];
-            let style = *flags & (Flags::BOLD | Flags::ITALIC | Flags::UNDERLINE | Flags::STRIKEOUT | Flags::DOUBLE_UNDERLINE | Flags::UNDERCURL);
+            let style = *flags
+                & (Flags::BOLD
+                    | Flags::ITALIC
+                    | Flags::UNDERLINE
+                    | Flags::STRIKEOUT
+                    | Flags::DOUBLE_UNDERLINE
+                    | Flags::UNDERCURL);
             let mut text = String::new();
             let mut j = i;
             let mut expected = *col;
             while j < cells.len() {
                 let (c_col, c, extra, c_fg, _, c_flags) = &cells[j];
-                let c_style = *c_flags & (Flags::BOLD | Flags::ITALIC | Flags::UNDERLINE | Flags::STRIKEOUT | Flags::DOUBLE_UNDERLINE | Flags::UNDERCURL);
+                let c_style = *c_flags
+                    & (Flags::BOLD
+                        | Flags::ITALIC
+                        | Flags::UNDERLINE
+                        | Flags::STRIKEOUT
+                        | Flags::DOUBLE_UNDERLINE
+                        | Flags::UNDERCURL);
                 // Wide glyphs and gaps break the run so every cell stays on its column.
-                if *c_col != expected || c_fg != fg || c_style != style || (j > i && c_flags.contains(Flags::WIDE_CHAR)) {
+                if *c_col != expected || c_fg != fg || c_style != style || (j > i && c_flags.contains(Flags::WIDE_CHAR))
+                {
                     break;
                 }
                 text.push(if *c == '\0' { ' ' } else { *c });
@@ -583,11 +671,21 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
                 if style.contains(Flags::ITALIC) {
                     run_font.style = FontStyle::Italic;
                 }
-                let underline = style
-                    .intersects(Flags::UNDERLINE | Flags::DOUBLE_UNDERLINE | Flags::UNDERCURL)
-                    .then(|| UnderlineStyle { thickness: px(1.), color: Some(*fg), wavy: style.contains(Flags::UNDERCURL) });
-                let strikethrough = style.contains(Flags::STRIKEOUT).then(|| StrikethroughStyle { thickness: px(1.), color: Some(*fg) });
-                let run = TextRun { len: text.len(), font: run_font, color: *fg, background_color: None, underline, strikethrough };
+                let underline =
+                    style.intersects(Flags::UNDERLINE | Flags::DOUBLE_UNDERLINE | Flags::UNDERCURL).then(|| {
+                        UnderlineStyle { thickness: px(1.), color: Some(*fg), wavy: style.contains(Flags::UNDERCURL) }
+                    });
+                let strikethrough = style
+                    .contains(Flags::STRIKEOUT)
+                    .then(|| StrikethroughStyle { thickness: px(1.), color: Some(*fg) });
+                let run = TextRun {
+                    len: text.len(),
+                    font: run_font,
+                    color: *fg,
+                    background_color: None,
+                    underline,
+                    strikethrough,
+                };
                 let shaped = window.text_system().shape_line(text.into(), font_size, &[run], None);
                 let x = origin.x + cell.width * *col as f32;
                 let _ = shaped.paint(point(x, y), cell.height, TextAlign::Left, None, window, cx);
@@ -604,9 +702,13 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
             let color = theme::terminal_cursor();
             let rect = match (focused, cursor.shape) {
                 (_, CursorShape::Hidden) => None,
-                (false, _) => Some(outline(Bounds::new(point(x, y), size(cell.width, cell.height)), color, BorderStyle::Solid)),
+                (false, _) => {
+                    Some(outline(Bounds::new(point(x, y), size(cell.width, cell.height)), color, BorderStyle::Solid))
+                }
                 (true, CursorShape::Beam) => Some(fill(Bounds::new(point(x, y), size(px(2.), cell.height)), color)),
-                (true, CursorShape::Underline) => Some(fill(Bounds::new(point(x, y + cell.height - px(2.)), size(cell.width, px(2.))), color)),
+                (true, CursorShape::Underline) => {
+                    Some(fill(Bounds::new(point(x, y + cell.height - px(2.)), size(cell.width, px(2.))), color))
+                }
                 (true, _) => Some(fill(Bounds::new(point(x, y), size(cell.width, cell.height)), color)),
             };
             if let Some(rect) = rect {
@@ -617,7 +719,16 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
                 let grid = term.grid();
                 let c = grid[cursor.point].c;
                 if c != ' ' && c != '\0' {
-                    paint_text_line(&c.to_string(), point(x, y), font, font_size, cell, theme::terminal_bg(), window, cx);
+                    paint_text_line(
+                        &c.to_string(),
+                        point(x, y),
+                        font,
+                        font_size,
+                        cell,
+                        theme::terminal_bg(),
+                        window,
+                        cx,
+                    );
                 }
             }
         }
@@ -625,7 +736,13 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
 }
 
 impl EntityInputHandler for TerminalView {
-    fn text_for_range(&mut self, _: Range<usize>, _: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         None
     }
 
@@ -646,15 +763,33 @@ impl EntityInputHandler for TerminalView {
         }
     }
 
-    fn replace_and_mark_text_in_range(&mut self, _: Option<Range<usize>>, _: &str, _: Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) {}
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        _: &str,
+        _: Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+    }
 
-    fn bounds_for_range(&mut self, _: Range<usize>, element_bounds: Bounds<Pixels>, window: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         // Where the IME window should appear: at the cursor.
         let session = self.session.as_ref()?;
         let cell = self.cell_size(window);
         let term = session.term.lock();
         let cursor = term.grid().cursor.point;
-        let origin = element_bounds.origin + point(px(PADDING_X) + cell.width * cursor.column.0 as f32, px(PADDING_Y) + cell.height * cursor.line.0 as f32);
+        let origin = element_bounds.origin
+            + point(
+                px(PADDING_X) + cell.width * cursor.column.0 as f32,
+                px(PADDING_Y) + cell.height * cursor.line.0 as f32,
+            );
         Some(Bounds::new(origin, cell))
     }
 

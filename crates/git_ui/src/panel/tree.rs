@@ -61,7 +61,9 @@ pub(super) fn folder_paths(nodes: &[Node]) -> Vec<String> {
     nodes
         .iter()
         .flat_map(|n| match n {
-            Node::Folder { path, children, .. } => std::iter::once(path.clone()).chain(folder_paths(children)).collect(),
+            Node::Folder { path, children, .. } => {
+                std::iter::once(path.clone()).chain(folder_paths(children)).collect()
+            }
             Node::File(_) => Vec::new(),
         })
         .collect()
@@ -81,16 +83,30 @@ mod tests {
     use git::{Change, ChangeKind};
 
     fn change(path: &str) -> Change {
-        Change { path: path.into(), orig_path: None, kind: ChangeKind::Modified, added: None, removed: None, conflict_code: None }
+        Change {
+            path: path.into(),
+            orig_path: None,
+            kind: ChangeKind::Modified,
+            added: None,
+            removed: None,
+            conflict_code: None,
+        }
     }
 
     #[test]
     fn groups_changes_by_folder() {
-        let tree = build_tree(&[change("src/renderer/src/a.ts"), change("src/renderer/src/b.ts"), change("README.md"), change("src/main/x.ts")]);
+        let tree = build_tree(&[
+            change("src/renderer/src/a.ts"),
+            change("src/renderer/src/b.ts"),
+            change("README.md"),
+            change("src/main/x.ts"),
+        ]);
         let Node::Folder { name, children, changes, .. } = &tree[0] else { panic!("folder first") };
         assert_eq!((name.as_str(), changes.len()), ("src", 3));
         // `renderer` holds only `src`: one row.
-        assert!(matches!(&children[1], Node::Folder { name, path, .. } if name == "renderer/src" && path == "src/renderer/src"));
+        assert!(
+            matches!(&children[1], Node::Folder { name, path, .. } if name == "renderer/src" && path == "src/renderer/src")
+        );
         assert!(matches!(&tree[1], Node::File(c) if c.path == "README.md"));
         assert_eq!(folder_paths(&tree), vec!["src", "src/main", "src/renderer/src"]);
     }

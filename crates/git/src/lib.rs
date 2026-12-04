@@ -18,7 +18,12 @@ pub struct Output {
 
 /// Never let git wait on a prompt nobody can answer: no terminal behind us, and an editor would
 /// block forever (`merge --continue`, `commit` without -m…).
-const NON_INTERACTIVE_ENV: [(&str, &str); 4] = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_EDITOR", "true"), ("GIT_SEQUENCE_EDITOR", "true"), ("GIT_MERGE_AUTOEDIT", "no")];
+const NON_INTERACTIVE_ENV: [(&str, &str); 4] = [
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_EDITOR", "true"),
+    ("GIT_SEQUENCE_EDITOR", "true"),
+    ("GIT_MERGE_AUTOEDIT", "no"),
+];
 /// Network operations get far longer than the local ones (slow remotes, big fetches, hooks).
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(180);
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -29,14 +34,24 @@ const MAX_BLOB_BYTES: usize = 5 * 1024 * 1024;
 
 pub fn run(cwd: &str, args: &[&str], env: &[(&str, &str)], timeout: Duration) -> Output {
     let mut command = Command::new("git");
-    command.args(["-c", "core.quotepath=false"]).args(args).current_dir(cwd).envs(NON_INTERACTIVE_ENV).envs(env.iter().copied());
-    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    command
+        .args(["-c", "core.quotepath=false"])
+        .args(args)
+        .current_dir(cwd)
+        .envs(NON_INTERACTIVE_ENV)
+        .envs(env.iter().copied());
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let Ok(child) = command.spawn() else { return Output { ok: false, stdout: String::new(), stderr: "git est introuvable".into() } };
+    let Ok(child) = command.spawn() else {
+        return Output { ok: false, stdout: String::new(), stderr: "git est introuvable".into() };
+    };
     // A watchdog kills git if it hangs (a remote that never answers).
     let pid = child.id();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
@@ -48,7 +63,11 @@ pub fn run(cwd: &str, args: &[&str], env: &[(&str, &str)], timeout: Duration) ->
     let output = child.wait_with_output();
     let _ = done_tx.send(());
     match output {
-        Ok(o) => Output { ok: o.status.success(), stdout: String::from_utf8_lossy(&o.stdout).into_owned(), stderr: String::from_utf8_lossy(&o.stderr).into_owned() },
+        Ok(o) => Output {
+            ok: o.status.success(),
+            stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+        },
         Err(e) => Output { ok: false, stdout: String::new(), stderr: e.to_string() },
     }
 }
@@ -128,7 +147,16 @@ mod tests {
     fn parses_porcelain_v2() {
         let output = "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n1 .M N... 100644 100644 100644 a b src/x.rs\n? new.txt\n";
         let info = parse_status(output);
-        assert_eq!(info, BranchInfo { branch: Some("main".into()), upstream: Some("origin/main".into()), ahead: 2, behind: 1, changes: 2 });
+        assert_eq!(
+            info,
+            BranchInfo {
+                branch: Some("main".into()),
+                upstream: Some("origin/main".into()),
+                ahead: 2,
+                behind: 1,
+                changes: 2
+            }
+        );
         assert_eq!(parse_status("# branch.head (detached)\n").branch, None);
     }
 

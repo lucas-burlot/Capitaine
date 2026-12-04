@@ -28,7 +28,13 @@ impl Workspace {
                 }
                 if tab.kind == "editor" {
                     if let Some(path) = tab.file_path.as_ref().filter(|p| std::path::Path::new(p).is_file()) {
-                        self.add_editor_tab(&tab.project_id, Some(tab_id.clone()), std::path::PathBuf::from(path), window, cx);
+                        self.add_editor_tab(
+                            &tab.project_id,
+                            Some(tab_id.clone()),
+                            std::path::PathBuf::from(path),
+                            window,
+                            cx,
+                        );
                     }
                     continue;
                 }
@@ -38,7 +44,8 @@ impl Workspace {
                 let mut layout = tab.layout.clone();
                 // Only panes that belong to this tab.
                 for id in tab.layout.pane_ids() {
-                    let ok = ws.terminals.get(&id).is_some_and(|t| t.tab_id == tab_id && t.project_id == tab.project_id);
+                    let ok =
+                        ws.terminals.get(&id).is_some_and(|t| t.tab_id == tab_id && t.project_id == tab.project_id);
                     if !ok {
                         match layout.remove(&id) {
                             Some(l) => layout = l,
@@ -53,11 +60,24 @@ impl Workspace {
                 for id in &ids {
                     self.create_pane(&tab.project_id, &tab_id, Some(id.clone()), PaneStart::Shell(None), window, cx);
                 }
-                let active_pane = if ids.contains(&tab.active_pane_id) { tab.active_pane_id.clone() } else { ids[0].clone() };
-                self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: tab.project_id.clone(), layout, active_pane, custom_title: tab.custom_title.clone(), diff: None, editor: None });
+                let active_pane =
+                    if ids.contains(&tab.active_pane_id) { tab.active_pane_id.clone() } else { ids[0].clone() };
+                self.tabs.insert(
+                    tab_id.clone(),
+                    Tab {
+                        id: tab_id.clone(),
+                        project_id: tab.project_id.clone(),
+                        layout,
+                        active_pane,
+                        custom_title: tab.custom_title.clone(),
+                        diff: None,
+                        editor: None,
+                    },
+                );
                 self.tab_order.entry(tab.project_id.clone()).or_default().push(tab_id.clone());
             }
-            let active = ws.active_tab_by_project.get(&project_id).cloned().flatten().filter(|t| self.tabs.contains_key(t));
+            let active =
+                ws.active_tab_by_project.get(&project_id).cloned().flatten().filter(|t| self.tabs.contains_key(t));
             let first = self.tab_order.get(&project_id).and_then(|o| o.first().cloned());
             self.active_tab.insert(project_id.clone(), active.or(first));
         }
@@ -94,8 +114,21 @@ impl Workspace {
         let mut ws = SavedWorkspace {
             terminal_order: self.pane_order.clone(),
             // Diff tabs point at changes that may be gone next time; they aren't kept.
-            tab_order: self.tab_order.iter().map(|(p, ids)| (p.clone(), ids.iter().filter(|id| self.tabs.get(*id).is_some_and(|t| t.diff.is_none())).cloned().collect())).collect(),
-            active_tab_by_project: self.active_tab.iter().map(|(p, t)| (p.clone(), t.clone().filter(|id| self.tabs.get(id).is_some_and(|t| t.diff.is_none())))).collect(),
+            tab_order: self
+                .tab_order
+                .iter()
+                .map(|(p, ids)| {
+                    (
+                        p.clone(),
+                        ids.iter().filter(|id| self.tabs.get(*id).is_some_and(|t| t.diff.is_none())).cloned().collect(),
+                    )
+                })
+                .collect(),
+            active_tab_by_project: self
+                .active_tab
+                .iter()
+                .map(|(p, t)| (p.clone(), t.clone().filter(|id| self.tabs.get(id).is_some_and(|t| t.diff.is_none()))))
+                .collect(),
             next_terminal_number: self.next_number.clone(),
             active_project_id: self.active_project.clone(),
             ..Default::default()
@@ -155,8 +188,13 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn finish_session(ws: SavedWorkspace, screens: Screens, cwds: HashMap<String, Option<String>>) -> SavedSession {
-        let shells: HashMap<String, u32> = screens.iter().filter_map(|(id, (_, pid, _))| pid.map(|p| (id.clone(), p))).collect();
+    pub(super) fn finish_session(
+        ws: SavedWorkspace,
+        screens: Screens,
+        cwds: HashMap<String, Option<String>>,
+    ) -> SavedSession {
+        let shells: HashMap<String, u32> =
+            screens.iter().filter_map(|(id, (_, pid, _))| pid.map(|p| (id.clone(), p))).collect();
         let agents = claude_sessions::find_agents(&shells);
         let terminals = screens
             .into_iter()
@@ -172,7 +210,8 @@ impl Workspace {
 
     /// The layout (panels, widths, window) for next launch.
     pub(super) fn save_ui(&self) {
-        let (sidebar_open, sidebar_width, right_open, right_width) = (self.sidebar_open, f32::from(self.sidebar_width), self.right_open, f32::from(self.right_width));
+        let (sidebar_open, sidebar_width, right_open, right_width) =
+            (self.sidebar_open, f32::from(self.sidebar_width), self.right_open, f32::from(self.right_width));
         let right_view = if self.right_view == RightView::Git { "git" } else { "files" };
         let window = self.window_place;
         UiState::update(|s| {

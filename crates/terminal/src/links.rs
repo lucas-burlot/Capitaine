@@ -23,15 +23,22 @@ pub fn find_urls(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut from = 0;
     while from < text.len() {
-        let next = SCHEMES.iter().filter_map(|s| text[from..].find(s).map(|at| (from + at, s.len()))).min_by_key(|(at, _)| *at);
+        let next = SCHEMES
+            .iter()
+            .filter_map(|s| text[from..].find(s).map(|at| (from + at, s.len())))
+            .min_by_key(|(at, _)| *at);
         let Some((start, scheme_len)) = next else { break };
         let rest = &text[start..];
-        let mut end = start + rest.find(|c: char| c.is_whitespace() || "\"'<>`{}|\\^".contains(c) || c.is_control()).unwrap_or(rest.len());
+        let mut end = start
+            + rest
+                .find(|c: char| c.is_whitespace() || "\"'<>`{}|\\^".contains(c) || c.is_control())
+                .unwrap_or(rest.len());
         // Punctuation closing a sentence isn't part of the address, nor an unbalanced bracket.
         loop {
             let url = &text[start..end];
             let Some(last) = url.chars().last() else { break };
-            let unbalanced = |open: char, close: char| last == close && url.matches(close).count() > url.matches(open).count();
+            let unbalanced =
+                |open: char, close: char| last == close && url.matches(close).count() > url.matches(open).count();
             if ".,;:!?".contains(last) || unbalanced('(', ')') || unbalanced('[', ']') {
                 end -= last.len_utf8();
             } else {
@@ -55,7 +62,8 @@ pub fn link_at<T>(term: &Term<T>, point: Point) -> Option<Link> {
     }
     let cell = &grid[point];
     if let Some(hyperlink) = cell.hyperlink() {
-        let same = |col: usize| grid[Line(point.line.0)][Column(col)].hyperlink().is_some_and(|h| h.id() == hyperlink.id());
+        let same =
+            |col: usize| grid[Line(point.line.0)][Column(col)].hyperlink().is_some_and(|h| h.id() == hyperlink.id());
         let mut from = point.column.0;
         while from > 0 && same(from - 1) {
             from -= 1;
@@ -152,7 +160,10 @@ mod tests {
     fn finds_addresses() {
         assert_eq!(urls("Voir https://example.com/a?b=1."), vec!["https://example.com/a?b=1"]);
         assert_eq!(urls("(http://x.io/page) et http://y.io"), vec!["http://x.io/page", "http://y.io"]);
-        assert_eq!(urls("https://fr.wikipedia.org/wiki/Rust_(langage)"), vec!["https://fr.wikipedia.org/wiki/Rust_(langage)"]);
+        assert_eq!(
+            urls("https://fr.wikipedia.org/wiki/Rust_(langage)"),
+            vec!["https://fr.wikipedia.org/wiki/Rust_(langage)"]
+        );
         assert_eq!(urls("rien ici, https:// non plus"), Vec::<&str>::new());
         assert_eq!(urls("<https://a.b/c>"), vec!["https://a.b/c"]);
     }

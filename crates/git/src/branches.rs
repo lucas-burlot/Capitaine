@@ -18,9 +18,19 @@ pub struct Branch {
 
 /// Local branches, then remote ones not already tracked by a local branch; most recent first.
 pub fn branches(repo_root: &str) -> GitResult<Vec<Branch>> {
-    let format = ["%(refname)", "%(refname:short)", "%(upstream:short)", "%(upstream:track,nobracket)", "%(committerdate:unix)", "%(contents:subject)", "%(HEAD)"].join("%1f");
+    let format = [
+        "%(refname)",
+        "%(refname:short)",
+        "%(upstream:short)",
+        "%(upstream:track,nobracket)",
+        "%(committerdate:unix)",
+        "%(contents:subject)",
+        "%(HEAD)",
+    ]
+    .join("%1f");
     let format_arg = format!("--format={format}");
-    let out = git_or_err(repo_root, &["for-each-ref", "--sort=-committerdate", &format_arg, "refs/heads", "refs/remotes"])?;
+    let out =
+        git_or_err(repo_root, &["for-each-ref", "--sort=-committerdate", &format_arg, "refs/heads", "refs/remotes"])?;
     let mut list = Vec::new();
     for line in out.lines().filter(|l| !l.is_empty()) {
         let f: Vec<&str> = line.split('\x1f').collect();
@@ -31,7 +41,12 @@ pub fn branches(repo_root: &str) -> GitResult<Vec<Branch>> {
             continue;
         }
         let track = get(3);
-        let count = |word: &str| track.split(',').find_map(|p| p.trim().strip_prefix(word).map(|n| n.trim().parse().unwrap_or(0))).unwrap_or(0);
+        let count = |word: &str| {
+            track
+                .split(',')
+                .find_map(|p| p.trim().strip_prefix(word).map(|n| n.trim().parse().unwrap_or(0)))
+                .unwrap_or(0)
+        };
         list.push(Branch {
             name: get(1).into(),
             remote: reference.starts_with("refs/remotes/"),
@@ -43,7 +58,8 @@ pub fn branches(repo_root: &str) -> GitResult<Vec<Branch>> {
             subject: get(5).into(),
         });
     }
-    let tracked: std::collections::HashSet<String> = list.iter().filter(|b| !b.remote).filter_map(|b| b.upstream.clone()).collect();
+    let tracked: std::collections::HashSet<String> =
+        list.iter().filter(|b| !b.remote).filter_map(|b| b.upstream.clone()).collect();
     list.retain(|b| !b.remote || !tracked.contains(&b.name));
     Ok(list)
 }

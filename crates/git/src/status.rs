@@ -51,7 +51,6 @@ pub(crate) fn parse_ab(ab: &str) -> (u32, u32) {
     (ahead, behind)
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
     Modified,
@@ -191,9 +190,16 @@ pub fn status(cwd: &str) -> Option<RepoStatus> {
     let status = git(r, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?;
     let unstaged_lines = parse_numstat(&git(r, &["diff", "--numstat", "-z"]).unwrap_or_default());
     let staged_lines = parse_numstat(&git(r, &["diff", "--cached", "--numstat", "-z"]).unwrap_or_default());
-    let stash_count = git(r, &["stash", "list", "--format=%gd"]).map(|s| s.lines().filter(|l| !l.is_empty()).count()).unwrap_or(0);
+    let stash_count =
+        git(r, &["stash", "list", "--format=%gd"]).map(|s| s.lines().filter(|l| !l.is_empty()).count()).unwrap_or(0);
     let has_remote = git(r, &["remote"]).is_some_and(|s| !s.trim().is_empty());
-    let mut result = RepoStatus { repo_root: root.clone(), stash_count, operation: operation_in_progress(r), has_remote, ..Default::default() };
+    let mut result = RepoStatus {
+        repo_root: root.clone(),
+        stash_count,
+        operation: operation_in_progress(r),
+        has_remote,
+        ..Default::default()
+    };
 
     let parts: Vec<&str> = status.split('\0').collect();
     let mut listed = 0;
@@ -224,7 +230,18 @@ pub fn status(cwd: &str) -> Option<RepoStatus> {
         }
         let kind = record.as_bytes()[0];
         match kind {
-            b'?' => push(&mut result.unstaged, Change { path: record[2..].into(), orig_path: None, kind: ChangeKind::Untracked, added: None, removed: None, conflict_code: None }, &mut result.truncated),
+            b'?' => push(
+                &mut result.unstaged,
+                Change {
+                    path: record[2..].into(),
+                    orig_path: None,
+                    kind: ChangeKind::Untracked,
+                    added: None,
+                    removed: None,
+                    conflict_code: None,
+                },
+                &mut result.truncated,
+            ),
             b'1' | b'2' => {
                 // "1 XY sub mH mI mW hH hI path" / "2 XY sub mH mI mW hH hI Xscore path" + NUL + origPath
                 let fields: Vec<&str> = record.split(' ').collect();
@@ -240,18 +257,51 @@ pub fn status(cwd: &str) -> Option<RepoStatus> {
                 };
                 if xy[0] != '.' {
                     let lines = staged_lines.get(&path).copied().unwrap_or_default();
-                    push(&mut result.staged, Change { path: path.clone(), orig_path, kind: ChangeKind::of(xy[0]), added: lines.0, removed: lines.1, conflict_code: None }, &mut result.truncated);
+                    push(
+                        &mut result.staged,
+                        Change {
+                            path: path.clone(),
+                            orig_path,
+                            kind: ChangeKind::of(xy[0]),
+                            added: lines.0,
+                            removed: lines.1,
+                            conflict_code: None,
+                        },
+                        &mut result.truncated,
+                    );
                 }
                 if xy.get(1).is_some_and(|c| *c != '.') {
                     let lines = unstaged_lines.get(&path).copied().unwrap_or_default();
-                    push(&mut result.unstaged, Change { path, orig_path: None, kind: ChangeKind::of(xy[1]), added: lines.0, removed: lines.1, conflict_code: None }, &mut result.truncated);
+                    push(
+                        &mut result.unstaged,
+                        Change {
+                            path,
+                            orig_path: None,
+                            kind: ChangeKind::of(xy[1]),
+                            added: lines.0,
+                            removed: lines.1,
+                            conflict_code: None,
+                        },
+                        &mut result.truncated,
+                    );
                 }
             }
             b'u' => {
                 let fields: Vec<&str> = record.split(' ').collect();
                 let path = fields.get(10..).map(|f| f.join(" ")).unwrap_or_default();
                 let code = fields.get(1).map(|c| c.to_string());
-                push(&mut result.conflicts, Change { path, orig_path: None, kind: ChangeKind::Conflict, added: None, removed: None, conflict_code: code }, &mut result.truncated);
+                push(
+                    &mut result.conflicts,
+                    Change {
+                        path,
+                        orig_path: None,
+                        kind: ChangeKind::Conflict,
+                        added: None,
+                        removed: None,
+                        conflict_code: code,
+                    },
+                    &mut result.truncated,
+                );
             }
             _ => {}
         }
@@ -281,12 +331,22 @@ pub fn operation_in_progress(repo_root: &str) -> Option<(Operation, String)> {
         let onto_name = if onto.is_empty() {
             String::new()
         } else {
-            git(repo_root, &["name-rev", "--name-only", "--no-undefined", "--exclude=*/HEAD", &onto]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| onto.chars().take(8).collect())
+            git(repo_root, &["name-rev", "--name-only", "--no-undefined", "--exclude=*/HEAD", &onto])
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| onto.chars().take(8).collect())
         };
         let (step, total) = (read_trimmed(&d.join("msgnum")), read_trimmed(&d.join("end")));
         let progress = if !step.is_empty() && !total.is_empty() { format!(" ({step}/{total})") } else { String::new() };
-        let onto_part = if onto_name.is_empty() { String::new() } else { format!(" sur {}", onto_name.trim_start_matches("remotes/")) };
-        return Some((Operation::Rebase, format!("Rebase de {}{onto_part}{progress}", if head.is_empty() { "HEAD" } else { &head })));
+        let onto_part = if onto_name.is_empty() {
+            String::new()
+        } else {
+            format!(" sur {}", onto_name.trim_start_matches("remotes/"))
+        };
+        return Some((
+            Operation::Rebase,
+            format!("Rebase de {}{onto_part}{progress}", if head.is_empty() { "HEAD" } else { &head }),
+        ));
     }
     let first_line = |file: &str| read_trimmed(&dir.join(file)).lines().next().unwrap_or_default().to_string();
     if dir.join("MERGE_HEAD").exists() {
@@ -305,7 +365,10 @@ pub fn operation_in_progress(repo_root: &str) -> Option<(Operation, String)> {
 /// Repo-relative path → absolute path inside the repo; anything resolving outside it is refused.
 pub fn inside_repo(repo_root: &str, repo_path: &str) -> GitResult<PathBuf> {
     let rel = Path::new(repo_path);
-    if rel.is_absolute() || rel.as_os_str().is_empty() || rel.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_) | Component::RootDir)) {
+    if rel.is_absolute()
+        || rel.as_os_str().is_empty()
+        || rel.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_) | Component::RootDir))
+    {
         return Err("Chemin hors du dépôt".into());
     }
     Ok(Path::new(repo_root).join(rel))

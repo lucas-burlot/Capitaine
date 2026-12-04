@@ -35,9 +35,11 @@ pub fn resolve_claude() -> Option<&'static ClaudeCli> {
             let login = login_shell_path();
             let own = std::env::var("PATH").unwrap_or_default();
             let sep = if cfg!(windows) { ";" } else { ":" };
-            let path_value = [login.as_str(), own.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(sep);
+            let path_value =
+                [login.as_str(), own.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(sep);
             // Test hook: a stand-in for Claude Code.
-            let program = std::env::var_os("CAPITAINE_CLAUDE_BIN").map(PathBuf::from).or_else(|| find_claude(&path_value))?;
+            let program =
+                std::env::var_os("CAPITAINE_CLAUDE_BIN").map(PathBuf::from).or_else(|| find_claude(&path_value))?;
             let mut env: Vec<(String, String)> = std::env::vars()
                 // The markers that make Claude think it runs inside another Claude.
                 .filter(|(k, _)| k != "CLAUDECODE" && k != "CLAUDE_CODE_ENTRYPOINT" && k != "PATH")
@@ -55,7 +57,13 @@ fn find_claude(path_value: &str) -> Option<PathBuf> {
     let home = store::paths::home_dir();
     let sep = if cfg!(windows) { ';' } else { ':' };
     let mut dirs: Vec<PathBuf> = path_value.split(sep).filter(|d| !d.is_empty()).map(PathBuf::from).collect();
-    dirs.extend([home.join(".local/bin"), home.join(".claude/local"), home.join(".npm-global/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()]);
+    dirs.extend([
+        home.join(".local/bin"),
+        home.join(".claude/local"),
+        home.join(".npm-global/bin"),
+        "/opt/homebrew/bin".into(),
+        "/usr/local/bin".into(),
+    ]);
     if let Ok(appdata) = std::env::var("APPDATA") {
         dirs.push(PathBuf::from(appdata).join("npm"));
     }

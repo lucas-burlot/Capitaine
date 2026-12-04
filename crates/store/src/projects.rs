@@ -101,7 +101,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("capitaine-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("projects.json");
-        std::fs::write(&file, r#"{"version":1,"projects":[{"id":"1","name":"a","path":"/tmp/a","createdAt":5}]}"#).unwrap();
+        std::fs::write(&file, r#"{"version":1,"projects":[{"id":"1","name":"a","path":"/tmp/a","createdAt":5}]}"#)
+            .unwrap();
         let mut store = ProjectStore::load_from(file.clone());
         assert_eq!(store.list()[0].created_at, 5);
         store.add(Path::new("/tmp/b")).unwrap();

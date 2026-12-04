@@ -15,10 +15,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agents::status::AgentState;
-use store::layout::SplitDirection;
 use capitaine::workspace::Workspace;
-use ui::{icons, theme};
 use gpui_kit::*;
+use store::layout::SplitDirection;
+use ui::{icons, theme};
 
 const STEP: Duration = Duration::from_millis(50);
 
@@ -58,7 +58,9 @@ impl Run {
 
     fn ws<R>(&mut self, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
         let workspace = self.workspace.clone();
-        self.cx.update_window(self.window, |_, window, cx| workspace.update(cx, |ws, cx| f(ws, window, cx))).expect("fenêtre")
+        self.cx
+            .update_window(self.window, |_, window, cx| workspace.update(cx, |ws, cx| f(ws, window, cx)))
+            .expect("fenêtre")
     }
 
     fn read<R>(&mut self, f: impl FnOnce(&Workspace, &App) -> R) -> R {
@@ -147,7 +149,12 @@ fn main() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&claude_config).unwrap();
     let repo = scratch_repo(&base);
-    std::fs::write(data.join("projects.json"), serde_json::json!({"version": 1, "projects": [{"id": "p1", "name": "depot", "path": repo, "createdAt": 1}]}).to_string()).unwrap();
+    std::fs::write(
+        data.join("projects.json"),
+        serde_json::json!({"version": 1, "projects": [{"id": "p1", "name": "depot", "path": repo, "createdAt": 1}]})
+            .to_string(),
+    )
+    .unwrap();
     // SAFETY: set before the app starts any thread.
     unsafe {
         std::env::set_var("CAPITAINE_DATA_DIR", &data);
@@ -157,7 +164,11 @@ fn main() {
     }
 
     let text_system = gpui_kit::platform::current_platform(true).text_system();
-    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), gpui_kit::platform::current_headless_renderer);
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system,
+        Arc::new(icons::Assets),
+        gpui_kit::platform::current_headless_renderer,
+    );
     cx.allow_parking();
     cx.update(capitaine::init);
     let (window, workspace) = open_workspace(&mut cx);
@@ -169,25 +180,46 @@ fn main() {
     println!("1. Agents en terminal");
     run.ws(|ws, window, cx| ws.open_tab(Some("echo capitaine-e2e-$((40+2))".into()), window, cx));
     let terminal = run.read(|ws, _| ws.active_terminal()).expect("terminal");
-    let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| terminal.update(cx, |t, _| t.snapshot())).contains("capitaine-e2e-42"));
+    let ok = run.wait(Duration::from_secs(10), |cx| {
+        cx.update(|cx| terminal.update(cx, |t, _| t.snapshot())).contains("capitaine-e2e-42")
+    });
     run.check("un terminal lance le shell et affiche sa sortie", ensure(ok, || "la commande n’a rien affiché".into()));
 
     run.ws(|ws, window, cx| ws.split_active(SplitDirection::Row, Some("exit".into()), window, cx));
     let split = run.read(|ws, _| ws.tab_pane_count());
     let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).tab_pane_count()) == 1);
-    run.check("une division s’ouvre, et se ferme quand son shell sort", ensure(split == 2 && ok, || format!("{split} panneau(x) après la division, puis pas de fermeture")));
+    run.check(
+        "une division s’ouvre, et se ferme quand son shell sort",
+        ensure(split == 2 && ok, || format!("{split} panneau(x) après la division, puis pas de fermeture")),
+    );
 
     let first_pane = run.read(|ws, _| ws.active_pane_id()).expect("panneau");
     let fake_agent = format!("FAKE_AGENT_STEP_MS=400 FAKE_AGENT_HOLD_MS=400 '{}'", env!("CARGO_BIN_EXE_fake-agent"));
     run.ws(|ws, window, cx| ws.split_active(SplitDirection::Row, Some(fake_agent), window, cx));
-    let working = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Working)));
-    let blocked = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Blocked)));
+    let working = run.wait(Duration::from_secs(10), |cx| {
+        cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Working))
+    });
+    let blocked = run.wait(Duration::from_secs(10), |cx| {
+        cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Blocked))
+    });
     run.shot("1-agent");
-    run.check("le statut d’un agent (OSC 7501) passe au travail puis en attente", ensure(working && blocked, || format!("au travail : {working}, en attente : {blocked}")));
+    run.check(
+        "le statut d’un agent (OSC 7501) passe au travail puis en attente",
+        ensure(working && blocked, || format!("au travail : {working}, en attente : {blocked}")),
+    );
     run.ws(|ws, _, _| ws.notification_clicked(&first_pane));
-    let ok = run.wait(Duration::from_secs(3), |cx| cx.update(|cx| workspace.read(cx).active_pane_id()).as_deref() == Some(first_pane.as_str()));
-    run.check("un clic sur une notification amène à l’agent concerné", ensure(ok, || "le panneau n’a pas pris le focus".into()));
-    let ok = run.wait(Duration::from_secs(15), |cx| cx.update(|cx| workspace.read(cx).agent_states().iter().all(|s| !matches!(s, AgentState::Working | AgentState::Blocked))));
+    let ok = run.wait(Duration::from_secs(3), |cx| {
+        cx.update(|cx| workspace.read(cx).active_pane_id()).as_deref() == Some(first_pane.as_str())
+    });
+    run.check(
+        "un clic sur une notification amène à l’agent concerné",
+        ensure(ok, || "le panneau n’a pas pris le focus".into()),
+    );
+    let ok = run.wait(Duration::from_secs(15), |cx| {
+        cx.update(|cx| {
+            workspace.read(cx).agent_states().iter().all(|s| !matches!(s, AgentState::Working | AgentState::Blocked))
+        })
+    });
     run.check("l’agent finit et rend la main", ensure(ok, || "l’agent travaille encore".into()));
 
     // ---- 2. Claude in a chat ----------------------------------------------------------------------
@@ -196,7 +228,8 @@ fn main() {
     run.settle(Duration::from_millis(300));
     let chat = run.read(|ws, _| ws.active_chat()).expect("chat");
     let chat_pane = run.read(|ws, _| ws.active_pane_id()).expect("panneau du chat");
-    let transcript = |cx: &mut HeadlessAppContext, chat: &Entity<chat::ChatView>| cx.update(|cx| chat.read(cx).transcript());
+    let transcript =
+        |cx: &mut HeadlessAppContext, chat: &Entity<chat::ChatView>| cx.update(|cx| chat.read(cx).transcript());
     run.cx.update(|cx| chat.update(cx, |c, cx| c.send("Bonjour", cx)));
     let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("Réponse à : Bonjour"));
     let text = transcript(&mut run.cx, &chat);
@@ -208,21 +241,29 @@ fn main() {
     run.cx.update_window(run.window, |_, window, cx| chat.update(cx, |c, cx| c.submit_composer(window, cx))).unwrap();
     let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("Réponse à : Voici une capture"));
     let images = run.cx.update(|cx| chat.read(cx).sent_images());
-    run.check("une image jointe part avec le message", ensure(ok && images.last() == Some(&1), || format!("réponse : {ok}, images par message : {images:?}")));
+    run.check(
+        "une image jointe part avec le message",
+        ensure(ok && images.last() == Some(&1), || format!("réponse : {ok}, images par message : {images:?}")),
+    );
 
     run.cx.update(|cx| chat.update(cx, |c, cx| c.send("Lance les tests", cx)));
     let asked = run.wait(Duration::from_secs(15), |cx| cx.update(|cx| chat.read(cx).pending_permissions()) == 1);
     run.shot("2-chat-permission");
     run.cx.update(|cx| chat.update(cx, |c, cx| c.answer_first(true, cx)));
     let done = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("42 tests"));
-    run.check("une demande de permission s’affiche, et l’accord fait continuer Claude", ensure(asked && done, || format!("demande : {asked}, suite : {done}")));
+    run.check(
+        "une demande de permission s’affiche, et l’accord fait continuer Claude",
+        ensure(asked && done, || format!("demande : {asked}, suite : {done}")),
+    );
 
     run.cx.update_window(run.window, |_, window, cx| chat.update(cx, |c, cx| c.search("tests", window, cx))).unwrap();
     let ok = run.wait(Duration::from_secs(5), |cx| cx.update(|cx| chat.read(cx).search_matches()) >= 2);
     let found = run.cx.update(|cx| chat.read(cx).search_matches());
     run.check("Ctrl+F trouve le texte dans la conversation", ensure(ok, || format!("{found} résultat(s)")));
 
-    let ok = run.wait(Duration::from_secs(5), |cx| cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Idle)));
+    let ok = run.wait(Duration::from_secs(5), |cx| {
+        cx.update(|cx| workspace.read(cx).agent_states().contains(&AgentState::Idle))
+    });
     let states = run.read(|ws, _| ws.agent_states());
     run.check("un chat au repos reste dans la barre latérale", ensure(ok, || format!("agents listés : {states:?}")));
     run.ws(|ws, window, cx| ws.rename_for_test(&chat_pane, false, "Revue du parseur", window, cx));
@@ -231,15 +272,26 @@ fn main() {
     let from_tab = run.read(|ws, _| ws.pane_label(&chat_pane));
     run.check(
         "un agent se renomme depuis la barre latérale, et son onglet suit (et inversement)",
-        ensure(from_sidebar.as_deref() == Some("Revue du parseur") && from_tab.as_deref() == Some("Tests du parseur"), || format!("barre latérale : {from_sidebar:?}, onglet : {from_tab:?}")),
+        ensure(
+            from_sidebar.as_deref() == Some("Revue du parseur") && from_tab.as_deref() == Some("Tests du parseur"),
+            || format!("barre latérale : {from_sidebar:?}, onglet : {from_tab:?}"),
+        ),
     );
 
     // ---- 3. Files and Git -------------------------------------------------------------------------
     println!("3. Fichiers et Git");
     run.ws(|ws, window, cx| ws.open_file_at_line("p1", repo.join("README.md"), 3, window, cx));
-    let ok = run.wait(Duration::from_secs(5), |cx| cx.update(|cx| workspace.read(cx).active_editor().map(|e| e.read(cx).cursor_line(cx))) == Some(2));
-    run.check("un fichier s’ouvre à la ligne demandée (lien du chat)", ensure(ok, || "le curseur n’est pas sur la ligne 3".into()));
-    let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).active_editor().and_then(|e| e.read(cx).blame_label())).is_some_and(|l| l.starts_with("Toi")));
+    let ok = run.wait(Duration::from_secs(5), |cx| {
+        cx.update(|cx| workspace.read(cx).active_editor().map(|e| e.read(cx).cursor_line(cx))) == Some(2)
+    });
+    run.check(
+        "un fichier s’ouvre à la ligne demandée (lien du chat)",
+        ensure(ok, || "le curseur n’est pas sur la ligne 3".into()),
+    );
+    let ok = run.wait(Duration::from_secs(10), |cx| {
+        cx.update(|cx| workspace.read(cx).active_editor().and_then(|e| e.read(cx).blame_label()))
+            .is_some_and(|l| l.starts_with("Toi"))
+    });
     let label = run.read(|ws, cx| ws.active_editor().and_then(|e| e.read(cx).blame_label()));
     run.check("le blame dit qui a modifié la ligne du curseur", ensure(ok, || format!("blame : {label:?}")));
 
@@ -256,17 +308,25 @@ fn main() {
     run.shot("3-git-merge");
     run.check(
         "le merge annonce combien de commits il apporte",
-        ensure(ok && matches!(preview, Some(Ok(p)) if p.commits == 1 && p.can_fast_forward), || format!("aperçu : {preview:?}")),
+        ensure(ok && matches!(preview, Some(Ok(p)) if p.commits == 1 && p.can_fast_forward), || {
+            format!("aperçu : {preview:?}")
+        }),
     );
     run.cx.update(|cx| panel.update(cx, |p, cx| p.confirm_merge(cx)));
     let ok = run.wait(Duration::from_secs(15), |cx| cx.update(|cx| panel.read(cx).merged()).is_some());
     let message = run.cx.update(|cx| panel.read(cx).last_message());
-    run.check("le merge de feat/x dans main passe et propose la suite", ensure(ok, || format!("message : {message:?}")));
+    run.check(
+        "le merge de feat/x dans main passe et propose la suite",
+        ensure(ok, || format!("message : {message:?}")),
+    );
     run.settle(Duration::from_millis(500));
     run.cx.update(|cx| panel.update(cx, |p, cx| p.delete_merged_branch(cx)));
     let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| panel.read(cx).merged()).is_some_and(|m| m.deleted));
     let message = run.cx.update(|cx| panel.read(cx).last_message());
-    run.check("la branche mergée se supprime depuis la suite du merge", ensure(ok, || format!("message : {message:?}")));
+    run.check(
+        "la branche mergée se supprime depuis la suite du merge",
+        ensure(ok, || format!("message : {message:?}")),
+    );
 
     // ---- 4. The session ---------------------------------------------------------------------------
     println!("4. Session");
@@ -279,12 +339,23 @@ fn main() {
     run.workspace = restored.clone();
     run.settle(Duration::from_millis(800));
     let back = run.read(|ws, _| ws.tab_ids().len());
-    run.check("les onglets reviennent au lancement suivant", ensure(back == tabs, || format!("{tabs} onglet(s) enregistrés, {back} revenu(s)")));
+    run.check(
+        "les onglets reviennent au lancement suivant",
+        ensure(back == tabs, || format!("{tabs} onglet(s) enregistrés, {back} revenu(s)")),
+    );
     let label = run.read(|ws, _| ws.pane_label(&chat_pane));
-    let listed = run.wait(Duration::from_secs(5), |cx| cx.update(|cx| restored.read(cx).agent_states().contains(&AgentState::Idle)));
-    run.check("le chat revient, avec son nom, dans la barre latérale", ensure(label.as_deref() == Some("Tests du parseur") && listed, || format!("nom : {label:?}, listé : {listed}")));
+    let listed = run.wait(Duration::from_secs(5), |cx| {
+        cx.update(|cx| restored.read(cx).agent_states().contains(&AgentState::Idle))
+    });
+    run.check(
+        "le chat revient, avec son nom, dans la barre latérale",
+        ensure(label.as_deref() == Some("Tests du parseur") && listed, || format!("nom : {label:?}, listé : {listed}")),
+    );
     let layout = run.read(|ws, _| ws.right_panel());
-    run.check("la disposition revient (panneau de droite ouvert sur Git)", ensure(layout == (true, true), || format!("(ouvert, sur Git) : {layout:?}")));
+    run.check(
+        "la disposition revient (panneau de droite ouvert sur Git)",
+        ensure(layout == (true, true), || format!("(ouvert, sur Git) : {layout:?}")),
+    );
     run.shot("4-session");
 
     // ---- Verdict ----------------------------------------------------------------------------------

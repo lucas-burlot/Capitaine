@@ -39,7 +39,11 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
                     n
                 };
                 let (na, nb) = (take(&mut a), take(&mut b));
-                let order = na.trim_start_matches('0').len().cmp(&nb.trim_start_matches('0').len()).then(na.trim_start_matches('0').cmp(nb.trim_start_matches('0')));
+                let order = na
+                    .trim_start_matches('0')
+                    .len()
+                    .cmp(&nb.trim_start_matches('0').len())
+                    .then(na.trim_start_matches('0').cmp(nb.trim_start_matches('0')));
                 if order != std::cmp::Ordering::Equal {
                     return order;
                 }
@@ -66,7 +70,12 @@ pub fn list_dir(root: &Path, dir: &Path) -> Vec<DirEntry> {
             let path = e.path();
             // A symlink shows as what it points to; a dangling one shows as a file.
             let is_dir = std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false);
-            DirEntry { name: e.file_name().to_string_lossy().into_owned(), rel_path: rel_path(root, &path), path, is_dir }
+            DirEntry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                rel_path: rel_path(root, &path),
+                path,
+                is_dir,
+            }
         })
         .collect();
     list.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| natural_cmp(&a.name, &b.name)));
@@ -76,7 +85,21 @@ pub fn list_dir(root: &Path, dir: &Path) -> Vec<DirEntry> {
 // The search keeps this many files at most; past that the project is mostly generated content.
 const MAX_SEARCHED_FILES: usize = 100_000;
 // Outside git, and inside git-ignored folders: skip the usual heavy, generated folders.
-const SKIPPED_DIRS: [&str; 13] = [".git", "node_modules", ".hg", ".svn", ".next", ".nuxt", ".turbo", ".cache", ".venv", "venv", "__pycache__", "target", "vendor"];
+const SKIPPED_DIRS: [&str; 13] = [
+    ".git",
+    "node_modules",
+    ".hg",
+    ".svn",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".cache",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "target",
+    "vendor",
+];
 
 fn walk(root: &Path, from: &Path, limit: usize) -> Vec<String> {
     let mut files = Vec::new();
@@ -105,17 +128,29 @@ fn walk(root: &Path, from: &Path, limit: usize) -> Vec<String> {
 /// Every file of the project, project-relative and `/`-separated, for the file search and `@`.
 pub fn project_files(root: &str) -> Vec<String> {
     let root_path = Path::new(root);
-    let split = |s: Option<String>| -> Vec<String> { s.map(|s| s.split('\0').filter(|p| !p.is_empty()).map(String::from).collect()).unwrap_or_default() };
+    let split = |s: Option<String>| -> Vec<String> {
+        s.map(|s| s.split('\0').filter(|p| !p.is_empty()).map(String::from).collect()).unwrap_or_default()
+    };
     // In a git repo: tracked and untracked files (fast, and what you usually mean)…
-    let Some(listed) = git::git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]) else { return walk(root_path, root_path, MAX_SEARCHED_FILES) };
+    let Some(listed) = git::git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]) else {
+        return walk(root_path, root_path, MAX_SEARCHED_FILES);
+    };
     // Tracked files deleted from the disk are still in the index.
     let deleted: HashSet<String> = split(git::git(root, &["ls-files", "-z", "--deleted"])).into_iter().collect();
     // …and the ignored ones. Ignored folders come whole (`dir/`), loose files one by one.
-    let ignored = split(git::git(root, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]));
+    let ignored =
+        split(git::git(root, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]));
     let mut seen = HashSet::new();
     let mut files = Vec::new();
     // Loose ignored files (.env, local config…) are few and often what is looked for: they go first.
-    for path in ignored.iter().filter(|p| !p.ends_with('/')).chain(listed.split('\0').filter(|p| !p.is_empty() && !deleted.contains(*p)).map(|p| p.to_string()).collect::<Vec<_>>().iter()) {
+    for path in ignored.iter().filter(|p| !p.ends_with('/')).chain(
+        listed
+            .split('\0')
+            .filter(|p| !p.is_empty() && !deleted.contains(*p))
+            .map(|p| p.to_string())
+            .collect::<Vec<_>>()
+            .iter(),
+    ) {
         if seen.insert(path.clone()) {
             files.push(path.clone());
         }
@@ -247,7 +282,11 @@ pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf, String> {
     if path.symlink_metadata().is_ok() {
         return Err(format!("« {} » existe déjà", path.file_name().unwrap_or_default().to_string_lossy()));
     }
-    let result = if folder { std::fs::create_dir(&path) } else { std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ()) };
+    let result = if folder {
+        std::fs::create_dir(&path)
+    } else {
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ())
+    };
     result.map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -277,7 +316,8 @@ pub fn duplicate(path: &Path) -> Result<PathBuf, String> {
         None => (name.clone(), String::new()),
     };
     for n in 1..1000 {
-        let target = path.with_file_name(format!("{stem} copie{}{ext}", if n > 1 { format!(" {n}") } else { String::new() }));
+        let target =
+            path.with_file_name(format!("{stem} copie{}{ext}", if n > 1 { format!(" {n}") } else { String::new() }));
         if target.symlink_metadata().is_ok() {
             continue;
         }
@@ -295,7 +335,11 @@ fn copy_entry(from: &Path, to: &Path) -> std::io::Result<()> {
         #[cfg(unix)]
         return std::os::unix::fs::symlink(target, to);
         #[cfg(windows)]
-        return if from.is_dir() { std::os::windows::fs::symlink_dir(target, to) } else { std::os::windows::fs::symlink_file(target, to) };
+        return if from.is_dir() {
+            std::os::windows::fs::symlink_dir(target, to)
+        } else {
+            std::os::windows::fs::symlink_file(target, to)
+        };
     }
     if meta.is_dir() {
         std::fs::create_dir(to)?;

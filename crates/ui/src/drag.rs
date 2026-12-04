@@ -16,6 +16,15 @@ impl Render for DraggedPaths {
             [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             many => format!("{} éléments", many.len()),
         };
-        div().px_2().py_1().rounded_md().bg(theme::panel_2()).border_1().border_color(theme::accent().opacity(0.5)).text_size(px(12.)).text_color(theme::fg()).child(label)
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(theme::panel_2())
+            .border_1()
+            .border_color(theme::accent().opacity(0.5))
+            .text_size(px(12.))
+            .text_color(theme::fg())
+            .child(label)
     }
 }

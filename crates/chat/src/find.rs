@@ -13,9 +13,9 @@ use gpui_kit::component::text::{RangeHighlight, RenderedText, TextView, TextView
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::ChatView;
 use super::fold::ItemKind;
 use super::view::Block;
-use super::ChatView;
 use ui::{icons, theme};
 
 const MAX_MATCHES: usize = 1000;
@@ -48,7 +48,8 @@ fn occurrences(text: &str, query: &str) -> Vec<Range<usize>> {
         return Vec::new();
     }
     let lower = text.to_lowercase();
-    let (hay, needle) = if lower.len() == text.len() { (lower, query.to_lowercase()) } else { (text.to_string(), query.to_string()) };
+    let (hay, needle) =
+        if lower.len() == text.len() { (lower, query.to_lowercase()) } else { (text.to_string(), query.to_string()) };
     hay.match_indices(&needle).map(|(at, m)| at..at + m.len()).collect()
 }
 
@@ -74,7 +75,14 @@ impl ChatView {
             InputEvent::PressEnter { shift, .. } => this.step_find(if *shift { -1 } else { 1 }, cx),
             _ => {}
         });
-        self.find = Some(ChatFind { input, docs: HashMap::new(), matches: Vec::new(), current: 0, refresh_queued: false, _subscription: subscription });
+        self.find = Some(ChatFind {
+            input,
+            docs: HashMap::new(),
+            matches: Vec::new(),
+            current: 0,
+            refresh_queued: false,
+            _subscription: subscription,
+        });
         self.refresh_find(cx);
     }
 
@@ -127,7 +135,12 @@ impl ChatView {
     fn refresh_find(&mut self, cx: &mut Context<Self>) {
         // The messages drawn, in order.
         let mut messages: Vec<(usize, String, String)> = Vec::new();
-        let rows: Vec<(usize, usize)> = self.blocks.iter().enumerate().filter_map(|(b, block)| if let Block::Row(i) = block { Some((b, *i)) } else { None }).collect();
+        let rows: Vec<(usize, usize)> = self
+            .blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(b, block)| if let Block::Row(i) = block { Some((b, *i)) } else { None })
+            .collect();
         for (block_ix, i) in rows {
             let item = &self.fold.items[i];
             let searchable = matches!(&item.kind, ItemKind::User { text, .. } | ItemKind::Text { text, .. } if !text.trim().is_empty());
@@ -152,7 +165,11 @@ impl ChatView {
                         let Some(this) = entity.upgrade() else { return };
                         let rendered = state.read(cx).rendered_text();
                         this.update(cx, |this, cx| {
-                            let changed = this.find.as_ref().and_then(|f| f.docs.get(&id_for_observer)).is_some_and(|d| d.searched.as_ref() != Some(&rendered));
+                            let changed = this
+                                .find
+                                .as_ref()
+                                .and_then(|f| f.docs.get(&id_for_observer))
+                                .is_some_and(|d| d.searched.as_ref() != Some(&rendered));
                             if changed {
                                 this.queue_find_refresh(cx);
                             }
@@ -191,7 +208,8 @@ impl ChatView {
     /// Highlights every match (the current one stronger), and brings the current one into view.
     fn paint_find(&mut self, reveal: bool, cx: &mut Context<Self>) {
         let Some(find) = &mut self.find else { return };
-        let mut by_doc: HashMap<&str, Vec<RangeHighlight>> = find.docs.keys().map(|id| (id.as_str(), Vec::new())).collect();
+        let mut by_doc: HashMap<&str, Vec<RangeHighlight>> =
+            find.docs.keys().map(|id| (id.as_str(), Vec::new())).collect();
         for (i, m) in find.matches.iter().enumerate() {
             let color = if i == find.current { theme::accent().opacity(0.85) } else { theme::accent().opacity(0.3) };
             by_doc.entry(m.item.as_str()).or_default().push(RangeHighlight::new(m.range.clone(), color));
@@ -256,9 +274,18 @@ impl ChatView {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().w(px(192.)).child(Input::new(&find.input).appearance(false).text_size(px(13.))))
                 .child(div().min_w(px(48.)).text_right().text_size(px(11.)).text_color(theme::faint()).child(status))
-                .child(button("find-prev", "chevron-up", "Précédent (Maj+Entrée)", count > 0).on_click(cx.listener(|this, _, _, cx| this.step_find(-1, cx))))
-                .child(button("find-next", "chevron-down", "Suivant (Entrée)", count > 0).on_click(cx.listener(|this, _, _, cx| this.step_find(1, cx))))
-                .child(button("find-close", "close", "Fermer (Échap)", true).on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))))
+                .child(
+                    button("find-prev", "chevron-up", "Précédent (Maj+Entrée)", count > 0)
+                        .on_click(cx.listener(|this, _, _, cx| this.step_find(-1, cx))),
+                )
+                .child(
+                    button("find-next", "chevron-down", "Suivant (Entrée)", count > 0)
+                        .on_click(cx.listener(|this, _, _, cx| this.step_find(1, cx))),
+                )
+                .child(
+                    button("find-close", "close", "Fermer (Échap)", true)
+                        .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+                )
                 .into_any_element(),
         )
     }

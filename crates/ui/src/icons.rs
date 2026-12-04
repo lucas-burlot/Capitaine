@@ -5,7 +5,34 @@ use std::borrow::Cow;
 
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
-    [GitBranch, FolderPlus, Trash, Pencil, MessageSquare, Sparkles, Columns2, Rows2, FilePen, Container, ShieldAlert, CircleQuestionMark, Hourglass, CircleDot, Archive, ListChecks, ClipboardList, FilePlus, FolderSearch, Plug, Wrench, Image, ListTree, List, GitMerge, FolderTree]
+    [
+        GitBranch,
+        FolderPlus,
+        Trash,
+        Pencil,
+        MessageSquare,
+        Sparkles,
+        Columns2,
+        Rows2,
+        FilePen,
+        Container,
+        ShieldAlert,
+        CircleQuestionMark,
+        Hourglass,
+        CircleDot,
+        Archive,
+        ListChecks,
+        ClipboardList,
+        FilePlus,
+        FolderSearch,
+        Plug,
+        Wrench,
+        Image,
+        ListTree,
+        List,
+        GitMerge,
+        FolderTree
+    ]
 );
 
 const LOGO: &[u8] = include_bytes!("../../../assets/icon.svg");
@@ -36,7 +63,11 @@ impl AssetSource for Assets {
 }
 
 pub fn icon(name: &str) -> Svg {
-    svg().path(SharedString::from(format!("icons/{name}.svg"))).flex_shrink_0().size(px(14.)).text_color(crate::theme::muted())
+    svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .flex_shrink_0()
+        .size(px(14.))
+        .text_color(crate::theme::muted())
 }
 
 pub fn logo() -> Img {

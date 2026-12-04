@@ -12,7 +12,11 @@ impl ChatView {
     /// Answers the first pending prompt: allow it as is, or refuse it.
     pub fn answer_first(&mut self, allow: bool, cx: &mut Context<Self>) {
         let Some(first) = self.permissions.first().cloned() else { return };
-        let response = if allow { json!({"behavior": "allow", "updatedInput": first.input}) } else { json!({"behavior": "deny", "message": "L’utilisateur a refusé cette action."}) };
+        let response = if allow {
+            json!({"behavior": "allow", "updatedInput": first.input})
+        } else {
+            json!({"behavior": "deny", "message": "L’utilisateur a refusé cette action."})
+        };
         self.answer_permission(&first.request_id, response, cx);
     }
 
@@ -47,7 +51,11 @@ impl ChatView {
 
     /// How many images each of your messages carries.
     pub fn sent_images(&self) -> Vec<usize> {
-        self.fold.items.iter().filter_map(|i| if let ItemKind::User { images, .. } = &i.kind { Some(images.len()) } else { None }).collect()
+        self.fold
+            .items
+            .iter()
+            .filter_map(|i| if let ItemKind::User { images, .. } = &i.kind { Some(images.len()) } else { None })
+            .collect()
     }
 
     /// Ctrl+F with `query` typed.

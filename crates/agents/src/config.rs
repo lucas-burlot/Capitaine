@@ -89,7 +89,14 @@ pub fn list(project_root: Option<&str>) -> Vec<Item> {
     if let Some(root) = project_root {
         let root = Path::new(root);
         items.extend(scan_config_dir(&root.join(".claude"), &project, true));
-        items.extend(memory_files(&[(root.join("CLAUDE.md"), "CLAUDE.md"), (root.join(".claude/CLAUDE.md"), ".claude/CLAUDE.md"), (root.join("CLAUDE.local.md"), "CLAUDE.local.md")], &project));
+        items.extend(memory_files(
+            &[
+                (root.join("CLAUDE.md"), "CLAUDE.md"),
+                (root.join(".claude/CLAUDE.md"), ".claude/CLAUDE.md"),
+                (root.join("CLAUDE.local.md"), "CLAUDE.local.md"),
+            ],
+            &project,
+        ));
     }
     items.extend(scan_config_dir(&user_dir, &user, true));
     items.extend(memory_files(&[(user_dir.join("CLAUDE.md"), "CLAUDE.md")], &user));
@@ -136,7 +143,8 @@ fn markdown_in(dir: &Path, kind: Kind, source: &Source) -> Vec<Item> {
         .into_iter()
         .filter_map(|path| {
             let rel = path.strip_prefix(dir).ok()?.with_extension("");
-            let name = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join(":");
+            let name =
+                rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join(":");
             let text = read_head(&path).unwrap_or_default();
             // An agent is defined by its front matter; a README.md next to the agents is not one.
             if kind == Kind::Agent && parse_front_matter(&text).0.is_empty() {
@@ -175,7 +183,12 @@ fn memory_files(candidates: &[(PathBuf, &str)], source: &Source) -> Vec<Item> {
         let dir = path.parent().unwrap_or(Path::new("/"));
         for imported in imports_of(&text, dir) {
             let Some(imported_text) = read_head(&imported) else { continue };
-            let name = imported.strip_prefix(dir).ok().filter(|r| !r.components().any(|c| c == Component::ParentDir)).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|| imported.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            let name = imported
+                .strip_prefix(dir)
+                .ok()
+                .filter(|r| !r.components().any(|c| c == Component::ParentDir))
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|| imported.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
             let mut item = describe(Kind::Memory, imported, &name, source, &imported_text);
             item.description = Some(match item.description {
                 Some(d) => format!("Importé par {label} · {d}"),
@@ -268,7 +281,11 @@ fn installed_plugins(user_dir: &Path, project_root: Option<&str>) -> Vec<Plugin>
             .find(|i| i["scope"] != "user" && project_root.is_some() && i["projectPath"].as_str() == project_root)
             .or_else(|| installs.iter().find(|i| i["scope"] == "user"));
         let Some(path) = install.and_then(|i| i["installPath"].as_str()) else { continue };
-        out.push(Plugin { id: id.clone(), install_path: PathBuf::from(path), disabled: enabled.get(id) == Some(&false) });
+        out.push(Plugin {
+            id: id.clone(),
+            install_path: PathBuf::from(path),
+            disabled: enabled.get(id) == Some(&false),
+        });
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -277,7 +294,10 @@ fn installed_plugins(user_dir: &Path, project_root: Option<&str>) -> Vec<Plugin>
 /// The plugin's skills/, agents/ and commands/, plus any extra folders its manifest names.
 fn scan_plugin(plugin: &Plugin) -> Vec<Item> {
     let manifest = read_json(&plugin.install_path.join(".claude-plugin/plugin.json")).unwrap_or(Value::Null);
-    let name = manifest["name"].as_str().map(String::from).unwrap_or_else(|| plugin.id.split('@').next().unwrap_or_default().to_string());
+    let name = manifest["name"]
+        .as_str()
+        .map(String::from)
+        .unwrap_or_else(|| plugin.id.split('@').next().unwrap_or_default().to_string());
     let source = Source { scope: Scope::Plugin, plugin: Some(plugin.id.clone()), disabled: plugin.disabled };
     let dirs = |key: &str| -> Vec<PathBuf> {
         let mut dirs = vec![plugin.install_path.join(key)];
@@ -289,7 +309,9 @@ fn scan_plugin(plugin: &Plugin) -> Vec<Item> {
         for p in extra {
             let dir = plugin.install_path.join(&p);
             // A manifest path must stay inside the plugin.
-            if !Path::new(&p).components().any(|c| matches!(c, Component::ParentDir | Component::RootDir)) && !dirs.contains(&dir) {
+            if !Path::new(&p).components().any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+                && !dirs.contains(&dir)
+            {
                 dirs.push(dir);
             }
         }
@@ -326,31 +348,56 @@ fn describe(kind: Kind, path: PathBuf, fallback_name: &str, source: &Source, tex
     let paths = if kind == Kind::Rule {
         match data.get("paths").or_else(|| data.get("globs")) {
             Some(Meta::List(l)) if !l.is_empty() => Some(l.clone()),
-            Some(Meta::Text(t)) => Some(t.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect::<Vec<_>>()).filter(|l| !l.is_empty()),
+            Some(Meta::Text(t)) => {
+                Some(t.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect::<Vec<_>>())
+                    .filter(|l| !l.is_empty())
+            }
             _ => None,
         }
     } else {
         None
     };
-    let meta = data.into_iter().filter(|(k, _)| !["name", "description", "paths", "globs"].contains(&k.as_str())).collect();
-    Item { kind, scope: source.scope, name, description, path, plugin: source.plugin.clone(), disabled: source.disabled, paths, meta }
+    let meta =
+        data.into_iter().filter(|(k, _)| !["name", "description", "paths", "globs"].contains(&k.as_str())).collect();
+    Item {
+        kind,
+        scope: source.scope,
+        name,
+        description,
+        path,
+        plugin: source.plugin.clone(),
+        disabled: source.disabled,
+        paths,
+        meta,
+    }
 }
 
 fn clip(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() > MAX_DESCRIPTION { format!("{}…", flat.chars().take(MAX_DESCRIPTION - 1).collect::<String>()) } else { flat }
+    if flat.chars().count() > MAX_DESCRIPTION {
+        format!("{}…", flat.chars().take(MAX_DESCRIPTION - 1).collect::<String>())
+    } else {
+        flat
+    }
 }
 
 /// First line of prose, as Claude Code does for a command without a description.
 fn first_line(body: &str) -> Option<String> {
-    body.lines().map(|l| l.trim_start_matches('#').trim()).find(|l| !l.is_empty() && !l.starts_with("<!--") && !l.starts_with('@')).map(String::from)
+    body.lines()
+        .map(|l| l.trim_start_matches('#').trim())
+        .find(|l| !l.is_empty() && !l.starts_with("<!--") && !l.starts_with('@'))
+        .map(String::from)
 }
 
 fn unquote(value: &str) -> String {
     let v = value.trim();
     if v.len() >= 2 && ((v.starts_with('"') && v.ends_with('"')) || (v.starts_with('\'') && v.ends_with('\''))) {
         let inner = &v[1..v.len() - 1];
-        return if v.starts_with('"') { inner.replace("\\\"", "\"").replace("\\n", "\n") } else { inner.replace("''", "'") };
+        return if v.starts_with('"') {
+            inner.replace("\\\"", "\"").replace("\\n", "\n")
+        } else {
+            inner.replace("''", "'")
+        };
     }
     v.to_string()
 }
@@ -359,8 +406,12 @@ fn unquote(value: &str) -> String {
 pub fn parse_front_matter(text: &str) -> (BTreeMap<String, Meta>, String) {
     let text = text.trim_start_matches('\u{feff}');
     let mut data = BTreeMap::new();
-    let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else { return (data, text.to_string()) };
-    let Some(end) = rest.find("\n---").filter(|e| rest[e + 4..].starts_with('\n') || rest[e + 4..].starts_with("\r\n") || rest[e + 4..].trim().is_empty()) else {
+    let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else {
+        return (data, text.to_string());
+    };
+    let Some(end) = rest.find("\n---").filter(|e| {
+        rest[e + 4..].starts_with('\n') || rest[e + 4..].starts_with("\r\n") || rest[e + 4..].trim().is_empty()
+    }) else {
         return (data, text.to_string());
     };
     let header = &rest[..end];
@@ -377,7 +428,12 @@ pub fn parse_front_matter(text: &str) -> (BTreeMap<String, Meta>, String) {
         }
         let value = value.trim();
         let mut block = Vec::new();
-        while i < lines.len() && (lines[i].starts_with(' ') || lines[i].starts_with('\t') || lines[i].trim_start().starts_with("- ") || lines[i].trim().is_empty()) {
+        while i < lines.len()
+            && (lines[i].starts_with(' ')
+                || lines[i].starts_with('\t')
+                || lines[i].trim_start().starts_with("- ")
+                || lines[i].trim().is_empty())
+        {
             block.push(lines[i]);
             i += 1;
         }

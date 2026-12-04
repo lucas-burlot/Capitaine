@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use capitaine::workspace::Workspace;
-use ui::{icons, theme};
 use gpui_kit::*;
+use ui::{icons, theme};
 
 /// Lets the shells (real processes) print, while the deterministic executor runs what they woke.
 fn settle(cx: &mut HeadlessAppContext, real: Duration) {
@@ -37,7 +37,8 @@ fn shot(cx: &mut HeadlessAppContext, window: AnyWindowHandle, dir: &std::path::P
 
 /// A stand-in for Claude built next to this tool (`cargo build --features headless --bins`).
 fn fixture(name: &str) -> std::path::PathBuf {
-    let path = std::env::current_exe().expect("exécutable").with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let path =
+        std::env::current_exe().expect("exécutable").with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     assert!(path.exists(), "{} introuvable : lance d’abord `cargo build --features headless --bins`", path.display());
     path
 }
@@ -51,7 +52,11 @@ fn main() {
     std::fs::create_dir_all(&out).unwrap();
 
     let text_system = gpui_kit::platform::current_platform(true).text_system();
-    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), gpui_kit::platform::current_headless_renderer);
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system,
+        Arc::new(icons::Assets),
+        gpui_kit::platform::current_headless_renderer,
+    );
     cx.allow_parking();
     cx.update(capitaine::init);
 
@@ -80,7 +85,14 @@ fn main() {
     // An agent reporting its status (the fake one replays Claude Code's OSC 7501 sequence).
     let fake = fixture("fake-agent");
     cx.update_window(window, |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.split_active(store::layout::SplitDirection::Row, Some(format!("FAKE_AGENT_STEP_MS=1200 '{}'", fake.display())), window, cx));
+        workspace.update(cx, |ws, cx| {
+            ws.split_active(
+                store::layout::SplitDirection::Row,
+                Some(format!("FAKE_AGENT_STEP_MS=1200 '{}'", fake.display())),
+                window,
+                cx,
+            )
+        });
     })
     .unwrap();
     settle(&mut cx, Duration::from_millis(5200));
@@ -118,10 +130,16 @@ fn main() {
     // Files: the explorer, an editor, a Markdown preview, the file search.
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.show_files(cx)));
     settle(&mut cx, Duration::from_millis(800));
-    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_project_file("src/app/layout.rs", window, cx))).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_project_file("src/app/layout.rs", window, cx))
+    })
+    .unwrap();
     settle(&mut cx, Duration::from_millis(2500));
     shot(&mut cx, window, &out, "13-editor");
-    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_project_file("README.md", window, cx))).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_project_file("README.md", window, cx))
+    })
+    .unwrap();
     settle(&mut cx, Duration::from_millis(1500));
     if let Some(editor) = cx.update(|cx| workspace.read(cx).active_editor()) {
         cx.update(|cx| editor.update(cx, |e, cx| e.toggle_preview(cx)));
@@ -170,7 +188,8 @@ fn main() {
     sh(&["merge", "feat/port"]);
     std::fs::write(repo.join("notes.txt"), "à faire\n").unwrap();
     let _ = r;
-    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.add_project_path(&repo, window, cx))).unwrap();
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.add_project_path(&repo, window, cx)))
+        .unwrap();
     settle(&mut cx, Duration::from_millis(2500));
     shot(&mut cx, window, &out, "11-git-conflict");
     if let Some(panel) = cx.update(|cx| workspace.read(cx).active_git_panel()) {

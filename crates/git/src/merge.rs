@@ -32,7 +32,10 @@ pub struct MergePreview {
 pub fn merge_preview(repo_root: &str, source: &str, target: &str) -> GitResult<MergePreview> {
     check_revision(repo_root, source)?;
     check_revision(repo_root, target)?;
-    Ok(MergePreview { commits: count_commits(repo_root, &format!("{target}..{source}")), can_fast_forward: is_ancestor(repo_root, target, source) })
+    Ok(MergePreview {
+        commits: count_commits(repo_root, &format!("{target}..{source}")),
+        can_fast_forward: is_ancestor(repo_root, target, source),
+    })
 }
 
 /// A merge that went through, for what the panel proposes next (push the target, delete the source).
@@ -75,7 +78,11 @@ pub fn merge_branch(repo_root: &str, source: &str, target: &str, fast_forward: b
     }
     let commits = count_commits(repo_root, &format!("{target}..{source}"));
     if commits == 0 {
-        return Ok(MergeOutcome { message: format!("Déjà à jour : {target} contient déjà {source}"), conflicts: false, done: None });
+        return Ok(MergeOutcome {
+            message: format!("Déjà à jour : {target} contient déjà {source}"),
+            conflicts: false,
+            done: None,
+        });
     }
     let fast_forward = fast_forward && is_ancestor(repo_root, target, source);
     let args = ["merge", if fast_forward { "--ff-only" } else { "--no-ff" }, "--no-edit", source];
@@ -83,17 +90,37 @@ pub fn merge_branch(repo_root: &str, source: &str, target: &str, fast_forward: b
     if !out.ok {
         let conflicts = unmerged_paths(repo_root);
         if !conflicts.is_empty() {
-            return Ok(MergeOutcome { message: format!("Merge de {source} : {} à résoudre", plural(conflicts.len(), "conflit", "conflits")), conflicts: true, done: None });
+            return Ok(MergeOutcome {
+                message: format!("Merge de {source} : {} à résoudre", plural(conflicts.len(), "conflit", "conflits")),
+                conflicts: true,
+                done: None,
+            });
         }
         return Err(error_of(&out, &args));
     }
     let source_is_local = ref_exists(repo_root, &format!("refs/heads/{source}"));
     let upstream_spec = format!("{source}@{{upstream}}");
-    let source_upstream = if source_is_local { git(repo_root, &["rev-parse", "--abbrev-ref", &upstream_spec]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) } else { None };
+    let source_upstream = if source_is_local {
+        git(repo_root, &["rev-parse", "--abbrev-ref", &upstream_spec])
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
     Ok(MergeOutcome {
-        message: format!("{source} mergée dans {target} ({}{})", plural(commits, "commit", "commits"), if fast_forward { ", avance rapide" } else { "" }),
+        message: format!(
+            "{source} mergée dans {target} ({}{})",
+            plural(commits, "commit", "commits"),
+            if fast_forward { ", avance rapide" } else { "" }
+        ),
         conflicts: false,
-        done: Some(MergeDone { source: source.to_string(), target: target.to_string(), source_is_local, source_upstream, deleted: false }),
+        done: Some(MergeDone {
+            source: source.to_string(),
+            target: target.to_string(),
+            source_is_local,
+            source_upstream,
+            deleted: false,
+        }),
     })
 }
 

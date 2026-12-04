@@ -29,7 +29,11 @@ impl GitPanel {
     }
 
     pub(super) fn review_resolution(&mut self, path: &str, cx: &mut Context<Self>) {
-        let (Some(root), Some(Resolution::Ready(content, explanation))) = (self.root(), self.resolutions.get(path).cloned()) else { return };
+        let (Some(root), Some(Resolution::Ready(content, explanation))) =
+            (self.root(), self.resolutions.get(path).cloned())
+        else {
+            return;
+        };
         if !explanation.is_empty() {
             self.message = Some((true, explanation));
         }
@@ -48,7 +52,9 @@ impl GitPanel {
     /// The resolution was accepted in its diff tab: write it and stage the file.
     pub fn accept_resolution(&mut self, path: String, content: String, cx: &mut Context<Self>) {
         self.resolutions.remove(&path);
-        self.act("Application…", cx, move |root| git::write_resolution(root, &path, &content).map(|_| format!("Résolution appliquée : {path}")));
+        self.act("Application…", cx, move |root| {
+            git::write_resolution(root, &path, &content).map(|_| format!("Résolution appliquée : {path}"))
+        });
     }
 
     pub fn reject_resolution(&mut self, path: String, cx: &mut Context<Self>) {
@@ -74,7 +80,12 @@ impl GitPanel {
                 .bg(theme::waiting().opacity(0.06))
                 .px_2p5()
                 .py_2()
-                .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child(format!("{} en cours", operation.label())))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(format!("{} en cours", operation.label())),
+                )
                 .child(div().truncate().text_size(px(11.)).text_color(theme::muted()).child(label))
                 .child(
                     div()
@@ -82,23 +93,37 @@ impl GitPanel {
                         .flex_wrap()
                         .gap_1()
                         .when(remaining > 0, |d| {
-                            d.child(pill("resolve-all", "Résoudre avec l’IA", true).child(icons::icon("sparkles").size(px(12.)).text_color(theme::accent())).on_click(cx.listener(move |this, _, _, cx| {
-                                for path in conflicts.clone() {
-                                    if !this.resolutions.contains_key(&path) {
-                                        this.resolve_with_ai(path, cx);
-                                    }
-                                }
-                            })))
+                            d.child(
+                                pill("resolve-all", "Résoudre avec l’IA", true)
+                                    .child(icons::icon("sparkles").size(px(12.)).text_color(theme::accent()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        for path in conflicts.clone() {
+                                            if !this.resolutions.contains_key(&path) {
+                                                this.resolve_with_ai(path, cx);
+                                            }
+                                        }
+                                    })),
+                            )
                         })
-                        .child(pill("abort", "Annuler", false).on_click(cx.listener(|this, _, _, cx| this.act("Annulation…", cx, |root| git::finish_operation(root, true).map(|(m, _)| m)))))
+                        .child(pill("abort", "Annuler", false).on_click(cx.listener(|this, _, _, cx| {
+                            this.act("Annulation…", cx, |root| git::finish_operation(root, true).map(|(m, _)| m))
+                        })))
                         .child(
-                            pill("continue", if operation == git::Operation::Merge { "Créer le commit de fusion" } else { "Continuer" }, remaining == 0)
-                                .when(remaining > 0, |d| d.opacity(0.5))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if remaining == 0 {
-                                        this.act("Suite…", cx, |root| git::finish_operation(root, false).map(|(m, _)| m));
-                                    }
-                                })),
+                            pill(
+                                "continue",
+                                if operation == git::Operation::Merge {
+                                    "Créer le commit de fusion"
+                                } else {
+                                    "Continuer"
+                                },
+                                remaining == 0,
+                            )
+                            .when(remaining > 0, |d| d.opacity(0.5))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if remaining == 0 {
+                                    this.act("Suite…", cx, |root| git::finish_operation(root, false).map(|(m, _)| m));
+                                }
+                            })),
                         ),
                 ),
         )

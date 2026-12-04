@@ -50,8 +50,20 @@ pub fn file_icon_id(name: &str) -> &'static str {
 pub fn folder_icon_id(name: &str, open: bool) -> &'static str {
     let m = manifest();
     match m.folders.get(&name.to_lowercase()) {
-        Some((closed, opened)) => if open { opened } else { closed },
-        None => if open { &m.folder_open } else { &m.folder },
+        Some((closed, opened)) => {
+            if open {
+                opened
+            } else {
+                closed
+            }
+        }
+        None => {
+            if open {
+                &m.folder_open
+            } else {
+                &m.folder
+            }
+        }
     }
 }
 

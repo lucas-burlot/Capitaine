@@ -2,10 +2,10 @@
 
 mod find;
 // What the end-to-end test and the screenshots tool drive a chat with.
-#[cfg(feature = "headless")]
-mod hooks;
 pub mod fold;
 pub mod history;
+#[cfg(feature = "headless")]
+mod hooks;
 pub mod images;
 pub mod links;
 pub mod process;
@@ -27,8 +27,8 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
 use serde_json::{Map, Value, json};
 
-use agents::status::{AgentChild, AgentSession, AgentState, BlockKind};
 use agents::sessions::SavedAgent;
+use agents::status::{AgentChild, AgentSession, AgentState, BlockKind};
 use fold::{ChatFold, ChatImage, ItemKind, Signals, Tone};
 use process::{ChatEvent, ChatProcess};
 use store::settings::AgentSettings;
@@ -200,22 +200,28 @@ impl ChatView {
                 .submit_on_enter(true)
                 .placeholder("Écris à Claude…  ( / pour les commandes, @ pour un fichier )")
         });
-        let mut subscriptions = vec![cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
-            InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
-            InputEvent::Change => {
-                this.suggestion = 0;
-                cx.notify();
-            }
-            InputEvent::Focus => cx.emit(ChatViewEvent::Focused),
-            _ => {}
-        })];
+        let mut subscriptions =
+            vec![cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
+                InputEvent::Change => {
+                    this.suggestion = 0;
+                    cx.notify();
+                }
+                InputEvent::Focus => cx.emit(ChatViewEvent::Focused),
+                _ => {}
+            })];
         let focus = cx.focus_handle();
         subscriptions.push(cx.on_focus(&focus, window, |_, _, cx| cx.emit(ChatViewEvent::Focused)));
         let session_id = options.agent.as_ref().and_then(|a| a.session_id.clone());
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
         let mut this = Self {
-            cwd: options.agent.as_ref().map(|a| a.cwd.clone()).filter(|d| store::paths::is_dir(d)).unwrap_or(options.cwd),
+            cwd: options
+                .agent
+                .as_ref()
+                .map(|a| a.cwd.clone())
+                .filter(|d| store::paths::is_dir(d))
+                .unwrap_or(options.cwd),
             session_id: session_id.clone(),
             status: Status::New,
             error: None,
@@ -299,4 +305,3 @@ impl ChatView {
         self.insert(&format!("@{quoted} "), window, cx);
     }
 }
-

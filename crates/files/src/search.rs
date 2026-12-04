@@ -42,7 +42,8 @@ impl FileSearch {
             InputEvent::PressEnter { .. } => this.open_selected(cx),
             _ => {}
         });
-        let mut this = Self { root, input, files: Vec::new(), loaded_at: None, selected: 0, _subscription: subscription };
+        let mut this =
+            Self { root, input, files: Vec::new(), loaded_at: None, selected: 0, _subscription: subscription };
         this.load(cx);
         this
     }
@@ -76,7 +77,8 @@ impl FileSearch {
 
     fn matches(&self, cx: &App) -> Vec<String> {
         let query = self.input.read(cx).value().trim().to_lowercase().replace(' ', "");
-        let mut scored: Vec<(usize, &String)> = self.files.iter().filter_map(|f| fuzzy_score(&f.to_lowercase(), &query).map(|s| (s, f))).collect();
+        let mut scored: Vec<(usize, &String)> =
+            self.files.iter().filter_map(|f| fuzzy_score(&f.to_lowercase(), &query).map(|s| (s, f))).collect();
         scored.sort_by_key(|(s, f)| (*s, f.len()));
         scored.into_iter().take(SHOWN).map(|(_, f)| f.clone()).collect()
     }
@@ -102,23 +104,25 @@ impl Render for FileSearch {
             .pt(px(80.))
             .bg(black().opacity(0.35))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Dismiss)))
-            .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
-                "up" => {
-                    this.selected = this.selected.saturating_sub(1);
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-                "down" => {
-                    this.selected = (this.selected + 1).min(count.saturating_sub(1));
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-                "escape" => {
-                    cx.stop_propagation();
-                    cx.emit(SearchEvent::Dismiss);
-                }
-                _ => {}
-            }))
+            .capture_key_down(cx.listener(
+                move |this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
+                    "up" => {
+                        this.selected = this.selected.saturating_sub(1);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    "down" => {
+                        this.selected = (this.selected + 1).min(count.saturating_sub(1));
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    "escape" => {
+                        cx.stop_propagation();
+                        cx.emit(SearchEvent::Dismiss);
+                    }
+                    _ => {}
+                },
+            ))
             .child(
                 div()
                     .w(px(560.))
@@ -139,7 +143,13 @@ impl Render for FileSearch {
                             .overflow_y_scroll()
                             .py_1()
                             .when(count == 0, |d| {
-                                d.child(div().px_3().py_2().text_size(px(12.)).text_color(theme::faint()).child(if self.loaded_at.is_none() { "Lecture des fichiers…" } else { "Aucun fichier ne correspond." }))
+                                d.child(div().px_3().py_2().text_size(px(12.)).text_color(theme::faint()).child(
+                                    if self.loaded_at.is_none() {
+                                        "Lecture des fichiers…"
+                                    } else {
+                                        "Aucun fichier ne correspond."
+                                    },
+                                ))
                             })
                             .children(matches.into_iter().enumerate().map(|(i, path)| {
                                 let (name, dir) = match path.rfind('/') {
@@ -161,7 +171,14 @@ impl Render for FileSearch {
                                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(SearchEvent::Open(full.clone()))))
                                     .child(file_icon(&name, false, false))
                                     .child(div().flex_shrink_0().child(name))
-                                    .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme::faint()).child(dir))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(12.))
+                                            .text_color(theme::faint())
+                                            .child(dir),
+                                    )
                             })),
                     ),
             )

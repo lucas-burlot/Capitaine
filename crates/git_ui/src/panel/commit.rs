@@ -76,7 +76,13 @@ impl GitPanel {
         let Some(status) = &self.status else { return div() };
         let staged = status.staged.len();
         let changes = status.unstaged.len();
-        let label = if staged > 0 { format!("Commiter ({staged})") } else if changes > 0 { format!("Tout commiter ({changes})") } else { "Commiter".into() };
+        let label = if staged > 0 {
+            format!("Commiter ({staged})")
+        } else if changes > 0 {
+            format!("Tout commiter ({changes})")
+        } else {
+            "Commiter".into()
+        };
         let disabled = (staged == 0 && changes == 0) || !status.conflicts.is_empty() || self.busy.is_some();
         let has_remote = status.has_remote;
         div()
@@ -94,17 +100,13 @@ impl GitPanel {
                     .bg(theme::bg())
                     .when(self.generating, |d| d.border_color(theme::accent().opacity(0.5)))
                     .child(div().pb_5().child(Textarea::new(&self.commit_input).appearance(false).text_size(px(13.))))
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_1()
-                            .right_1()
-                            .child(if self.generating {
-                                Spinner::new().xsmall().color(theme::accent()).into_any_element()
-                            } else {
-                                small_icon_button("generate", "sparkles", "Générer le message avec Claude").on_click(cx.listener(|this, _, window, cx| this.generate_message(window, cx))).into_any_element()
-                            }),
-                    ),
+                    .child(div().absolute().bottom_1().right_1().child(if self.generating {
+                        Spinner::new().xsmall().color(theme::accent()).into_any_element()
+                    } else {
+                        small_icon_button("generate", "sparkles", "Générer le message avec Claude")
+                            .on_click(cx.listener(|this, _, window, cx| this.generate_message(window, cx)))
+                            .into_any_element()
+                    })),
             )
             .child(
                 div()
@@ -124,7 +126,13 @@ impl GitPanel {
                             .font_weight(FontWeight::MEDIUM)
                             .bg(theme::accent())
                             .text_color(theme::bg())
-                            .map(|d| if disabled { d.opacity(0.4) } else { d.cursor_pointer().hover(|d| d.bg(theme::accent_hover())) })
+                            .map(|d| {
+                                if disabled {
+                                    d.opacity(0.4)
+                                } else {
+                                    d.cursor_pointer().hover(|d| d.bg(theme::accent_hover()))
+                                }
+                            })
                             .child(label)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if !disabled {

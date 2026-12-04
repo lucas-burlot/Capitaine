@@ -8,7 +8,12 @@ impl GitPanel {
     pub(super) fn open_merge(&mut self, source: String, target: String, cx: &mut Context<Self>) {
         self.branch_picker = None;
         self.merge_into = false;
-        self.merge = Some(MergeDialog { source: source.clone(), target: target.clone(), preview: None, fast_forward: UiState::load().merge_fast_forward });
+        self.merge = Some(MergeDialog {
+            source: source.clone(),
+            target: target.clone(),
+            preview: None,
+            fast_forward: UiState::load().merge_fast_forward,
+        });
         cx.notify();
         let Some(root) = self.root() else { return };
         cx.spawn(async move |this, cx| {
@@ -37,7 +42,10 @@ impl GitPanel {
         self.merged = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { git::merge_branch(&root, &dialog.source, &dialog.target, fast_forward) }).await;
+            let result = cx
+                .background_executor()
+                .spawn(async move { git::merge_branch(&root, &dialog.source, &dialog.target, fast_forward) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = None;
                 match result {
@@ -68,7 +76,8 @@ impl GitPanel {
         cx.spawn(async move |this, cx| {
             let name = done.source.clone();
             let also_remote = done.source_upstream.is_some();
-            let result = cx.background_executor().spawn(async move { git::delete_branch(&root, &name, also_remote) }).await;
+            let result =
+                cx.background_executor().spawn(async move { git::delete_branch(&root, &name, also_remote) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = None;
                 match result {
@@ -92,7 +101,9 @@ impl GitPanel {
         let dialog = self.merge.clone()?;
         let status = self.status.clone().unwrap_or_default();
         let switching = status.branch.as_deref() != Some(dialog.target.as_str());
-        let uncommitted = status.staged.len() + status.conflicts.len() + status.unstaged.iter().filter(|c| c.kind != ChangeKind::Untracked).count();
+        let uncommitted = status.staged.len()
+            + status.conflicts.len()
+            + status.unstaged.iter().filter(|c| c.kind != ChangeKind::Untracked).count();
         let blocked = (switching && uncommitted > 0) || status.operation.is_some();
         let preview = dialog.preview.clone();
         let up_to_date = matches!(preview, Some(Ok(p)) if p.commits == 0);
@@ -103,7 +114,10 @@ impl GitPanel {
             None => "Lecture des commits…".to_string(),
             Some(Err(error)) => error.clone(),
             Some(Ok(_)) if up_to_date => format!("Rien à merger : {target} contient déjà tout {source}."),
-            Some(Ok(p)) => format!("{} de {source} à intégrer.", if p.commits > 1 { format!("{} commits", p.commits) } else { "1 commit".into() }),
+            Some(Ok(p)) => format!(
+                "{} de {source} à intégrer.",
+                if p.commits > 1 { format!("{} commits", p.commits) } else { "1 commit".into() }
+            ),
         };
         let warning = |text: String| {
             div()
@@ -232,11 +246,18 @@ impl GitPanel {
                         .gap_1p5()
                         .text_color(theme::done())
                         .child(icons::icon("git-merge").size(px(13.)).text_color(theme::done()))
-                        .child(div().flex_1().min_w_0().child(format!("{} mergée dans {}{}", merged.source, merged.target, if merged.deleted { " · branche supprimée" } else { "" })))
-                        .child(small_icon_button("merge-dismiss", "close", "Fermer").on_click(cx.listener(|this, _, _, cx| {
-                            this.merged = None;
-                            cx.notify();
-                        }))),
+                        .child(div().flex_1().min_w_0().child(format!(
+                            "{} mergée dans {}{}",
+                            merged.source,
+                            merged.target,
+                            if merged.deleted { " · branche supprimée" } else { "" }
+                        )))
+                        .child(small_icon_button("merge-dismiss", "close", "Fermer").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.merged = None;
+                                cx.notify();
+                            },
+                        ))),
                 )
                 .child(
                     div()
@@ -252,7 +273,9 @@ impl GitPanel {
                             d.child(
                                 pill("merge-push", format!("Pousser {}", merged.target), true)
                                     .when(busy, |d| d.opacity(0.5))
-                                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                                    .tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| this.act("Envoi…", cx, git::push))),
                             )
                         })
@@ -261,7 +284,11 @@ impl GitPanel {
                                 Some(u) => format!("Supprimer {} (et {u})", merged.source),
                                 None => format!("Supprimer {}", merged.source),
                             };
-                            d.child(pill("merge-delete", label, false).when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|this, _, _, cx| this.delete_merged(cx))))
+                            d.child(
+                                pill("merge-delete", label, false)
+                                    .when(busy, |d| d.opacity(0.5))
+                                    .on_click(cx.listener(|this, _, _, cx| this.delete_merged(cx))),
+                            )
                         }),
                 ),
         )

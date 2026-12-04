@@ -5,8 +5,10 @@ use super::*;
 impl Workspace {
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let projects: Vec<Project> = self.projects.list().to_vec();
-        let waiting = self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Blocked)).count();
-        let working = self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Working)).count();
+        let waiting =
+            self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Blocked)).count();
+        let working =
+            self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Working)).count();
 
         div()
             .id("sidebar")
@@ -28,7 +30,13 @@ impl Workspace {
                     .justify_between()
                     .pl_3()
                     .pr_2()
-                    .child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::muted()).child("PROJETS"))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::muted())
+                            .child("PROJETS"),
+                    )
                     .child(
                         icon_button("add-project", "folder-plus", "Ajouter un projet")
                             .on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))),
@@ -43,7 +51,14 @@ impl Workspace {
                     .pb_2()
                     .children(projects.iter().map(|project| self.render_project(project, cx)))
                     .when(projects.is_empty(), |this| {
-                        this.child(div().px_2().py_3().text_size(px(12.)).text_color(theme::faint()).child("Aucun projet. Ajoute un dossier pour commencer."))
+                        this.child(
+                            div()
+                                .px_2()
+                                .py_3()
+                                .text_size(px(12.))
+                                .text_color(theme::faint())
+                                .child("Aucun projet. Ajoute un dossier pour commencer."),
+                        )
                     }),
             )
             .child(self.render_page_nav(cx))
@@ -57,8 +72,12 @@ impl Workspace {
                         .border_t_1()
                         .border_color(theme::line())
                         .text_size(px(11.))
-                        .when(waiting > 0, |this| this.child(div().text_color(theme::waiting()).child(format!("{waiting} en attente"))))
-                        .when(working > 0, |this| this.child(div().text_color(theme::working()).child(format!("{working} au travail")))),
+                        .when(waiting > 0, |this| {
+                            this.child(div().text_color(theme::waiting()).child(format!("{waiting} en attente")))
+                        })
+                        .when(working > 0, |this| {
+                            this.child(div().text_color(theme::working()).child(format!("{working} au travail")))
+                        }),
                 )
             })
             // Drag handle on the right edge.
@@ -71,17 +90,25 @@ impl Workspace {
                     .w(px(6.))
                     .h_full()
                     .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        this.resizing_sidebar = true;
-                        cx.stop_propagation();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.resizing_sidebar = true;
+                            cx.stop_propagation();
+                        }),
+                    ),
             )
     }
 
     pub(super) fn render_page_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(project) = self.active_project() else { return div().into_any_element() };
         let running = self.docker_page.as_ref().map(|(p, _)| p.read(cx).running_for(&project.path)).unwrap_or(0);
-        let item = |id: &'static str, icon: &'static str, label: &'static str, page: Page, badge: Option<String>, cx: &mut Context<Self>| {
+        let item = |id: &'static str,
+                    icon: &'static str,
+                    label: &'static str,
+                    page: Page,
+                    badge: Option<String>,
+                    cx: &mut Context<Self>| {
             let open = self.page == Some(page);
             div()
                 .id(id)
@@ -97,7 +124,17 @@ impl Workspace {
                 .when(!open, |d| d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg())))
                 .child(icons::icon(icon).size(px(14.)).text_color(if open { theme::accent() } else { theme::muted() }))
                 .child(div().flex_1().child(label))
-                .when_some(badge, |d, b| d.child(div().rounded_full().px_1p5().bg(theme::done().opacity(0.15)).text_size(px(11.)).text_color(theme::done()).child(b)))
+                .when_some(badge, |d, b| {
+                    d.child(
+                        div()
+                            .rounded_full()
+                            .px_1p5()
+                            .bg(theme::done().opacity(0.15))
+                            .text_size(px(11.))
+                            .text_color(theme::done())
+                            .child(b),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.toggle_page(page, window, cx)))
         };
         div()
@@ -109,7 +146,14 @@ impl Workspace {
             .border_t_1()
             .border_color(theme::line())
             .child(item("page-claude", "sparkles", "Skills et agents", Page::ClaudeConfig, None, cx))
-            .child(item("page-docker", "container", "Docker", Page::Docker, (running > 0).then(|| running.to_string()), cx))
+            .child(item(
+                "page-docker",
+                "container",
+                "Docker",
+                Page::Docker,
+                (running > 0).then(|| running.to_string()),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -146,13 +190,20 @@ impl Workspace {
     }
 
     /// The page covering the tabs, made the first time it's shown.
-    pub(super) fn render_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_page(
+        &mut self,
+        page: Page,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let project = self.active_project().cloned()?;
         Some(match page {
             Page::ClaudeConfig => {
                 if !self.config_pages.contains_key(&project.id) {
                     let view = cx.new(|cx| ClaudeConfigPage::new(project.path.clone(), window, cx));
-                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| this.on_page_event(event, window, cx));
+                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| {
+                        this.on_page_event(event, window, cx)
+                    });
                     self.config_pages.insert(project.id.clone(), (view, sub));
                 }
                 self.config_pages[&project.id].0.clone().into_any_element()
@@ -160,7 +211,9 @@ impl Workspace {
             Page::Docker => {
                 if self.docker_page.is_none() {
                     let view = cx.new(|cx| DockerPage::new(project.path.clone(), cx));
-                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| this.on_page_event(event, window, cx));
+                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| {
+                        this.on_page_event(event, window, cx)
+                    });
                     self.docker_page = Some((view, sub));
                 }
                 let view = self.docker_page.as_ref().unwrap().0.clone();
@@ -205,7 +258,9 @@ impl Workspace {
                 move |window, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
             })
             // Dragged onto another project: takes its place.
-            .on_drag(DraggedProject { id: project.id.clone(), name: project.name.clone() }, |drag, _, _, cx| cx.new(|_| drag.clone()))
+            .on_drag(DraggedProject { id: project.id.clone(), name: project.name.clone() }, |drag, _, _, cx| {
+                cx.new(|_| drag.clone())
+            })
             .drag_over::<DraggedProject>(|style, _, _, _| style.bg(theme::accent().opacity(0.12)))
             .on_drop(cx.listener({
                 let id = id.clone();
@@ -283,15 +338,30 @@ impl Workspace {
                     let (e1, e2, e3, e4) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
                     let (rename, name) = (id.clone(), name.clone());
                     menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| {
-                        e4.update(cx, |this, cx| this.start_rename(RenameTarget::Project(rename.clone()), name.clone(), window, cx))
+                        e4.update(cx, |this, cx| {
+                            this.start_rename(RenameTarget::Project(rename.clone()), name.clone(), window, cx)
+                        })
                     }))
-                    .item(PopupMenuItem::new("Monter").on_click(move |_, _, cx| e1.update(cx, |this, cx| this.move_project(&up, -1, cx))))
-                        .item(PopupMenuItem::new("Descendre").on_click(move |_, _, cx| e2.update(cx, |this, cx| this.move_project(&down, 1, cx))))
-                        .item(PopupMenuItem::new(if cfg!(target_os = "macos") { "Afficher dans le Finder" } else { "Ouvrir l'emplacement" }).on_click(
-                            move |_, _, cx| cx.reveal_path(std::path::Path::new(&reveal)),
-                        ))
-                        .separator()
-                        .item(PopupMenuItem::new("Retirer de la liste").on_click(move |_, window, cx| e3.update(cx, |this, cx| this.remove_project(&remove, window, cx))))
+                    .item(
+                        PopupMenuItem::new("Monter")
+                            .on_click(move |_, _, cx| e1.update(cx, |this, cx| this.move_project(&up, -1, cx))),
+                    )
+                    .item(
+                        PopupMenuItem::new("Descendre")
+                            .on_click(move |_, _, cx| e2.update(cx, |this, cx| this.move_project(&down, 1, cx))),
+                    )
+                    .item(
+                        PopupMenuItem::new(if cfg!(target_os = "macos") {
+                            "Afficher dans le Finder"
+                        } else {
+                            "Ouvrir l'emplacement"
+                        })
+                        .on_click(move |_, _, cx| cx.reveal_path(std::path::Path::new(&reveal))),
+                    )
+                    .separator()
+                    .item(PopupMenuItem::new("Retirer de la liste").on_click(
+                        move |_, window, cx| e3.update(cx, |this, cx| this.remove_project(&remove, window, cx)),
+                    ))
                 }
             });
 
@@ -302,7 +372,12 @@ impl Workspace {
     }
 
     /// An agent under its project: its state, the question it waits on, its subagents.
-    pub(super) fn render_agent(&self, pane: &Pane, agent: &AgentSession, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_agent(
+        &self,
+        pane: &Pane,
+        agent: &AgentSession,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let pane_id = pane.id.clone();
         let name = agent_status::display_name(&agent.app);
         let label = format!("{name} · {}", pane.label());
@@ -310,8 +385,17 @@ impl Workspace {
         let entity = cx.entity();
         let elapsed = agent.since.elapsed().as_secs();
         let state = agent_status::state_label(agent.state, agent.kind);
-        let state_line = if agent.state == AgentState::Working && elapsed >= 5 { format!("{state} · {}", format_duration(elapsed)) } else { state.to_string() };
-        let message = agent.msg.as_deref().filter(|_| agent.state == AgentState::Blocked).map(agent_status::message_text).map(String::from);
+        let state_line = if agent.state == AgentState::Working && elapsed >= 5 {
+            format!("{state} · {}", format_duration(elapsed))
+        } else {
+            state.to_string()
+        };
+        let message = agent
+            .msg
+            .as_deref()
+            .filter(|_| agent.state == AgentState::Blocked)
+            .map(agent_status::message_text)
+            .map(String::from);
         let tone = state_color(agent.state);
 
         div()
@@ -337,24 +421,38 @@ impl Workspace {
             .context_menu({
                 let (pane_id, title) = (pane_id.clone(), title.clone());
                 move |menu, _, _| {
-                    let (e1, e2, id1, id2, title) = (entity.clone(), entity.clone(), pane_id.clone(), pane_id.clone(), title.clone());
-                    menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| e1.update(cx, |this, cx| this.start_rename(RenameTarget::Agent(id1.clone()), title.clone(), window, cx))))
-                        .item(PopupMenuItem::new("Aller à l’agent").on_click(move |_, window, cx| e2.update(cx, |this, cx| this.focus_pane(&id2, window, cx))))
+                    let (e1, e2, id1, id2, title) =
+                        (entity.clone(), entity.clone(), pane_id.clone(), pane_id.clone(), title.clone());
+                    menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| {
+                        e1.update(cx, |this, cx| {
+                            this.start_rename(RenameTarget::Agent(id1.clone()), title.clone(), window, cx)
+                        })
+                    }))
+                    .item(
+                        PopupMenuItem::new("Aller à l’agent")
+                            .on_click(move |_, window, cx| e2.update(cx, |this, cx| this.focus_pane(&id2, window, cx))),
+                    )
                 }
             })
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(status_dot(agent.state, agent.kind))
-                    .child(match self.rename_field(&RenameTarget::Agent(pane_id.clone()), cx) {
+                div().flex().items_center().gap_1p5().child(status_dot(agent.state, agent.kind)).child(
+                    match self.rename_field(&RenameTarget::Agent(pane_id.clone()), cx) {
                         Some(field) => field,
-                        None => div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::fg()).child(label).into_any_element(),
-                    }),
+                        None => div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(theme::fg())
+                            .child(label)
+                            .into_any_element(),
+                    },
+                ),
             )
             .child(div().pl(px(14.)).text_size(px(11.)).text_color(tone).child(state_line))
-            .when_some(message, |this, msg| this.child(div().pl(px(14.)).text_size(px(11.)).text_color(theme::muted()).line_clamp(2).child(msg)))
+            .when_some(message, |this, msg| {
+                this.child(div().pl(px(14.)).text_size(px(11.)).text_color(theme::muted()).line_clamp(2).child(msg))
+            })
             .children(agent.children.iter().map(|child| {
                 let depth = child.id.matches('/').count();
                 div()

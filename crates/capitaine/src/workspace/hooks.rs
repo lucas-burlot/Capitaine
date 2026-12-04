@@ -73,7 +73,13 @@ impl Workspace {
     }
 
     /// Splits the active pane; `startup` is typed into the new shell once ready.
-    pub fn split_active(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn split_active(
+        &mut self,
+        direction: SplitDirection,
+        startup: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.split_with(direction, startup, window, cx);
     }
 
@@ -102,12 +108,24 @@ impl Workspace {
     /// What the agents of the active project are doing.
     pub fn agent_states(&self) -> Vec<AgentState> {
         let Some(project) = &self.active_project else { return Vec::new() };
-        self.pane_order.get(project).into_iter().flatten().filter_map(|id| self.panes.get(id)?.agent.as_ref().map(|a| a.state)).collect()
+        self.pane_order
+            .get(project)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.panes.get(id)?.agent.as_ref().map(|a| a.state))
+            .collect()
     }
 
     /// Renames as the field does once Enter is pressed: the agent of `pane_id` in the sidebar, or
     /// (`tab`) the tab holding it.
-    pub fn rename_for_test(&mut self, pane_id: &str, tab: bool, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn rename_for_test(
+        &mut self,
+        pane_id: &str,
+        tab: bool,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab_id) = self.panes.get(pane_id).map(|p| p.tab_id.clone()) else { return };
         let target = if tab { RenameTarget::Tab(tab_id) } else { RenameTarget::Agent(pane_id.to_string()) };
         self.start_rename(target, String::new(), window, cx);
@@ -131,7 +149,6 @@ impl Workspace {
         self.projects.list().iter().map(|p| p.id.clone()).collect()
     }
 
-
     /// The number on the Git tab: files changed in the active project.
     pub fn git_change_count(&self) -> u32 {
         self.active_project.as_ref().and_then(|p| self.branches.get(p)).map(|b| b.changes).unwrap_or(0)
@@ -142,13 +159,19 @@ impl Workspace {
         let _ = self.notification_clicks.try_send(pane_id.to_string());
     }
 
-
     pub fn right_panel(&self) -> (bool, bool) {
         (self.right_open, self.right_view == RightView::Git)
     }
 
     /// Opens a file at a 1-based line, as a file link of the chat does.
-    pub fn open_file_at_line(&mut self, project_id: &str, path: std::path::PathBuf, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_file_at_line(
+        &mut self,
+        project_id: &str,
+        path: std::path::PathBuf,
+        line: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_file_at(project_id, path, Some(line), None, window, cx);
     }
 

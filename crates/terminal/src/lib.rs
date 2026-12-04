@@ -23,9 +23,9 @@ use anyhow::{Context as _, Result};
 use parking_lot::Mutex;
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
-use agents::status::{self as agent_status, AgentMessage};
-use agents::sessions::SavedAgent;
 use crate::osc::Osc7501Scanner;
+use agents::sessions::SavedAgent;
+use agents::status::{self as agent_status, AgentMessage};
 
 /// What the reader thread tells the UI.
 pub enum TerminalEvent {
@@ -86,7 +86,6 @@ pub struct StartOptions {
     pub startup_command: Option<String>,
 }
 
-
 pub struct TerminalSession {
     pub term: SharedTerm,
     master: Mutex<Box<dyn MasterPty + Send>>,
@@ -113,7 +112,8 @@ const SHELL_READY_TIMEOUT: Duration = Duration::from_secs(10);
 impl TerminalSession {
     pub fn start(options: StartOptions) -> Result<Arc<Self>> {
         let (tx, rx) = async_channel::unbounded();
-        let size = PtySize { rows: options.size.rows.max(1), cols: options.size.cols.max(2), pixel_width: 0, pixel_height: 0 };
+        let size =
+            PtySize { rows: options.size.rows.max(1), cols: options.size.cols.max(2), pixel_width: 0, pixel_height: 0 };
         let pair = native_pty_system().openpty(size).context("ouverture du pty")?;
 
         let spec = shell::default_shell();
@@ -152,7 +152,10 @@ impl TerminalSession {
             processor.advance(&mut *term, RESTORED_MARKER.as_bytes());
         }
 
-        let shell_name = std::path::Path::new(&spec.program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let shell_name = std::path::Path::new(&spec.program)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let wakeup_pending = Arc::new(AtomicBool::new(false));
         let session = Arc::new(Self {
             term: term.clone(),
@@ -202,19 +205,21 @@ impl TerminalSession {
         // Waiter: report the exit code once the shell is gone.
         {
             let weak = Arc::downgrade(&session);
-            std::thread::Builder::new().name("pty-wait".into()).spawn(move || loop {
-                std::thread::sleep(Duration::from_millis(200));
-                let Some(session) = weak.upgrade() else { return };
-                let status = session.child.lock().try_wait();
-                match status {
-                    Ok(Some(status)) => {
-                        let _ = tx.try_send(TerminalEvent::Exit(status.exit_code() as i32));
-                        return;
-                    }
-                    Ok(None) => {}
-                    Err(_) => {
-                        let _ = tx.try_send(TerminalEvent::Exit(-1));
-                        return;
+            std::thread::Builder::new().name("pty-wait".into()).spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(200));
+                    let Some(session) = weak.upgrade() else { return };
+                    let status = session.child.lock().try_wait();
+                    match status {
+                        Ok(Some(status)) => {
+                            let _ = tx.try_send(TerminalEvent::Exit(status.exit_code() as i32));
+                            return;
+                        }
+                        Ok(None) => {}
+                        Err(_) => {
+                            let _ = tx.try_send(TerminalEvent::Exit(-1));
+                            return;
+                        }
                     }
                 }
             })?;
@@ -248,7 +253,8 @@ impl TerminalSession {
         if size.cols < 2 || size.rows < 1 {
             return;
         }
-        let _ = self.master.lock().resize(PtySize { rows: size.rows, cols: size.cols, pixel_width: 0, pixel_height: 0 });
+        let _ =
+            self.master.lock().resize(PtySize { rows: size.rows, cols: size.cols, pixel_width: 0, pixel_height: 0 });
         self.term.lock().resize(TermSize::new(size.cols as usize, size.rows as usize));
     }
 
@@ -343,7 +349,8 @@ fn process_cwd(pid: u32) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 fn process_cwd(pid: u32) -> Option<String> {
-    let output = std::process::Command::new("lsof").args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).output().ok()?;
+    let output =
+        std::process::Command::new("lsof").args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).output().ok()?;
     String::from_utf8_lossy(&output.stdout).lines().find_map(|l| l.strip_prefix('n').map(String::from))
 }
 

@@ -1,0 +1,3 @@
+# `cargo fmt --all`; CI checks it with `cargo fmt --all --check`.
+max_width = 120
+use_small_heuristics = "Max"

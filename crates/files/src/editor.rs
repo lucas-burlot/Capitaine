@@ -156,7 +156,8 @@ impl EditorView {
                     break;
                 }
                 // A commit or a branch switch changes the blame without touching the file.
-                if tick.is_multiple_of(BLAME_POLL_TICKS) && this.update(cx, |this, cx| this.refresh_blame(cx)).is_err() {
+                if tick.is_multiple_of(BLAME_POLL_TICKS) && this.update(cx, |this, cx| this.refresh_blame(cx)).is_err()
+                {
                     break;
                 }
             }
@@ -204,7 +205,9 @@ impl EditorView {
     pub fn go_to(&mut self, line: u32, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
         let position = (line.saturating_sub(1), column.unwrap_or(1).saturating_sub(1));
         if matches!(self.load, Load::Ready) && self.pending_text.is_none() {
-            self.state.update(cx, |state, cx| state.set_cursor_position(Position { line: position.0, character: position.1 }, window, cx));
+            self.state.update(cx, |state, cx| {
+                state.set_cursor_position(Position { line: position.0, character: position.1 }, window, cx)
+            });
         } else {
             self.pending_position = Some(position);
         }
@@ -289,8 +292,12 @@ impl EditorView {
                         this.pending_text = Some(content);
                         Load::Ready
                     }
-                    FileContent::Binary => Load::Unavailable("Fichier binaire : il ne s’ouvre pas dans l’éditeur.".into()),
-                    FileContent::TooLarge(size) => Load::Unavailable(format!("Fichier trop volumineux pour l’éditeur ({} Mo).", size / 1_000_000)),
+                    FileContent::Binary => {
+                        Load::Unavailable("Fichier binaire : il ne s’ouvre pas dans l’éditeur.".into())
+                    }
+                    FileContent::TooLarge(size) => {
+                        Load::Unavailable(format!("Fichier trop volumineux pour l’éditeur ({} Mo).", size / 1_000_000))
+                    }
                     FileContent::Missing => Load::Unavailable("Le fichier n’existe plus.".into()),
                 };
                 if this.dirty {
@@ -361,7 +368,9 @@ impl Render for EditorView {
             self.state.update(cx, |state, cx| state.set_cursor_position(Position { line, character }, window, cx));
         }
         // Unsaved lines no longer match the saved file's: no blame then.
-        let blamed = (self.blame_on && !self.dirty).then(|| self.blame.as_ref().and_then(|b| b.at(self.cursor_line)).cloned()).flatten();
+        let blamed = (self.blame_on && !self.dirty)
+            .then(|| self.blame.as_ref().and_then(|b| b.at(self.cursor_line)).cloned())
+            .flatten();
         let save_key = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
         let body = match &self.load {
             Load::Loading => div().flex_1().into_any_element(),
@@ -393,7 +402,8 @@ impl Render for EditorView {
                     .into_any_element()
             }
             Load::Ready => {
-                let editor = div().flex_1().min_w_0().h_full().child(Editor::new(&self.state).appearance(false).h_full());
+                let editor =
+                    div().flex_1().min_w_0().h_full().child(Editor::new(&self.state).appearance(false).h_full());
                 if self.preview {
                     let text = self.state.read(cx).value().to_string();
                     div()
@@ -412,7 +422,13 @@ impl Render for EditorView {
                                 .px_6()
                                 .py_4()
                                 .text_size(px(14.))
-                                .child(TextView::markdown(SharedString::from(format!("preview-{}", self.path.display())), text).selectable(true)),
+                                .child(
+                                    TextView::markdown(
+                                        SharedString::from(format!("preview-{}", self.path.display())),
+                                        text,
+                                    )
+                                    .selectable(true),
+                                ),
                         )
                         .into_any_element()
                 } else {
@@ -448,14 +464,26 @@ impl Render for EditorView {
                     .border_color(theme::line())
                     .text_size(px(12.))
                     .child(ui::file_icons::file_icon(&self.name(), false, false).size(px(14.)))
-                    .child(div().min_w_0().truncate().font_family(theme::mono_family()).text_color(theme::muted()).child(store::paths::tildify(&self.path.to_string_lossy())))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(theme::mono_family())
+                            .text_color(theme::muted())
+                            .child(store::paths::tildify(&self.path.to_string_lossy())),
+                    )
                     .when(self.dirty, |d| d.child(div().text_color(theme::accent()).child("● non enregistré")))
                     .child(div().flex_1())
                     .when_some(blamed, |d, commit| {
                         let tip = if commit.uncommitted() {
                             "Modification pas encore commitée".to_string()
                         } else {
-                            format!("{}\n{}\n{}", commit.author, commit.summary, &commit.hash[..8.min(commit.hash.len())])
+                            format!(
+                                "{}\n{}\n{}",
+                                commit.author,
+                                commit.summary,
+                                &commit.hash[..8.min(commit.hash.len())]
+                            )
                         };
                         d.child(
                             div()
@@ -464,7 +492,9 @@ impl Render for EditorView {
                                 .max_w(px(420.))
                                 .truncate()
                                 .text_color(theme::faint())
-                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                                })
                                 .child(commit.label(SystemTime::now())),
                         )
                     })
@@ -480,7 +510,12 @@ impl Render for EditorView {
                             .cursor_pointer()
                             .text_color(if self.blame_on { theme::accent() } else { theme::muted() })
                             .hover(|d| d.bg(theme::panel_2()))
-                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Qui a modifié la ligne du curseur, et quand").build(window, cx))
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(
+                                    "Qui a modifié la ligne du curseur, et quand",
+                                )
+                                .build(window, cx)
+                            })
                             .child(icons::icon("git-branch").size(px(12.)))
                             .child("Blame")
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_blame(cx))),
@@ -518,15 +553,39 @@ impl Render for EditorView {
                         .border_color(theme::waiting().opacity(0.3))
                         .text_size(px(12.))
                         .child(div().flex_1().child("Le fichier a changé sur le disque pendant que tu le modifiais."))
-                        .child(div().id("take-disk").cursor_pointer().text_color(theme::accent()).child("Prendre la version du disque").on_click(cx.listener(|this, _, _, cx| this.reload(cx))))
-                        .child(div().id("keep-mine").cursor_pointer().text_color(theme::muted()).child("Garder mes changements").on_click(cx.listener(|this, _, _, cx| {
-                            this.changed_on_disk = false;
-                            this.modified = modified_at(&this.path);
-                            cx.notify();
-                        }))),
+                        .child(
+                            div()
+                                .id("take-disk")
+                                .cursor_pointer()
+                                .text_color(theme::accent())
+                                .child("Prendre la version du disque")
+                                .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+                        )
+                        .child(
+                            div()
+                                .id("keep-mine")
+                                .cursor_pointer()
+                                .text_color(theme::muted())
+                                .child("Garder mes changements")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.changed_on_disk = false;
+                                    this.modified = modified_at(&this.path);
+                                    cx.notify();
+                                })),
+                        ),
                 )
             })
-            .when_some(self.error.clone(), |d, error| d.child(div().px_3().py_1().bg(theme::danger().opacity(0.08)).text_size(px(12.)).text_color(theme::danger_text()).child(error)))
+            .when_some(self.error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .bg(theme::danger().opacity(0.08))
+                        .text_size(px(12.))
+                        .text_color(theme::danger_text())
+                        .child(error),
+                )
+            })
             .child(body)
     }
 }

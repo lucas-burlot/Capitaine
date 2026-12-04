@@ -43,11 +43,9 @@ impl LayoutNode {
     /// Splits `target`, putting `new_id` after it (right for `Row`, below for `Column`).
     pub fn split(&self, target: &str, new_id: &str, direction: SplitDirection) -> LayoutNode {
         match self {
-            LayoutNode::Pane { id } if id == target => LayoutNode::Split {
-                direction,
-                children: vec![self.clone(), pane(new_id)],
-                sizes: vec![0.5, 0.5],
-            },
+            LayoutNode::Pane { id } if id == target => {
+                LayoutNode::Split { direction, children: vec![self.clone(), pane(new_id)], sizes: vec![0.5, 0.5] }
+            }
             LayoutNode::Pane { .. } => self.clone(),
             LayoutNode::Split { direction: dir, children, sizes } => {
                 let index = children.iter().position(|c| matches!(c, LayoutNode::Pane { id } if id == target));
@@ -111,12 +109,17 @@ impl LayoutNode {
         match self {
             LayoutNode::Pane { .. } => Some(self),
             LayoutNode::Split { direction, children, sizes } => {
-                if children.len() < 2 || children.len() != sizes.len() || sizes.iter().any(|s| s.is_nan() || *s <= 0.0) {
+                if children.len() < 2 || children.len() != sizes.len() || sizes.iter().any(|s| s.is_nan() || *s <= 0.0)
+                {
                     return None;
                 }
                 let children: Option<Vec<_>> = children.into_iter().map(|c| c.sanitized()).collect();
                 let total: f32 = sizes.iter().sum();
-                Some(LayoutNode::Split { direction, children: children?, sizes: sizes.iter().map(|s| s / total).collect() })
+                Some(LayoutNode::Split {
+                    direction,
+                    children: children?,
+                    sizes: sizes.iter().map(|s| s / total).collect(),
+                })
             }
         }
     }

@@ -71,7 +71,10 @@ fn main() {
     std::thread::sleep(step);
 
     osc("state=clear:id=a1");
-    osc(&format!("state=blocked:app=claude-code:kind=question:msg={}", b64("answer: Garder l’ancien format ? (Oui · Non)")));
+    osc(&format!(
+        "state=blocked:app=claude-code:kind=question:msg={}",
+        b64("answer: Garder l’ancien format ? (Oui · Non)")
+    ));
     out("fake agent: blocked on a question\r\n");
     std::thread::sleep(step * 2);
 

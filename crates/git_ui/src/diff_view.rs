@@ -83,7 +83,10 @@ impl DiffView {
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let (root, original, modified) = (self.repo_root.clone(), self.original.clone(), self.modified.clone());
         cx.spawn(async move |this, cx| {
-            let (a, b) = cx.background_executor().spawn(async move { (read_side(&root, &original), read_side(&root, &modified)) }).await;
+            let (a, b) = cx
+                .background_executor()
+                .spawn(async move { (read_side(&root, &original), read_side(&root, &modified)) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.set_blobs(a, b);
                 cx.notify();
@@ -120,13 +123,22 @@ impl DiffView {
     }
 
     fn render_row(&self, row: &Row, side_by_side: bool) -> AnyElement {
-        let number = |n: Option<usize>| div().w(px(44.)).flex_shrink_0().pr_2().text_right().text_color(theme::faint()).child(n.map(|n| n.to_string()).unwrap_or_default());
+        let number = |n: Option<usize>| {
+            div()
+                .w(px(44.))
+                .flex_shrink_0()
+                .pr_2()
+                .text_right()
+                .text_color(theme::faint())
+                .child(n.map(|n| n.to_string()).unwrap_or_default())
+        };
         let line_bg = |tag: char, old: bool| match (tag, old) {
             ('-', _) | ('~', true) => theme::danger().opacity(0.13),
             ('+', _) | ('~', false) => theme::done().opacity(0.13),
             _ => transparent_black(),
         };
-        let text_of = |cell: &Option<(usize, String)>| cell.as_ref().map(|(_, t)| t.replace('\t', "    ")).unwrap_or_default();
+        let text_of =
+            |cell: &Option<(usize, String)>| cell.as_ref().map(|(_, t)| t.replace('\t', "    ")).unwrap_or_default();
         if side_by_side {
             let half = |cell: &Option<(usize, String)>, old: bool| {
                 let present = cell.is_some();
@@ -140,7 +152,14 @@ impl DiffView {
                     .child(number(cell.as_ref().map(|(n, _)| *n)))
                     .child(div().flex_1().min_w_0().whitespace_nowrap().child(text_of(cell)))
             };
-            div().flex().w_full().h(px(18.)).child(half(&row.old, true)).child(div().w(px(1.)).h_full().bg(theme::line())).child(half(&row.new, false)).into_any_element()
+            div()
+                .flex()
+                .w_full()
+                .h(px(18.))
+                .child(half(&row.old, true))
+                .child(div().w(px(1.)).h_full().bg(theme::line()))
+                .child(half(&row.new, false))
+                .into_any_element()
         } else {
             let (bg, sign, text) = match row.tag {
                 '-' => (line_bg('-', true), "-", text_of(&row.old)),
@@ -259,7 +278,12 @@ impl Render for DiffView {
                                 .text_color(theme::bg())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child("Accepter la proposition")
-                                .on_click(cx.listener(move |_, _, _, cx| cx.emit(DiffViewEvent::AcceptResolution { path: accept_path.clone(), content: content.clone() }))),
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(DiffViewEvent::AcceptResolution {
+                                        path: accept_path.clone(),
+                                        content: content.clone(),
+                                    })
+                                })),
                         )
                         .child(
                             div()
@@ -271,7 +295,9 @@ impl Render for DiffView {
                                 .border_1()
                                 .border_color(theme::line())
                                 .child("Rejeter")
-                                .on_click(cx.listener(move |_, _, _, cx| cx.emit(DiffViewEvent::RejectResolution { path: reject_path.clone() }))),
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(DiffViewEvent::RejectResolution { path: reject_path.clone() })
+                                })),
                         )
                     })
                     .child(
@@ -291,9 +317,15 @@ impl Render for DiffView {
                     ),
             )
             .child(match &self.notice {
-                Some(notice) if count == 0 || notice == "Chargement…" => {
-                    div().flex_1().flex().items_center().justify_center().text_size(px(13.)).text_color(theme::muted()).child(notice.clone()).into_any_element()
-                }
+                Some(notice) if count == 0 || notice == "Chargement…" => div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(13.))
+                    .text_color(theme::muted())
+                    .child(notice.clone())
+                    .into_any_element(),
                 _ => uniform_list("diff-lines", count, move |range, _, cx| {
                     let view = entity.read(cx);
                     range.map(|i| view.render_row(&rows[i], side_by_side)).collect()

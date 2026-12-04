@@ -62,7 +62,8 @@ fn parse_credentials(raw: &str) -> Option<Credentials> {
 
 #[cfg(target_os = "macos")]
 fn keychain(service: &str) -> Option<String> {
-    let out = std::process::Command::new("security").args(["find-generic-password", "-s", service, "-w"]).output().ok()?;
+    let out =
+        std::process::Command::new("security").args(["find-generic-password", "-s", service, "-w"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 
@@ -78,7 +79,10 @@ fn read_credentials() -> Option<Credentials> {
             Some(d) => format!("{SERVICE}-{}", &format!("{:x}", sha2::Sha256::digest(d.as_bytes()))[..8]),
             None => SERVICE.to_string(),
         };
-        if let Some(found) = keychain(&service).and_then(|r| parse_credentials(&r)).or_else(|| dir.as_ref().and_then(|_| keychain(SERVICE)).and_then(|r| parse_credentials(&r))) {
+        if let Some(found) = keychain(&service)
+            .and_then(|r| parse_credentials(&r))
+            .or_else(|| dir.as_ref().and_then(|_| keychain(SERVICE)).and_then(|r| parse_credentials(&r)))
+        {
             return Some(found);
         }
     }
@@ -89,7 +93,11 @@ fn read_credentials() -> Option<Credentials> {
 fn reset_time(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n.as_f64().map(|n| if n > 10_000_000_000. { (n / 1000.) as i64 } else { n as i64 }),
-        Value::String(s) if !s.is_empty() => s.parse::<f64>().ok().map(|n| if n > 10_000_000_000. { (n / 1000.) as i64 } else { n as i64 }).or_else(|| parse_rfc3339(s)),
+        Value::String(s) if !s.is_empty() => s
+            .parse::<f64>()
+            .ok()
+            .map(|n| if n > 10_000_000_000. { (n / 1000.) as i64 } else { n as i64 })
+            .or_else(|| parse_rfc3339(s)),
         _ => None,
     }
 }
@@ -152,7 +160,10 @@ fn map_usage(data: &Value) -> Usage {
         }
     }
     for limit in data["limits"].as_array().into_iter().flatten() {
-        let Some(name) = limit["scope"]["model"]["display_name"].as_str().map(str::trim).filter(|n| !n.is_empty()) else { continue };
+        let Some(name) = limit["scope"]["model"]["display_name"].as_str().map(str::trim).filter(|n| !n.is_empty())
+        else {
+            continue;
+        };
         if limit["kind"] != "weekly_scoped" {
             continue;
         }
@@ -168,7 +179,10 @@ fn map_usage(data: &Value) -> Usage {
         session: window(&data["five_hour"], "Session (5 h)"),
         weekly: window(&data["seven_day"], "Semaine"),
         weekly_by_model: by_model.into_iter().map(|(_, w)| w).collect(),
-        extra_usage_percent: (extra["is_enabled"] == true).then(|| extra["utilization"].as_f64()).flatten().map(|u| u.clamp(0., 100.)),
+        extra_usage_percent: (extra["is_enabled"] == true)
+            .then(|| extra["utilization"].as_f64())
+            .flatten()
+            .map(|u| u.clamp(0., 100.)),
     }
 }
 
@@ -207,7 +221,9 @@ pub fn fetch() -> Usage {
 /// Keeps the last good numbers visible behind a transient failure.
 pub fn merge(previous: Option<&Usage>, next: Usage) -> Usage {
     match previous {
-        Some(prev) if next.status != UsageStatus::Ok && prev.session.is_some() => Usage { status: next.status, error: next.error, ..prev.clone() },
+        Some(prev) if next.status != UsageStatus::Ok && prev.session.is_some() => {
+            Usage { status: next.status, error: next.error, ..prev.clone() }
+        }
         _ => next,
     }
 }

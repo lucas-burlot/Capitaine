@@ -71,7 +71,9 @@ impl Claude {
     }
 
     fn command_echo(&self, uuid: &Value, name: &str) {
-        let content = format!("<command-name>/{name}</command-name>\n            <command-message>{name}</command-message>\n            <command-args></command-args>");
+        let content = format!(
+            "<command-name>/{name}</command-name>\n            <command-message>{name}</command-message>\n            <command-args></command-args>"
+        );
         self.send(json!({"type": "user", "uuid": uuid, "isReplay": true, "parent_tool_use_id": null, "message": {"role": "user", "content": content}}));
     }
 
@@ -88,7 +90,9 @@ impl Claude {
     fn control(&mut self, message: &Value) {
         let request_id = message["request_id"].clone();
         let request = &message["request"];
-        let reply = |this: &Self, response: Value| this.send(json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": response}}));
+        let reply = |this: &Self, response: Value| {
+            this.send(json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": response}}))
+        };
         match request["subtype"].as_str().unwrap_or_default() {
             "interrupt" => {
                 if matches!(self.waiting, Some(Waiting::Interrupt { .. })) {
@@ -127,7 +131,15 @@ impl Claude {
     }
 
     fn user(&mut self, message: &Value) {
-        let text: String = message["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "text").map(|b| b["text"].as_str().unwrap_or_default()).collect::<String>().trim().to_string();
+        let text: String = message["message"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "text")
+            .map(|b| b["text"].as_str().unwrap_or_default())
+            .collect::<String>()
+            .trim()
+            .to_string();
         self.state("running");
         self.init();
         match text.as_str() {
@@ -141,7 +153,9 @@ impl Claude {
                 self.result(0, 14);
             }
             "/clear" => {
-                self.send(json!({"type": "conversation_reset", "trigger": "clear", "user_message_uuid": message["uuid"]}));
+                self.send(
+                    json!({"type": "conversation_reset", "trigger": "clear", "user_message_uuid": message["uuid"]}),
+                );
                 self.session_id = id();
                 self.init();
                 self.command_echo(&message["uuid"], "clear");
@@ -159,12 +173,20 @@ impl Claude {
                 self.replay(message);
                 let message_id = format!("msg_{}", id());
                 let answer = format!("Réponse à : {text}");
-                let event = |this: &Self, event: Value| this.send(json!({"type": "stream_event", "parent_tool_use_id": null, "event": event}));
+                let event = |this: &Self, event: Value| {
+                    this.send(json!({"type": "stream_event", "parent_tool_use_id": null, "event": event}))
+                };
                 event(self, json!({"type": "message_start", "message": {"id": message_id}}));
-                event(self, json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}));
+                event(
+                    self,
+                    json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+                );
                 for (i, word) in answer.split(' ').enumerate() {
                     let word = if i == 0 { word.to_string() } else { format!(" {word}") };
-                    event(self, json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word}}));
+                    event(
+                        self,
+                        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word}}),
+                    );
                 }
                 self.send(json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": message_id, "model": self.model, "role": "assistant", "content": [{"type": "text", "text": answer}], "usage": {"input_tokens": 9000, "output_tokens": 20}}}));
                 event(self, json!({"type": "content_block_stop", "index": 0}));
@@ -228,7 +250,11 @@ impl Claude {
             ("Grep", json!({"pattern": "conversation_reset", "path": format!("{cwd}/src")}), "src/chat/fold.rs"),
             ("Bash", json!({"command": "cargo check", "description": "Vérifie que ça compile"}), "ok"),
             ("Read", json!({"file_path": format!("{cwd}/src/chat/view.rs")}), "1\timpl ChatView {}"),
-            ("Edit", json!({"file_path": format!("{cwd}/src/chat/fold.rs"), "old_string": "\"system\" =>", "new_string": "\"system\" | \"conversation_reset\" =>"}), "The file has been updated."),
+            (
+                "Edit",
+                json!({"file_path": format!("{cwd}/src/chat/fold.rs"), "old_string": "\"system\" =>", "new_string": "\"system\" | \"conversation_reset\" =>"}),
+                "The file has been updated.",
+            ),
         ];
         for (name, input, output) in steps {
             let tool = self.call(name, input);
@@ -237,7 +263,8 @@ impl Claude {
         self.say("Le bug vient du message `conversation_reset`, que le chat ignorait : il vidait la conversation côté Claude mais pas à l’écran.");
         let build = self.call("Bash", json!({"command": "cargo build", "description": "Compile l’application"}));
         self.tool_result(&build, "Finished in 4.2s", false);
-        let slow = self.call("Bash", json!({"command": "cargo test --features headless", "description": "Lance les tests"}));
+        let slow =
+            self.call("Bash", json!({"command": "cargo test --features headless", "description": "Lance les tests"}));
         let wait = std::env::var("FAKE_CLAUDE_SLOW_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2500);
         std::thread::sleep(Duration::from_millis(wait));
         self.tool_result(&slow, "test result: ok", false);
@@ -251,7 +278,10 @@ impl Claude {
             .filter(|n| !n.starts_with('.') && !n.contains(' '))
             .collect();
         names.sort();
-        let file = names.into_iter().find(|n| std::fs::read_to_string(format!("{cwd}/{n}")).is_ok_and(|t| t.lines().count() > 2)).unwrap_or_else(|| "Cargo.toml".into());
+        let file = names
+            .into_iter()
+            .find(|n| std::fs::read_to_string(format!("{cwd}/{n}")).is_ok_and(|t| t.lines().count() > 2))
+            .unwrap_or_else(|| "Cargo.toml".into());
         self.say(&format!("Corrigé : `/clear` vide maintenant le chat, et les tests passent. Voir `{file}:2`.\n\n```rust\nlet fixed: bool = true;\n```"));
         self.result(1, 48_000);
         self.state("idle");
@@ -275,14 +305,16 @@ fn main() {
     let input = lines();
     loop {
         let line = match &claude.waiting {
-            Some(Waiting::Interrupt { until }) => match input.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok(line) => line,
-                Err(RecvTimeoutError::Timeout) => {
-                    claude.end_long_turn(false);
-                    continue;
+            Some(Waiting::Interrupt { until }) => {
+                match input.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    Ok(line) => line,
+                    Err(RecvTimeoutError::Timeout) => {
+                        claude.end_long_turn(false);
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
                 }
-                Err(RecvTimeoutError::Disconnected) => break,
-            },
+            }
             _ => match input.recv() {
                 Ok(line) => line,
                 Err(_) => break,

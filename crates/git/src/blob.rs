@@ -9,7 +9,11 @@ pub enum Side {
     Head(String),
     Index(String),
     /// A stash's base, its changes, or its untracked files.
-    Stash { reference: String, part: StashPart, path: String },
+    Stash {
+        reference: String,
+        part: StashPart,
+        path: String,
+    },
     /// An AI conflict resolution, held in memory until accepted.
     Text(String),
     /// Nothing (a file that is new or deleted on that side).

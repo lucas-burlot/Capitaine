@@ -44,7 +44,14 @@ fn color_sgr(out: &mut String, color: Color, foreground: bool) {
 
 fn pen_sgr(out: &mut String, pen: Pen) {
     out.push_str("\x1b[0");
-    for (flag, code) in [(Flags::BOLD, 1), (Flags::DIM, 2), (Flags::ITALIC, 3), (Flags::UNDERLINE, 4), (Flags::INVERSE, 7), (Flags::STRIKEOUT, 9)] {
+    for (flag, code) in [
+        (Flags::BOLD, 1),
+        (Flags::DIM, 2),
+        (Flags::ITALIC, 3),
+        (Flags::UNDERLINE, 4),
+        (Flags::INVERSE, 7),
+        (Flags::STRIKEOUT, 9),
+    ] {
         if pen.flags.contains(flag) {
             write!(out, ";{code}").ok();
         }
@@ -59,7 +66,9 @@ fn pen_sgr(out: &mut String, pen: Pen) {
 }
 
 fn is_blank(cell: &Cell) -> bool {
-    (cell.c == ' ' || cell.c == '\0') && cell.bg == Color::Named(NamedColor::Background) && !cell.flags.intersects(Flags::INVERSE | Flags::UNDERLINE)
+    (cell.c == ' ' || cell.c == '\0')
+        && cell.bg == Color::Named(NamedColor::Background)
+        && !cell.flags.intersects(Flags::INVERSE | Flags::UNDERLINE)
 }
 
 /// The last `max_lines` lines (scrollback then screen). None while a full-screen program (vim,
@@ -78,7 +87,11 @@ pub fn serialize<T>(term: &Term<T>, max_lines: usize) -> Option<String> {
     }
     let first = (bottom - max_lines as i32 + 1).max(top);
 
-    let default_pen = Pen { fg: Color::Named(NamedColor::Foreground), bg: Color::Named(NamedColor::Background), flags: Flags::empty() };
+    let default_pen = Pen {
+        fg: Color::Named(NamedColor::Foreground),
+        bg: Color::Named(NamedColor::Background),
+        flags: Flags::empty(),
+    };
     let mut out = String::new();
     let mut pen = default_pen;
     for line in first..=bottom {

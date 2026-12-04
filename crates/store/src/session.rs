@@ -117,7 +117,8 @@ pub fn load() -> Option<SavedSession> {
 }
 
 pub fn save(session: &SavedSession) {
-    let result = serde_json::to_vec(session).map_err(anyhow::Error::from).and_then(|bytes| paths::write_atomic(&file(), &bytes));
+    let result =
+        serde_json::to_vec(session).map_err(anyhow::Error::from).and_then(|bytes| paths::write_atomic(&file(), &bytes));
     if let Err(error) = result {
         log::error!("échec de l'enregistrement de la session : {error:#}");
     }

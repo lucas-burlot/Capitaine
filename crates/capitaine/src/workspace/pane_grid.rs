@@ -3,20 +3,21 @@
 use super::*;
 
 impl Workspace {
-    pub(super) fn render_layout(&self, tab: &Tab, node: &LayoutNode, path: Vec<usize>, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_layout(
+        &self,
+        tab: &Tab,
+        node: &LayoutNode,
+        path: Vec<usize>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match node {
             LayoutNode::Pane { id } => self.render_pane(tab, id, cx).into_any_element(),
             LayoutNode::Split { direction, children, sizes } => {
                 let row = *direction == SplitDirection::Row;
                 let key = (tab.id.clone(), path.clone());
                 let bounds_store = self.split_bounds.clone();
-                let mut container = div()
-                    .relative()
-                    .flex()
-                    .size_full()
-                    .when(row, |d| d.flex_row())
-                    .when(!row, |d| d.flex_col())
-                    .child(
+                let mut container =
+                    div().relative().flex().size_full().when(row, |d| d.flex_row()).when(!row, |d| d.flex_col()).child(
                         canvas(move |bounds, _, _| bounds_store.borrow_mut().insert(key, bounds), |_, _, _, _| {})
                             .absolute()
                             .size_full(),
@@ -33,17 +34,37 @@ impl Workspace {
                                 .when(row, |d| d.w(px(1.)).h_full().cursor(CursorStyle::ResizeLeftRight))
                                 .when(!row, |d| d.h(px(1.)).w_full().cursor(CursorStyle::ResizeUpDown))
                                 .hover(|d| d.bg(theme::accent()))
-                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                    let Some(split_bounds) = store.borrow().get(&(tab_id.clone(), p.clone())).copied() else { return };
-                                    this.divider_drag = Some(DividerDrag { tab_id: tab_id.clone(), path: p.clone(), index: i - 1, direction: dir, split_bounds });
-                                    cx.stop_propagation();
-                                })),
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, _, cx| {
+                                        let Some(split_bounds) =
+                                            store.borrow().get(&(tab_id.clone(), p.clone())).copied()
+                                        else {
+                                            return;
+                                        };
+                                        this.divider_drag = Some(DividerDrag {
+                                            tab_id: tab_id.clone(),
+                                            path: p.clone(),
+                                            index: i - 1,
+                                            direction: dir,
+                                            split_bounds,
+                                        });
+                                        cx.stop_propagation();
+                                    }),
+                                ),
                         );
                     }
                     let mut child_path = path.clone();
                     child_path.push(i);
                     let element = self.render_layout(tab, child, child_path, cx);
-                    let cell = div().min_w_0().min_h_0().overflow_hidden().flex_basis(relative(*size)).flex_grow(1.).flex_shrink(1.).child(element);
+                    let cell = div()
+                        .min_w_0()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .flex_basis(relative(*size))
+                        .flex_grow(1.)
+                        .flex_shrink(1.)
+                        .child(element);
                     container = container.child(cell);
                 }
                 container.into_any_element()
@@ -76,15 +97,21 @@ impl Workspace {
                         .px_2()
                         .border_b_1()
                         .text_size(px(11.))
-                        .when(focused, |d| d.border_color(theme::accent().opacity(0.5)).bg(theme::panel_2()).text_color(theme::fg()))
+                        .when(focused, |d| {
+                            d.border_color(theme::accent().opacity(0.5)).bg(theme::panel_2()).text_color(theme::fg())
+                        })
                         .when(!focused, |d| d.border_color(theme::line()).bg(theme::panel()).text_color(theme::faint()))
                         .on_click(cx.listener(move |this, _, window, cx| this.focus_pane(&id, window, cx)))
                         .child(match &pane.agent {
                             Some(agent) => status_dot(agent.state, agent.kind).into_any_element(),
-                            None => icons::icon(if pane.view.is_chat() { "message-square" } else { "square-terminal" }).size(px(11.)).into_any_element(),
+                            None => icons::icon(if pane.view.is_chat() { "message-square" } else { "square-terminal" })
+                                .size(px(11.))
+                                .into_any_element(),
                         })
                         .child(div().flex_1().min_w_0().truncate().child(pane.label()))
-                        .when(pane.unread && !focused, |d| d.child(div().size(px(6.)).rounded_full().bg(theme::accent())))
+                        .when(pane.unread && !focused, |d| {
+                            d.child(div().size(px(6.)).rounded_full().bg(theme::accent()))
+                        })
                         .child(
                             div()
                                 .id(SharedString::from(format!("pane-close-{pane_id}")))
@@ -126,7 +153,9 @@ impl Workspace {
             .justify_center()
             .gap_3()
             .text_color(theme::muted())
-            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::fg()).child("Capitaine"))
+            .child(
+                div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::fg()).child("Capitaine"),
+            )
             .child(div().text_size(px(13.)).child(if has_project {
                 "Lance un agent Claude ou ouvre un terminal."
             } else {
@@ -137,11 +166,21 @@ impl Workspace {
                     .flex()
                     .gap_2()
                     .when(has_project, |this| {
-                        this.child(large_button("empty-agent", "bot", "Nouvel agent", true).on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))))
-                            .child(large_button("empty-terminal", "square-terminal", "Nouveau terminal", false).on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
+                        this.child(
+                            large_button("empty-agent", "bot", "Nouvel agent", true)
+                                .on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))),
+                        )
+                        .child(
+                            large_button("empty-terminal", "square-terminal", "Nouveau terminal", false).on_click(
+                                cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx)),
+                            ),
+                        )
                     })
                     .when(!has_project, |this| {
-                        this.child(large_button("empty-project", "folder-plus", "Ajouter un projet", true).on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))))
+                        this.child(
+                            large_button("empty-project", "folder-plus", "Ajouter un projet", true)
+                                .on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))),
+                        )
                     }),
             )
     }

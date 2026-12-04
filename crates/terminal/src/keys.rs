@@ -68,7 +68,11 @@ pub fn to_esc(k: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
         "pagedown" => tilde(6),
         "f1" | "f2" | "f3" | "f4" => {
             let letter = ['P', 'Q', 'R', 'S'][(k.key.as_bytes()[1] - b'1') as usize];
-            if modified { format!("\x1b[1;{param}{letter}").into_bytes() } else { format!("\x1bO{letter}").into_bytes() }
+            if modified {
+                format!("\x1b[1;{param}{letter}").into_bytes()
+            } else {
+                format!("\x1bO{letter}").into_bytes()
+            }
         }
         "f5" => tilde(15),
         "f6" => tilde(17),

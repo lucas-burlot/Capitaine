@@ -164,7 +164,11 @@ impl ChatFold {
 
     /// A message the user just sent, shown before Claude takes it.
     pub fn add_user(&mut self, text: &str, images: Vec<ChatImage>, uuid: &str) {
-        self.push(format!("user:{uuid}"), None, ItemKind::User { text: text.into(), images, uuid: Some(uuid.into()), state: UserState::Queued });
+        self.push(
+            format!("user:{uuid}"),
+            None,
+            ItemKind::User { text: text.into(), images, uuid: Some(uuid.into()), state: UserState::Queued },
+        );
     }
 
     pub fn add_notice(&mut self, tone: Tone, text: &str, markdown: bool) {
@@ -209,7 +213,9 @@ impl ChatFold {
     pub fn settle_streaming(&mut self) {
         for at in 0..self.items.len() {
             let streaming = match &mut self.items[at].kind {
-                ItemKind::Text { streaming, .. } | ItemKind::Thinking { streaming, .. } | ItemKind::Tool { streaming, .. } => streaming,
+                ItemKind::Text { streaming, .. }
+                | ItemKind::Thinking { streaming, .. }
+                | ItemKind::Tool { streaming, .. } => streaming,
                 _ => continue,
             };
             if *streaming {
@@ -254,23 +260,42 @@ impl ChatFold {
                 }
             }
             "content_block_start" => {
-                let (Some(message_id), Some(index)) = (self.streaming_message.get(&scope).cloned(), event["index"].as_u64()) else { return };
+                let (Some(message_id), Some(index)) =
+                    (self.streaming_message.get(&scope).cloned(), event["index"].as_u64())
+                else {
+                    return;
+                };
                 let block = &event["content_block"];
                 let id = match s(&block["type"]).unwrap_or_default() {
                     "text" => {
                         let id = format!("block:{message_id}:{index}");
-                        self.upsert(id.clone(), parent_id, ItemKind::Text { text: s(&block["text"]).unwrap_or_default().into(), streaming: true });
+                        self.upsert(
+                            id.clone(),
+                            parent_id,
+                            ItemKind::Text { text: s(&block["text"]).unwrap_or_default().into(), streaming: true },
+                        );
                         id
                     }
                     "thinking" => {
                         let id = format!("block:{message_id}:{index}");
-                        self.upsert(id.clone(), parent_id, ItemKind::Thinking { text: s(&block["thinking"]).unwrap_or_default().into(), streaming: true });
+                        self.upsert(
+                            id.clone(),
+                            parent_id,
+                            ItemKind::Thinking {
+                                text: s(&block["thinking"]).unwrap_or_default().into(),
+                                streaming: true,
+                            },
+                        );
                         id
                     }
                     "tool_use" => {
                         let Some(id) = s(&block["id"]).map(String::from) else { return };
                         let name = s(&block["name"]).unwrap_or("outil").to_string();
-                        self.upsert(id.clone(), parent_id, ItemKind::Tool { name, input: Map::new(), streaming: true, result: None });
+                        self.upsert(
+                            id.clone(),
+                            parent_id,
+                            ItemKind::Tool { name, input: Map::new(), streaming: true, result: None },
+                        );
                         self.partial_json.insert(id.clone(), String::new());
                         id
                     }
@@ -315,7 +340,8 @@ impl ChatFold {
                 let Some(index) = event["index"].as_u64() else { return };
                 let Some(id) = self.block_ids.remove(&format!("{scope}:{index}")) else { return };
                 let Some(at) = self.index.get(&id).copied() else { return };
-                if let ItemKind::Text { streaming, .. } | ItemKind::Thinking { streaming, .. } = &mut self.items[at].kind
+                if let ItemKind::Text { streaming, .. } | ItemKind::Thinking { streaming, .. } =
+                    &mut self.items[at].kind
                     && *streaming
                 {
                     *streaming = false;
@@ -336,12 +362,21 @@ impl ChatFold {
             signals.auth_failed = true;
         }
         if body["model"] == "<synthetic>" {
-            let text = content.iter().filter(|b| b["type"] == "text").map(|b| s(&b["text"]).unwrap_or_default()).collect::<Vec<_>>().join("\n");
+            let text = content
+                .iter()
+                .filter(|b| b["type"] == "text")
+                .map(|b| s(&b["text"]).unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("\n");
             let text = text.trim();
             if text.is_empty() || text == "No response requested." {
                 return;
             }
-            if let Some(name) = text.strip_prefix('/').and_then(|t| t.split_once(" isn't available in this environment")).map(|(n, _)| n.to_string()) {
+            if let Some(name) = text
+                .strip_prefix('/')
+                .and_then(|t| t.split_once(" isn't available in this environment"))
+                .map(|(n, _)| n.to_string())
+            {
                 // Claude never echoes these back: the typed message would wait forever.
                 let typed = self.items.iter().rposition(|i| matches!(&i.kind, ItemKind::User { state: UserState::Queued, text, .. } if text.split_whitespace().next() == Some(&format!("/{name}"))));
                 if let Some(at) = typed
@@ -352,7 +387,16 @@ impl ChatFold {
                     self.touch(at);
                 }
                 let id = format!("notice:{}", self.next_local());
-                self.push(id, None, ItemKind::Notice { tone: Tone::Info, text: format!("/{name} ne fonctionne que dans le terminal."), markdown: false, terminal_action: true });
+                self.push(
+                    id,
+                    None,
+                    ItemKind::Notice {
+                        tone: Tone::Info,
+                        text: format!("/{name} ne fonctionne que dans le terminal."),
+                        markdown: false,
+                        terminal_action: true,
+                    },
+                );
                 return;
             }
             // A command's answer (/context, /usage…) goes under it.
@@ -367,7 +411,10 @@ impl ChatFold {
             && let Some(usage) = body["usage"].as_object()
         {
             let n = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
-            let tokens = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") + n("output_tokens");
+            let tokens = n("input_tokens")
+                + n("cache_read_input_tokens")
+                + n("cache_creation_input_tokens")
+                + n("output_tokens");
             if tokens > 0 {
                 signals.context_tokens = Some(tokens);
             }
@@ -423,7 +470,11 @@ impl ChatFold {
                     self.partial_json.remove(&tool_id);
                     let input = block["input"].as_object().cloned().unwrap_or_default();
                     let name = s(&block["name"]).unwrap_or("outil").to_string();
-                    self.upsert(tool_id, parent_id.clone(), ItemKind::Tool { name, input, streaming: false, result: previous });
+                    self.upsert(
+                        tool_id,
+                        parent_id.clone(),
+                        ItemKind::Tool { name, input, streaming: false, result: previous },
+                    );
                 }
                 _ => {}
             }
@@ -550,7 +601,8 @@ impl ChatFold {
         let cancelled = reason == "aborted_streaming" || reason == "aborted_tools";
         let is_error = !cancelled && message["is_error"] == true;
         let error = is_error.then(|| {
-            let errors: Vec<&str> = message["errors"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let errors: Vec<&str> =
+                message["errors"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             if !errors.is_empty() {
                 errors.join("\n")
             } else {
@@ -571,12 +623,23 @@ impl ChatFold {
             } else {
                 Outcome::Success
             };
-            self.push(id, None, ItemKind::Turn { duration_ms: message["duration_ms"].as_u64(), cost_usd: message["total_cost_usd"].as_f64(), outcome, error });
+            self.push(
+                id,
+                None,
+                ItemKind::Turn {
+                    duration_ms: message["duration_ms"].as_u64(),
+                    cost_usd: message["total_cost_usd"].as_f64(),
+                    outcome,
+                    error,
+                },
+            );
         }
         if let Some(cost) = message["total_cost_usd"].as_f64() {
             signals.cost_usd = Some(cost);
         }
-        if let Some(window) = message["modelUsage"].as_object().and_then(|m| m.values().find_map(|u| u["contextWindow"].as_u64())) {
+        if let Some(window) =
+            message["modelUsage"].as_object().and_then(|m| m.values().find_map(|u| u["contextWindow"].as_u64()))
+        {
             signals.context_window = Some(window);
         }
         signals.turn_ended = true;
@@ -602,10 +665,14 @@ impl ChatFold {
                 if let Some(mode) = s(&message["permissionMode"]) {
                     signals.permission_mode = Some(mode.into());
                 }
-                signals.activity = Some((message["status"] == "compacting").then(|| "Compactage de la conversation…".to_string()));
+                signals.activity =
+                    Some((message["status"] == "compacting").then(|| "Compactage de la conversation…".to_string()));
             }
             "compact_boundary" => {
-                let before = message["compact_metadata"]["pre_tokens"].as_u64().map(|t| format!(" ({}k tokens résumés)", (t + 500) / 1000)).unwrap_or_default();
+                let before = message["compact_metadata"]["pre_tokens"]
+                    .as_u64()
+                    .map(|t| format!(" ({}k tokens résumés)", (t + 500) / 1000))
+                    .unwrap_or_default();
                 self.add_notice(Tone::Info, &format!("Conversation compactée{before}"), false);
             }
             "api_retry" => {
@@ -619,7 +686,9 @@ impl ChatFold {
                 signals.activity = Some(Some(format!("Nouvelle tentative{count}…")));
             }
             "session_state_changed" => {
-                if let Some(state) = s(&message["state"]).filter(|st| ["idle", "running", "requires_action"].contains(st)) {
+                if let Some(state) =
+                    s(&message["state"]).filter(|st| ["idle", "running", "requires_action"].contains(st))
+                {
                     signals.state = Some(state.into());
                 }
             }
@@ -671,7 +740,9 @@ impl ChatFold {
                 self.touch(at);
                 true
             }
-            ItemKind::User { text: typed, state, images, .. } if images.is_empty() && *state != UserState::Cancelled && typed.starts_with('/') => {
+            ItemKind::User { text: typed, state, images, .. }
+                if images.is_empty() && *state != UserState::Cancelled && typed.starts_with('/') =>
+            {
                 let rest = &typed[1..];
                 let (name, args) = match rest.split_once(char::is_whitespace) {
                     Some((n, a)) => (n.to_string(), a.trim().to_string()),
@@ -820,7 +891,12 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
 fn text_of(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
-        Value::Array(blocks) => blocks.iter().filter(|b| b["type"] == "text").map(|b| s(&b["text"]).unwrap_or_default()).collect::<Vec<_>>().join("\n"),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .map(|b| s(&b["text"]).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n"),
         _ => String::new(),
     }
 }
@@ -829,18 +905,21 @@ fn text_of(content: &Value) -> String {
 fn is_injected(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('<') else { return false };
     let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    !name.is_empty() && name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && rest[name.len()..].starts_with('>') && text.ends_with(&format!("</{name}>"))
+    !name.is_empty()
+        && name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && rest[name.len()..].starts_with('>')
+        && text.ends_with(&format!("</{name}>"))
 }
 
 /// Command output worth rendering as Markdown (tables, headings, code); plain text keeps its layout.
 pub fn looks_like_markdown(text: &str) -> bool {
     text.lines().any(|l| {
         let t = l.trim_end();
-        (t.starts_with('#') && t.trim_start_matches('#').starts_with(' ')) || (t.starts_with('|') && t.ends_with('|') && t.len() > 1)
+        (t.starts_with('#') && t.trim_start_matches('#').starts_with(' '))
+            || (t.starts_with('|') && t.ends_with('|') && t.len() > 1)
     }) || text.contains("**")
         || text.matches('`').count() >= 2
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -852,10 +931,14 @@ mod tests {
             .iter()
             .map(|i| match &i.kind {
                 ItemKind::User { text, state, .. } => format!("user:{text}:{state:?}"),
-                ItemKind::Command { name, output, .. } => format!("command:{name}:{}", output.clone().unwrap_or_default()),
+                ItemKind::Command { name, output, .. } => {
+                    format!("command:{name}:{}", output.clone().unwrap_or_default())
+                }
                 ItemKind::Text { text, streaming } => format!("text:{text}:{streaming}"),
                 ItemKind::Thinking { text, .. } => format!("thinking:{text}"),
-                ItemKind::Tool { name, result, .. } => format!("tool:{name}:{}", result.as_ref().map(|r| r.text.clone()).unwrap_or_default()),
+                ItemKind::Tool { name, result, .. } => {
+                    format!("tool:{name}:{}", result.as_ref().map(|r| r.text.clone()).unwrap_or_default())
+                }
                 ItemKind::Notice { text, .. } => format!("notice:{text}"),
                 ItemKind::Turn { outcome, .. } => format!("turn:{outcome:?}"),
             })

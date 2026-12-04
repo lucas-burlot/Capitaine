@@ -4,7 +4,15 @@
 use super::*;
 
 impl Workspace {
-    pub(super) fn create_pane(&mut self, project_id: &str, tab_id: &str, pane_id: Option<String>, start: PaneStart, window: &mut Window, cx: &mut Context<Self>) -> String {
+    pub(super) fn create_pane(
+        &mut self,
+        project_id: &str,
+        tab_id: &str,
+        pane_id: Option<String>,
+        start: PaneStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         let id = pane_id.unwrap_or_else(new_id);
         let project_path = self.projects.get(project_id).map(|p| p.path.clone()).unwrap_or_default();
         let restored = self.restored.remove(&id);
@@ -21,7 +29,9 @@ impl Workspace {
         let saved = self.restored_meta.remove(&id);
         // A chat saved last time comes back as a chat, on the same conversation.
         let start = match (&saved, start) {
-            (Some(meta), _) if meta.view.as_deref() == Some("chat") => PaneStart::Chat { agent: restored.as_ref().and_then(|r| r.agent.clone()), not_before: None },
+            (Some(meta), _) if meta.view.as_deref() == Some("chat") => {
+                PaneStart::Chat { agent: restored.as_ref().and_then(|r| r.agent.clone()), not_before: None }
+            }
             (_, start) => start,
         };
         let (view, subscription) = self.make_view(&id, &project_path, restored, start, window, cx);
@@ -54,25 +64,41 @@ impl Workspace {
         id
     }
 
-    pub(super) fn make_view(&mut self, id: &str, project_path: &str, restored: Option<SavedTerminal>, start: PaneStart, window: &mut Window, cx: &mut Context<Self>) -> (PaneView, Subscription) {
+    pub(super) fn make_view(
+        &mut self,
+        id: &str,
+        project_path: &str,
+        restored: Option<SavedTerminal>,
+        start: PaneStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (PaneView, Subscription) {
         let pane_id = id.to_string();
         match start {
             PaneStart::Shell(startup) => {
                 let options = StartOptions {
-                    cwd: restored.as_ref().and_then(|r| r.cwd.clone()).filter(|d| store::paths::is_dir(d)).unwrap_or(project_path.to_string()),
+                    cwd: restored
+                        .as_ref()
+                        .and_then(|r| r.cwd.clone())
+                        .filter(|d| store::paths::is_dir(d))
+                        .unwrap_or(project_path.to_string()),
                     size: GridSize { cols: 100, rows: 30 },
                     restored_screen: restored.as_ref().map(|r| r.scrollback.clone()),
                     resume_agent: restored.as_ref().and_then(|r| r.agent.clone()),
                     startup_command: startup,
                 };
                 let view = cx.new(|cx| TerminalView::new(options, window, cx));
-                let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| this.on_terminal_event(&pane_id, event, window, cx));
+                let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
+                    this.on_terminal_event(&pane_id, event, window, cx)
+                });
                 (PaneView::Terminal(view), subscription)
             }
             PaneStart::Chat { agent, not_before } => {
                 let options = ChatOptions { cwd: project_path.to_string(), agent, not_before };
                 let view = cx.new(|cx| ChatView::new(options, window, cx));
-                let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| this.on_chat_event(&pane_id, event, window, cx));
+                let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
+                    this.on_chat_event(&pane_id, event, window, cx)
+                });
                 (PaneView::Chat(view), subscription)
             }
         }
@@ -89,7 +115,15 @@ impl Workspace {
         let pane_id = self.create_pane(project_id, &tab_id, None, start, window, cx);
         self.tabs.insert(
             tab_id.clone(),
-            Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&pane_id), active_pane: pane_id, custom_title: None, diff: None, editor: None },
+            Tab {
+                id: tab_id.clone(),
+                project_id: project_id.to_string(),
+                layout: layout::pane(&pane_id),
+                active_pane: pane_id,
+                custom_title: None,
+                diff: None,
+                editor: None,
+            },
         );
         self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
         self.active_tab.insert(project_id.to_string(), Some(tab_id));
@@ -113,7 +147,13 @@ impl Workspace {
         let editor = self.tabs.get(tab_id).and_then(|t| t.editor.clone());
         let Some(editor) = editor.filter(|e| e.read(cx).dirty) else { return self.close_tab(tab_id, window, cx) };
         let name = editor.read(cx).name();
-        let answer = window.prompt(PromptLevel::Warning, &format!("Enregistrer les modifications de « {name} » ?"), Some("Sinon, elles seront perdues."), &["Enregistrer", "Ne pas enregistrer", "Annuler"], cx);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Enregistrer les modifications de « {name} » ?"),
+            Some("Sinon, elles seront perdues."),
+            &["Enregistrer", "Ne pas enregistrer", "Annuler"],
+            cx,
+        );
         let id = tab_id.to_string();
         cx.spawn_in(window, async move |this, cx| {
             let Ok(choice) = answer.await else { return };
@@ -133,7 +173,14 @@ impl Workspace {
 
     /// A tab where Claude works or waits on you: bulk closes leave it open.
     pub(super) fn tab_busy(&self, tab_id: &str) -> bool {
-        self.tabs.get(tab_id).is_some_and(|t| t.layout.pane_ids().iter().any(|id| self.panes.get(id).and_then(|p| p.agent.as_ref()).is_some_and(|a| matches!(a.state, AgentState::Working | AgentState::Blocked))))
+        self.tabs.get(tab_id).is_some_and(|t| {
+            t.layout.pane_ids().iter().any(|id| {
+                self.panes
+                    .get(id)
+                    .and_then(|p| p.agent.as_ref())
+                    .is_some_and(|a| matches!(a.state, AgentState::Working | AgentState::Blocked))
+            })
+        })
     }
 
     /// The tabs a bulk close from `tab_id`'s menu would close (busy agents left out), and how many stay.
@@ -144,7 +191,11 @@ impl Workspace {
         let ids: Vec<String> = match group {
             CloseGroup::Others => order.iter().filter(|t| *t != tab_id).cloned().collect(),
             CloseGroup::Right => index.map(|i| order[i + 1..].to_vec()).unwrap_or_default(),
-            CloseGroup::Files => order.iter().filter(|t| self.tabs.get(*t).is_some_and(|t| t.editor.is_some() || t.diff.is_some())).cloned().collect(),
+            CloseGroup::Files => order
+                .iter()
+                .filter(|t| self.tabs.get(*t).is_some_and(|t| t.editor.is_some() || t.diff.is_some()))
+                .cloned()
+                .collect(),
             CloseGroup::All => order,
         };
         let closing: Vec<String> = ids.iter().filter(|t| !self.tab_busy(t)).cloned().collect();
@@ -158,7 +209,11 @@ impl Workspace {
         if !ids.iter().any(|t| t == keep) {
             self.select_tab(keep, window, cx);
         }
-        let dirty: Vec<Entity<EditorView>> = ids.iter().filter_map(|t| self.tabs.get(t).and_then(|t| t.editor.clone())).filter(|e| e.read(cx).dirty).collect();
+        let dirty: Vec<Entity<EditorView>> = ids
+            .iter()
+            .filter_map(|t| self.tabs.get(t).and_then(|t| t.editor.clone()))
+            .filter(|e| e.read(cx).dirty)
+            .collect();
         if dirty.is_empty() {
             for id in ids {
                 self.close_tab(&id, window, cx);
@@ -166,9 +221,19 @@ impl Workspace {
             return;
         }
         let names: Vec<String> = dirty.iter().map(|e| format!("« {} »", e.read(cx).name())).collect();
-        let question = if names.len() == 1 { format!("Enregistrer les modifications de {} ?", names[0]) } else { format!("Enregistrer les modifications de {} fichiers ?", names.len()) };
+        let question = if names.len() == 1 {
+            format!("Enregistrer les modifications de {} ?", names[0])
+        } else {
+            format!("Enregistrer les modifications de {} fichiers ?", names.len())
+        };
         let detail = if names.len() > 1 { names.join(", ") } else { "Sinon, elles seront perdues.".into() };
-        let answer = window.prompt(PromptLevel::Warning, &question, Some(&detail), &["Tout enregistrer", "Ne pas enregistrer", "Annuler"], cx);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &question,
+            Some(&detail),
+            &["Tout enregistrer", "Ne pas enregistrer", "Annuler"],
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
             let Ok(choice) = answer.await else { return };
             if choice == 2 {
@@ -280,7 +345,13 @@ impl Workspace {
         self.split_with(direction, None, window, cx);
     }
 
-    pub(super) fn split_with(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn split_with(
+        &mut self,
+        direction: SplitDirection,
+        startup: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.current_tab().filter(|t| t.diff.is_none() && t.editor.is_none()) else { return };
         let (tab_id, project_id, target) = (tab.id.clone(), tab.project_id.clone(), tab.active_pane.clone());
         let pane_id = self.create_pane(&project_id, &tab_id, None, PaneStart::Shell(startup), window, cx);
@@ -316,7 +387,11 @@ impl Workspace {
     /// New tab running Claude, as a chat or in a terminal.
     pub fn new_agent(&mut self, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.active_project.clone() else { return };
-        let start = if chat { PaneStart::Chat { agent: None, not_before: None } } else { PaneStart::Shell(Some("claude".into())) };
+        let start = if chat {
+            PaneStart::Chat { agent: None, not_before: None }
+        } else {
+            PaneStart::Shell(Some("claude".into()))
+        };
         self.new_tab(&project, start, window, cx);
     }
 
@@ -334,13 +409,18 @@ impl Workspace {
                     chat.stop();
                     chat.agent()
                 });
-                let restored = SavedTerminal { cwd: Some(agent.cwd.clone()), scrollback: String::new(), agent: Some(agent) };
+                let restored =
+                    SavedTerminal { cwd: Some(agent.cwd.clone()), scrollback: String::new(), agent: Some(agent) };
                 self.restored.insert(pane_id.to_string(), restored);
                 PaneStart::Shell(None)
             }
             PaneView::Terminal(terminal) => {
                 if pane.agent.as_ref().is_some_and(|a| a.state == AgentState::Working) {
-                    return self.toast("Claude travaille dans ce terminal : attends la fin de son tour avant de basculer.", window, cx);
+                    return self.toast(
+                        "Claude travaille dans ce terminal : attends la fin de son tour avant de basculer.",
+                        window,
+                        cx,
+                    );
                 }
                 let session = terminal.read(cx).session().cloned();
                 let found = session.as_ref().and_then(|s| s.shell_pid).and_then(|pid| {

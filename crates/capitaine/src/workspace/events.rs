@@ -3,7 +3,13 @@
 use super::*;
 
 impl Workspace {
-    pub(super) fn on_chat_event(&mut self, pane_id: &str, event: &ChatViewEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_chat_event(
+        &mut self,
+        pane_id: &str,
+        event: &ChatViewEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let visible = self.is_visible(pane_id, window);
         let Some(pane) = self.panes.get_mut(pane_id) else { return };
         match event {
@@ -43,13 +49,23 @@ impl Workspace {
             ChatViewEvent::OpenFile(target) => {
                 let (project, target) = (pane.project_id.clone(), target.clone());
                 let this = cx.entity();
-                window.defer(cx, move |window, cx| this.update(cx, |this, cx| this.open_file_at(&project, target.path, target.line, target.column, window, cx)));
+                window.defer(cx, move |window, cx| {
+                    this.update(cx, |this, cx| {
+                        this.open_file_at(&project, target.path, target.line, target.column, window, cx)
+                    })
+                });
             }
         }
         cx.notify();
     }
 
-    pub(super) fn on_terminal_event(&mut self, pane_id: &str, event: &TerminalViewEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_terminal_event(
+        &mut self,
+        pane_id: &str,
+        event: &TerminalViewEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let visible = self.is_visible(pane_id, window);
         let Some(pane) = self.panes.get_mut(pane_id) else { return };
         match event {

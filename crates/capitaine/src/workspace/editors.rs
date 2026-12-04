@@ -9,8 +9,20 @@ impl Workspace {
     }
 
     /// Opens a diff tab, or brings the one showing the same change forward (reloaded).
-    pub(super) fn open_diff(&mut self, project_id: &str, request: &DiffRequest, window: &mut Window, cx: &mut Context<Self>) {
-        let existing = self.tab_order.get(project_id).into_iter().flatten().find(|id| self.tabs.get(*id).and_then(|t| t.diff.as_ref()).is_some_and(|d| d.read(cx).key == request.key)).cloned();
+    pub(super) fn open_diff(
+        &mut self,
+        project_id: &str,
+        request: &DiffRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let existing = self
+            .tab_order
+            .get(project_id)
+            .into_iter()
+            .flatten()
+            .find(|id| self.tabs.get(*id).and_then(|t| t.diff.as_ref()).is_some_and(|d| d.read(cx).key == request.key))
+            .cloned();
         if let Some(tab_id) = existing {
             // A fresh proposal or a changed file: show the current one.
             self.close_tab(&tab_id, window, cx);
@@ -45,14 +57,37 @@ impl Workspace {
             this.close_tab(&tab, window, cx);
         });
         self.diff_subscriptions.insert(tab_id.clone(), subscription);
-        self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&tab_id), active_pane: tab_id.clone(), custom_title: None, diff: Some(view), editor: None });
+        self.tabs.insert(
+            tab_id.clone(),
+            Tab {
+                id: tab_id.clone(),
+                project_id: project_id.to_string(),
+                layout: layout::pane(&tab_id),
+                active_pane: tab_id.clone(),
+                custom_title: None,
+                diff: Some(view),
+                editor: None,
+            },
+        );
         self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
         self.select_tab(&tab_id, window, cx);
     }
 
     /// Opens a file in an editor tab, or brings its tab forward.
-    pub fn open_file(&mut self, project_id: &str, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let existing = self.tab_order.get(project_id).into_iter().flatten().find(|id| self.tabs.get(*id).and_then(|t| t.editor.as_ref()).is_some_and(|e| e.read(cx).path == path)).cloned();
+    pub fn open_file(
+        &mut self,
+        project_id: &str,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let existing = self
+            .tab_order
+            .get(project_id)
+            .into_iter()
+            .flatten()
+            .find(|id| self.tabs.get(*id).and_then(|t| t.editor.as_ref()).is_some_and(|e| e.read(cx).path == path))
+            .cloned();
         let tab_id = match existing {
             Some(id) => id,
             None => self.add_editor_tab(project_id, None, path, window, cx),
@@ -61,7 +96,15 @@ impl Workspace {
     }
 
     /// Opens a file in an editor tab, the cursor on a 1-based line when given.
-    pub(super) fn open_file_at(&mut self, project_id: &str, path: std::path::PathBuf, line: Option<u32>, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_file_at(
+        &mut self,
+        project_id: &str,
+        path: std::path::PathBuf,
+        line: Option<u32>,
+        column: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_file(project_id, path, window, cx);
         if let Some(line) = line
             && let Some(editor) = self.active_editor()
@@ -70,7 +113,14 @@ impl Workspace {
         }
     }
 
-    pub(super) fn add_editor_tab(&mut self, project_id: &str, tab_id: Option<String>, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) -> String {
+    pub(super) fn add_editor_tab(
+        &mut self,
+        project_id: &str,
+        tab_id: Option<String>,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         let tab_id = tab_id.unwrap_or_else(new_id);
         let editor = cx.new(|cx| EditorView::new(path, window, cx));
         let subscription = cx.subscribe_in(&editor, window, |_, _, event: &EditorEvent, _, cx| match event {
@@ -78,7 +128,18 @@ impl Workspace {
             EditorEvent::Focused => {}
         });
         self.editor_subscriptions.insert(tab_id.clone(), subscription);
-        self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&tab_id), active_pane: tab_id.clone(), custom_title: None, diff: None, editor: Some(editor) });
+        self.tabs.insert(
+            tab_id.clone(),
+            Tab {
+                id: tab_id.clone(),
+                project_id: project_id.to_string(),
+                layout: layout::pane(&tab_id),
+                active_pane: tab_id.clone(),
+                custom_title: None,
+                diff: None,
+                editor: Some(editor),
+            },
+        );
         let order = self.tab_order.entry(project_id.to_string()).or_default();
         if !order.contains(&tab_id) {
             order.push(tab_id.clone());
@@ -89,7 +150,11 @@ impl Workspace {
 
     /// Types a path into the active pane: quoted in a terminal, as an `@` mention in a chat.
     pub(super) fn insert_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.current_tab().filter(|t| t.editor.is_none() && t.diff.is_none()).and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone());
+        let pane = self
+            .current_tab()
+            .filter(|t| t.editor.is_none() && t.diff.is_none())
+            .and_then(|t| self.panes.get(&t.active_pane))
+            .map(|p| p.view.clone());
         match pane {
             Some(PaneView::Terminal(view)) => {
                 let text = terminal::shell::quote_paths(&[path.to_string_lossy().into_owned()]);
@@ -104,7 +169,13 @@ impl Workspace {
     }
 
     /// A file or folder was renamed or trashed: its editor tabs (and those of files inside) follow.
-    pub(super) fn files_moved(&mut self, from: &std::path::Path, to: Option<&std::path::Path>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn files_moved(
+        &mut self,
+        from: &std::path::Path,
+        to: Option<&std::path::Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut closing = Vec::new();
         for tab in self.tabs.values() {
             let Some(editor) = &tab.editor else { continue };

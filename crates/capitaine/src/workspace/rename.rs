@@ -3,7 +3,13 @@
 use super::*;
 
 impl Workspace {
-    pub(super) fn start_rename(&mut self, target: RenameTarget, initial: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_rename(
+        &mut self,
+        target: RenameTarget,
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
         input.update(cx, |state, cx| {
             state.focus(window, cx);
@@ -76,7 +82,9 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| this.finish_rename(false, window, cx)))
+                .on_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| {
+                    this.finish_rename(false, window, cx)
+                }))
                 .child(Input::new(&rename.input).appearance(false).text_size(px(12.)))
                 .into_any_element(),
         )

@@ -23,17 +23,26 @@ impl ChatView {
         if let Some(query) = last.strip_prefix('@') {
             let files = self.project_files.get_or_insert_with(|| list_files(&self.cwd));
             let query = query.to_lowercase();
-            let mut scored: Vec<(usize, &String)> = files.iter().filter_map(|f| fuzzy_score(&f.to_lowercase(), &query).map(|s| (s, f))).collect();
+            let mut scored: Vec<(usize, &String)> =
+                files.iter().filter_map(|f| fuzzy_score(&f.to_lowercase(), &query).map(|s| (s, f))).collect();
             scored.sort_by_key(|(s, f)| (*s, f.len()));
             let prefix = &text[..text.len() - last.len()];
-            return scored.into_iter().take(8).map(|(_, f)| (f.clone(), String::new(), format!("{prefix}@{} ", quote_mention(f)))).collect();
+            return scored
+                .into_iter()
+                .take(8)
+                .map(|(_, f)| (f.clone(), String::new(), format!("{prefix}@{} ", quote_mention(f))))
+                .collect();
         }
         Vec::new()
     }
 
     pub(crate) fn accept_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let suggestions = self.suggestions(cx);
-        let Some((label, _, replacement)) = suggestions.get(self.suggestion.min(suggestions.len().saturating_sub(1))).cloned() else { return false };
+        let Some((label, _, replacement)) =
+            suggestions.get(self.suggestion.min(suggestions.len().saturating_sub(1))).cloned()
+        else {
+            return false;
+        };
         let text = self.composer.read(cx).value().to_string();
         // A full command typed and Enter pressed: send it rather than completing it again.
         if text.trim() == label {
@@ -91,19 +100,32 @@ impl ChatView {
                             this.composer.update(cx, |state, cx| state.set_value(replacement.clone(), window, cx));
                             this.focus(window, cx);
                         }))
-                        .child(div().flex_shrink_0().font_family(ui::theme::mono_family()).text_color(theme::accent()).child(label.clone()))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .font_family(ui::theme::mono_family())
+                                .text_color(theme::accent())
+                                .child(label.clone()),
+                        )
                         .child(div().min_w_0().truncate().text_color(theme::muted()).child(description.clone()))
                 }))
         });
 
         let models: Vec<(String, String)> = if self.models.is_empty() {
-            vec![("default".into(), "Par défaut".into()), ("opus".into(), "Opus".into()), ("sonnet".into(), "Sonnet".into()), ("haiku".into(), "Haiku".into())]
+            vec![
+                ("default".into(), "Par défaut".into()),
+                ("opus".into(), "Opus".into()),
+                ("sonnet".into(), "Sonnet".into()),
+                ("haiku".into(), "Haiku".into()),
+            ]
         } else {
             self.models.iter().map(|m| (m.value.clone(), m.display_name.clone())).collect()
         };
         let model_value = self.model.clone().unwrap_or_else(|| "default".into());
-        let model_label = models.iter().find(|(v, _)| *v == model_value).map(|(_, l)| l.clone()).unwrap_or(model_value.clone());
-        let efforts: Vec<String> = self.models.iter().find(|m| m.value == model_value).map(|m| m.effort_levels.clone()).unwrap_or_default();
+        let model_label =
+            models.iter().find(|(v, _)| *v == model_value).map(|(_, l)| l.clone()).unwrap_or(model_value.clone());
+        let efforts: Vec<String> =
+            self.models.iter().find(|m| m.value == model_value).map(|m| m.effort_levels.clone()).unwrap_or_default();
         let context = match (self.context_tokens, self.context_window) {
             (Some(t), Some(w)) if w > 0 => Some(format!("{} % du contexte", (t * 100 / w).min(100))),
             (Some(t), _) => Some(format!("{}k tokens", (t + 500) / 1000)),
@@ -130,7 +152,10 @@ impl ChatView {
                     .cursor_pointer()
                     .text_color(theme::faint())
                     .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
-                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Joindre une image (ou colle-la directement)").build(window, cx))
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Joindre une image (ou colle-la directement)")
+                            .build(window, cx)
+                    })
                     .child(icons::icon("image").size(px(14.)))
                     .on_click(cx.listener(|this, _, window, cx| this.pick_images(window, cx))),
             )
@@ -140,9 +165,12 @@ impl ChatView {
                     for (value, label) in &models {
                         let (e, value) = (e.clone(), value.clone());
                         let checked = value == model_value;
-                        menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| {
-                            e.update(cx, |this, cx| this.set_model((value != "default").then(|| value.clone()), cx));
-                        }));
+                        menu =
+                            menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| {
+                                e.update(cx, |this, cx| {
+                                    this.set_model((value != "default").then(|| value.clone()), cx)
+                                });
+                            }));
                     }
                     menu
                 })
@@ -153,17 +181,18 @@ impl ChatView {
                 Button::new("mode").ghost().xsmall().label(mode_label(&mode)).dropdown_menu(move |mut menu, _, _| {
                     for (value, label, _) in PERMISSION_MODES {
                         let e = e.clone();
-                        menu = menu.item(PopupMenuItem::new(label).checked(current == value).on_click(move |_, _, cx| {
-                            e.update(cx, |this, cx| {
-                                if value == "bypassPermissions" {
-                                    // Asked each time: "Tout autoriser" lets Claude run anything without a word.
-                                    this.confirming_bypass = true;
-                                    cx.notify();
-                                } else {
-                                    this.set_permission_mode(value, cx);
-                                }
-                            });
-                        }));
+                        menu =
+                            menu.item(PopupMenuItem::new(label).checked(current == value).on_click(move |_, _, cx| {
+                                e.update(cx, |this, cx| {
+                                    if value == "bypassPermissions" {
+                                        // Asked each time: "Tout autoriser" lets Claude run anything without a word.
+                                        this.confirming_bypass = true;
+                                        cx.notify();
+                                    } else {
+                                        this.set_permission_mode(value, cx);
+                                    }
+                                });
+                            }));
                     }
                     menu
                 })
@@ -171,52 +200,58 @@ impl ChatView {
             .when(!efforts.is_empty(), |d| {
                 let e = entity.clone();
                 let current = effort.clone();
-                d.child(Button::new("effort").ghost().xsmall().label(format!("Effort : {}", effort.clone().unwrap_or_else(|| "auto".into()))).dropdown_menu(move |mut menu, _, _| {
-                    for level in &efforts {
-                        let (e, level) = (e.clone(), level.clone());
-                        menu = menu.item(PopupMenuItem::new(level.clone()).checked(current.as_deref() == Some(level.as_str())).on_click(move |_, _, cx| {
-                            e.update(cx, |this, cx| this.set_effort(Some(level.clone()), cx));
-                        }));
-                    }
-                    menu
-                }))
+                d.child(
+                    Button::new("effort")
+                        .ghost()
+                        .xsmall()
+                        .label(format!("Effort : {}", effort.clone().unwrap_or_else(|| "auto".into())))
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for level in &efforts {
+                                let (e, level) = (e.clone(), level.clone());
+                                menu = menu.item(
+                                    PopupMenuItem::new(level.clone())
+                                        .checked(current.as_deref() == Some(level.as_str()))
+                                        .on_click(move |_, _, cx| {
+                                            e.update(cx, |this, cx| this.set_effort(Some(level.clone()), cx));
+                                        }),
+                                );
+                            }
+                            menu
+                        }),
+                )
             })
             .child(div().flex_1())
             .when_some(context, |d, c| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(c)))
-            .when_some(self.cost_usd.filter(|c| *c > 0.), |d, c| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(format!("· {c:.2} $"))))
+            .when_some(self.cost_usd.filter(|c| *c > 0.), |d, c| {
+                d.child(div().text_size(px(11.)).text_color(theme::faint()).child(format!("· {c:.2} $")))
+            })
             .child(if working {
-                button("interrupt", "Arrêter", ButtonTone::Secondary).on_click(cx.listener(|this, _, _, cx| this.interrupt(cx))).into_any_element()
+                button("interrupt", "Arrêter", ButtonTone::Secondary)
+                    .on_click(cx.listener(|this, _, _, cx| this.interrupt(cx)))
+                    .into_any_element()
             } else {
-                button("send", "Envoyer", ButtonTone::Primary).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))).into_any_element()
+                button("send", "Envoyer", ButtonTone::Primary)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                    .into_any_element()
             });
 
-        div()
-            .relative()
-            .flex_shrink_0()
-            .px_4()
-            .pb_3()
-            .pt_1()
-            .child(
+        div().relative().flex_shrink_0().px_4().pb_3().pt_1().child(
+            div().relative().max_w(px(920.)).w_full().mx_auto().children(popup).child(
                 div()
-                    .relative()
-                    .max_w(px(920.))
-                    .w_full()
-                    .mx_auto()
-                    .children(popup)
-                    .child(
-                        div()
-                            .rounded_xl()
-                            .border_1()
-                            .border_color(theme::line())
-                            .bg(theme::panel())
-                            .when(!self.attachments.is_empty(), |d| d.child(self.render_attachments(cx)))
-                            .child(div().px_1().pt_1().child(Textarea::new(&self.composer).appearance(false).text_size(px(14.)).on_paste({
-                                let chat = cx.entity().downgrade();
-                                move |item, _, cx| chat.update(cx, |this, cx| this.paste_images(item, cx)).unwrap_or(false)
-                            })))
-                            .child(toolbar),
-                    ),
-            )
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(theme::line())
+                    .bg(theme::panel())
+                    .when(!self.attachments.is_empty(), |d| d.child(self.render_attachments(cx)))
+                    .child(div().px_1().pt_1().child(
+                        Textarea::new(&self.composer).appearance(false).text_size(px(14.)).on_paste({
+                            let chat = cx.entity().downgrade();
+                            move |item, _, cx| chat.update(cx, |this, cx| this.paste_images(item, cx)).unwrap_or(false)
+                        }),
+                    ))
+                    .child(toolbar),
+            ),
+        )
     }
 }
 

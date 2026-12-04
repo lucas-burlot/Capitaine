@@ -4,17 +4,23 @@ use super::*;
 
 impl Workspace {
     /// The project's Git panel, made the first time.
-    pub(super) fn git_panel(&mut self, project_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<GitPanel>> {
+    pub(super) fn git_panel(
+        &mut self,
+        project_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<GitPanel>> {
         if let Some((panel, _)) = self.git_panels.get(project_id) {
             return Some(panel.clone());
         }
         let path = self.projects.get(project_id)?.path.clone();
         let panel = cx.new(|cx| GitPanel::new(path, window, cx));
         let id = project_id.to_string();
-        let subscription = cx.subscribe_in(&panel, window, move |this, _, event: &GitPanelEvent, window, cx| match event {
-            GitPanelEvent::OpenDiff(request) => this.open_diff(&id, request, window, cx),
-            GitPanelEvent::Changed => this.refresh_branch(&id, cx),
-        });
+        let subscription =
+            cx.subscribe_in(&panel, window, move |this, _, event: &GitPanelEvent, window, cx| match event {
+                GitPanelEvent::OpenDiff(request) => this.open_diff(&id, request, window, cx),
+                GitPanelEvent::Changed => this.refresh_branch(&id, cx),
+            });
         self.git_panels.insert(project_id.to_string(), (panel.clone(), subscription));
         Some(panel)
     }
@@ -35,18 +41,24 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn explorer(&mut self, project_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<FileExplorer>> {
+    pub(super) fn explorer(
+        &mut self,
+        project_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<FileExplorer>> {
         if let Some((explorer, _)) = self.explorers.get(project_id) {
             return Some(explorer.clone());
         }
         let path = self.projects.get(project_id)?.path.clone();
         let explorer = cx.new(|cx| FileExplorer::new(std::path::PathBuf::from(path), cx));
         let id = project_id.to_string();
-        let subscription = cx.subscribe_in(&explorer, window, move |this, _, event: &ExplorerEvent, window, cx| match event {
-            ExplorerEvent::OpenFile(path) => this.open_file(&id, path.clone(), window, cx),
-            ExplorerEvent::Moved { from, to } => this.files_moved(from, to.as_deref(), window, cx),
-            ExplorerEvent::InsertPath(path) => this.insert_path(path, window, cx),
-        });
+        let subscription =
+            cx.subscribe_in(&explorer, window, move |this, _, event: &ExplorerEvent, window, cx| match event {
+                ExplorerEvent::OpenFile(path) => this.open_file(&id, path.clone(), window, cx),
+                ExplorerEvent::Moved { from, to } => this.files_moved(from, to.as_deref(), window, cx),
+                ExplorerEvent::InsertPath(path) => this.insert_path(path, window, cx),
+            });
         self.explorers.insert(project_id.to_string(), (explorer.clone(), subscription));
         Some(explorer)
     }
@@ -80,33 +92,48 @@ impl Workspace {
                 explorer.into_any_element()
             }
         };
-        let tab = |id: &'static str, icon: &'static str, label: &'static str, which: RightView, cx: &mut Context<Self>| {
-            let active = view == which;
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_1p5()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .text_size(px(12.))
-                .when(active, |d| d.bg(theme::panel_2()).text_color(theme::accent()))
-                .when(!active, |d| d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg())))
-                .child(icons::icon(icon).size(px(13.)).text_color(if active { theme::accent() } else { theme::muted() }))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.right_view = which;
-                    this.schedule_save(cx);
-                    cx.notify();
-                }))
-        };
+        let tab =
+            |id: &'static str, icon: &'static str, label: &'static str, which: RightView, cx: &mut Context<Self>| {
+                let active = view == which;
+                div()
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_1p5()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .when(active, |d| d.bg(theme::panel_2()).text_color(theme::accent()))
+                    .when(!active, |d| {
+                        d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+                    })
+                    .child(icons::icon(icon).size(px(13.)).text_color(if active {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    }))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.right_view = which;
+                        this.schedule_save(cx);
+                        cx.notify();
+                    }))
+            };
         let files_tab = tab("right-files", "folder-open", "Fichiers", RightView::Files, cx);
         // How many files changed, like the sidebar's branch line.
         let changes = self.branches.get(&project).map(|b| b.changes).unwrap_or(0);
         let git_tab = tab("right-git", "git-branch", "Git", RightView::Git, cx).when(changes > 0, |d| {
-            d.child(div().rounded_full().px_1p5().bg(theme::accent().opacity(0.15)).text_size(px(10.)).text_color(theme::accent()).child(if changes > 999 { "999+".to_string() } else { changes.to_string() }))
+            d.child(
+                div()
+                    .rounded_full()
+                    .px_1p5()
+                    .bg(theme::accent().opacity(0.15))
+                    .text_size(px(10.))
+                    .text_color(theme::accent())
+                    .child(if changes > 999 { "999+".to_string() } else { changes.to_string() }),
+            )
         });
         Some(
             div()
@@ -132,11 +159,13 @@ impl Workspace {
                         .child(files_tab)
                         .child(git_tab)
                         .child(div().flex_1())
-                        .child(icon_button("close-right", "close", "Fermer le panneau").on_click(cx.listener(|this, _, _, cx| {
-                            this.right_open = false;
-                            this.schedule_save(cx);
-                            cx.notify();
-                        }))),
+                        .child(icon_button("close-right", "close", "Fermer le panneau").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.right_open = false;
+                                this.schedule_save(cx);
+                                cx.notify();
+                            },
+                        ))),
                 )
                 .child(div().flex_1().min_h_0().child(panel))
                 .child(
@@ -148,10 +177,13 @@ impl Workspace {
                         .w(px(6.))
                         .h_full()
                         .cursor(CursorStyle::ResizeLeftRight)
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.resizing_right = true;
-                            cx.stop_propagation();
-                        })),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.resizing_right = true;
+                                cx.stop_propagation();
+                            }),
+                        ),
                 )
                 .into_any_element(),
         )

@@ -1,8 +1,8 @@
 use capitaine::workspace;
-use store::ui_state::UiState;
-use ui::{icons, theme};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
+use store::ui_state::UiState;
+use ui::{icons, theme};
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,capitaine=info")).init();

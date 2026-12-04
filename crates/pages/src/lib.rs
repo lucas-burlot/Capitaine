@@ -7,21 +7,24 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use agents::config::{self as claude_config, Item, Kind, Meta};
-use docker::{Container, ListResult};
 use agents::usage::{self, Usage, UsageStatus};
+use docker::{Container, ListResult};
 use ui::{icons, theme};
 
 pub enum PageEvent {
     OpenFile(PathBuf),
     /// A shell inside a container, in a new terminal tab.
-    ContainerShell { command: String, title: String },
+    ContainerShell {
+        command: String,
+        title: String,
+    },
 }
 
 fn local_time(epoch: i64) -> String {
@@ -42,7 +45,9 @@ fn local_time(epoch: i64) -> String {
             .unwrap_or(0)
     });
     let t = epoch + offset;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) + offset;
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+            + offset;
     let (h, m) = ((t.rem_euclid(86_400)) / 3600, (t.rem_euclid(86_400) % 3600) / 60);
     let days = t.div_euclid(86_400) - now.div_euclid(86_400);
     match days {
@@ -94,15 +99,30 @@ impl UsageFooter {
 
 fn meter(window: &usage::Window) -> Div {
     let pct = window.used_percent;
-    let color = if pct >= 90. { theme::danger() } else if pct >= 70. { theme::waiting() } else { theme::accent() };
+    let color = if pct >= 90. {
+        theme::danger()
+    } else if pct >= 70. {
+        theme::waiting()
+    } else {
+        theme::accent()
+    };
     div()
         .flex()
         .items_center()
         .gap_1p5()
         .child(div().text_color(theme::muted()).child(window.label.clone()))
-        .child(div().w(px(56.)).h(px(4.)).rounded_full().bg(theme::line()).child(div().h_full().rounded_full().bg(color).w(relative((pct / 100.) as f32))))
+        .child(
+            div()
+                .w(px(56.))
+                .h(px(4.))
+                .rounded_full()
+                .bg(theme::line())
+                .child(div().h_full().rounded_full().bg(color).w(relative((pct / 100.) as f32))),
+        )
         .child(div().text_color(theme::fg()).child(format!("{} %", pct.round())))
-        .when_some(window.resets_at, |d, t| d.child(div().text_color(theme::faint()).child(format!("· {}", local_time(t)))))
+        .when_some(window.resets_at, |d, t| {
+            d.child(div().text_color(theme::faint()).child(format!("· {}", local_time(t))))
+        })
 }
 
 impl Render for UsageFooter {
@@ -110,11 +130,19 @@ impl Render for UsageFooter {
         let note = self.usage.as_ref().and_then(|u| match u.status {
             UsageStatus::Ok => None,
             UsageStatus::NoCredentials => Some("Quota : connecte Claude Code (lance `claude`)".to_string()),
-            UsageStatus::Expired => Some("Quota : la connexion de Claude Code est à renouveler (lance `claude`)".to_string()),
+            UsageStatus::Expired => {
+                Some("Quota : la connexion de Claude Code est à renouveler (lance `claude`)".to_string())
+            }
             UsageStatus::RateLimited => Some("Quota : trop de requêtes, nouvel essai bientôt".to_string()),
-            UsageStatus::Error => Some(format!("Quota indisponible{}", u.error.as_ref().map(|e| format!(" : {e}")).unwrap_or_default())),
+            UsageStatus::Error => {
+                Some(format!("Quota indisponible{}", u.error.as_ref().map(|e| format!(" : {e}")).unwrap_or_default()))
+            }
         });
-        let windows: Vec<usage::Window> = self.usage.as_ref().map(|u| u.session.iter().chain(u.weekly.iter()).chain(u.weekly_by_model.iter()).cloned().collect()).unwrap_or_default();
+        let windows: Vec<usage::Window> = self
+            .usage
+            .as_ref()
+            .map(|u| u.session.iter().chain(u.weekly.iter()).chain(u.weekly_by_model.iter()).cloned().collect())
+            .unwrap_or_default();
         div()
             .id("usage-footer")
             .flex()
@@ -128,11 +156,16 @@ impl Render for UsageFooter {
             .bg(theme::panel())
             .text_size(px(11.))
             .cursor_pointer()
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Quota de ton abonnement Claude · clic pour rafraîchir").build(window, cx))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Quota de ton abonnement Claude · clic pour rafraîchir")
+                    .build(window, cx)
+            })
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
             .child(icons::icon("chart-pie").size(px(11.)).text_color(theme::faint()))
             .children(windows.iter().map(meter))
-            .when_some(self.usage.as_ref().and_then(|u| u.extra_usage_percent), |d, p| d.child(div().text_color(theme::muted()).child(format!("Usage supplémentaire {} %", p.round()))))
+            .when_some(self.usage.as_ref().and_then(|u| u.extra_usage_percent), |d, p| {
+                d.child(div().text_color(theme::muted()).child(format!("Usage supplémentaire {} %", p.round())))
+            })
             .when_some(note, |d, n| d.child(div().text_color(theme::faint()).child(n)))
             .when(self.usage.is_none(), |d| d.child(div().text_color(theme::faint()).child("Quota Claude…")))
     }
@@ -177,7 +210,9 @@ impl Render for ClaudeConfigPage {
         let query = self.filter.read(cx).value().trim().to_lowercase();
         let mut groups: BTreeMap<Kind, Vec<Item>> = BTreeMap::new();
         for item in self.items.iter().flatten() {
-            let matches = query.is_empty() || item.name.to_lowercase().contains(&query) || item.description.as_ref().is_some_and(|d| d.to_lowercase().contains(&query));
+            let matches = query.is_empty()
+                || item.name.to_lowercase().contains(&query)
+                || item.description.as_ref().is_some_and(|d| d.to_lowercase().contains(&query));
             if matches {
                 groups.entry(item.kind).or_default().push(item.clone());
             }
@@ -310,7 +345,9 @@ impl DockerPage {
 
     pub fn running_for(&self, project_path: &str) -> usize {
         match &self.result {
-            Some(ListResult::Ok(list)) => list.iter().filter(|c| c.state == "running" && c.belongs_to(project_path)).count(),
+            Some(ListResult::Ok(list)) => {
+                list.iter().filter(|c| c.state == "running" && c.belongs_to(project_path)).count()
+            }
             _ => 0,
         }
     }
@@ -369,7 +406,16 @@ impl DockerPage {
         let name = c.name.clone();
         let logs_open = self.logs.as_ref().is_some_and(|(id, _)| *id == c.id);
         let button = |id: String, label: &'static str| {
-            div().id(SharedString::from(id)).px_2().py(px(2.)).rounded_md().cursor_pointer().text_size(px(12.)).text_color(theme::muted()).hover(|d| d.bg(theme::line()).text_color(theme::fg())).child(label)
+            div()
+                .id(SharedString::from(id))
+                .px_2()
+                .py(px(2.))
+                .rounded_md()
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(theme::muted())
+                .hover(|d| d.bg(theme::line()).text_color(theme::fg()))
+                .child(label)
         };
         div()
             .id(SharedString::from(format!("container-{}", c.id)))
@@ -388,21 +434,37 @@ impl DockerPage {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(div().flex().gap_2().items_center().child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(c.compose_service.clone().unwrap_or_else(|| c.name.clone()))).child(div().truncate().text_size(px(11.)).text_color(theme::faint()).child(c.image.clone())))
-                    .child(div().truncate().text_size(px(11.)).text_color(theme::muted()).child(c.status.clone()))
-                    .child(div().flex().flex_wrap().gap_1().children(c.ports.iter().filter_map(|p| p.host.map(|host| (host, p.container))).map(|(host, inner)| {
+                    .child(
                         div()
-                            .id(SharedString::from(format!("port-{}-{host}", c.id)))
-                            .px_1p5()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .bg(theme::panel_2())
-                            .text_size(px(11.))
-                            .text_color(theme::working())
-                            .hover(|d| d.bg(theme::line()))
-                            .child(format!("localhost:{host} → {inner}"))
-                            .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{host}")))
-                    }))),
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(c.compose_service.clone().unwrap_or_else(|| c.name.clone())),
+                            )
+                            .child(
+                                div().truncate().text_size(px(11.)).text_color(theme::faint()).child(c.image.clone()),
+                            ),
+                    )
+                    .child(div().truncate().text_size(px(11.)).text_color(theme::muted()).child(c.status.clone()))
+                    .child(div().flex().flex_wrap().gap_1().children(
+                        c.ports.iter().filter_map(|p| p.host.map(|host| (host, p.container))).map(|(host, inner)| {
+                            div()
+                                .id(SharedString::from(format!("port-{}-{host}", c.id)))
+                                .px_1p5()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(theme::panel_2())
+                                .text_size(px(11.))
+                                .text_color(theme::working())
+                                .hover(|d| d.bg(theme::line()))
+                                .child(format!("localhost:{host} → {inner}"))
+                                .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{host}")))
+                        }),
+                    )),
             )
             .when(busy, |d| d.child(Spinner::new().xsmall()))
             .when(!busy, |d| {
@@ -412,18 +474,37 @@ impl DockerPage {
                             cx.emit(PageEvent::ContainerShell { command, title: name.clone() });
                         }
                     })))
-                    .child(button(format!("restart-{}", c.id), "Redémarrer").on_click(cx.listener(move |this, _, _, cx| this.act(id1.clone(), "restart", cx))))
-                    .child(button(format!("stop-{}", c.id), "Arrêter").on_click(cx.listener(move |this, _, _, cx| this.act(id2.clone(), "stop", cx))))
+                    .child(
+                        button(format!("restart-{}", c.id), "Redémarrer")
+                            .on_click(cx.listener(move |this, _, _, cx| this.act(id1.clone(), "restart", cx))),
+                    )
+                    .child(
+                        button(format!("stop-{}", c.id), "Arrêter")
+                            .on_click(cx.listener(move |this, _, _, cx| this.act(id2.clone(), "stop", cx))),
+                    )
                 })
-                .when(!running, |d| d.child(button(format!("start-{}", c.id), "Démarrer").on_click(cx.listener(move |this, _, _, cx| this.act(id3.clone(), "start", cx)))))
-                .child(button(format!("logs-{}", c.id), if logs_open { "Masquer les logs" } else { "Logs" }).on_click(cx.listener({
-                    let id = c.id.clone();
-                    move |this, _, _, cx| {
-                        this.logs = if this.logs.as_ref().is_some_and(|(open, _)| *open == id) { None } else { Some((id.clone(), "Chargement…".into())) };
-                        this.refresh(cx);
-                        cx.notify();
-                    }
-                })))
+                .when(!running, |d| {
+                    d.child(
+                        button(format!("start-{}", c.id), "Démarrer")
+                            .on_click(cx.listener(move |this, _, _, cx| this.act(id3.clone(), "start", cx))),
+                    )
+                })
+                .child(
+                    button(format!("logs-{}", c.id), if logs_open { "Masquer les logs" } else { "Logs" }).on_click(
+                        cx.listener({
+                            let id = c.id.clone();
+                            move |this, _, _, cx| {
+                                this.logs = if this.logs.as_ref().is_some_and(|(open, _)| *open == id) {
+                                    None
+                                } else {
+                                    Some((id.clone(), "Chargement…".into()))
+                                };
+                                this.refresh(cx);
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                )
             })
     }
 }
@@ -474,10 +555,35 @@ impl Render for DockerPage {
                     .pb_3()
                     .border_b_1()
                     .border_color(theme::line())
-                    .child(div().flex().items_center().gap_2().child(icons::icon("container").size(px(16.)).text_color(theme::accent())).child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Docker")))
-                    .child(div().text_size(px(12.)).text_color(theme::muted()).child("Les conteneurs de la machine, ceux du projet en premier.")),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(icons::icon("container").size(px(16.)).text_color(theme::accent()))
+                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Docker")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::muted())
+                            .child("Les conteneurs de la machine, ceux du projet en premier."),
+                    ),
             )
-            .when_some(self.error.clone(), |d, e| d.child(div().mx_6().mt_3().px_3().py_2().rounded_md().bg(theme::danger().opacity(0.08)).text_size(px(12.)).text_color(theme::danger_text()).child(e)))
+            .when_some(self.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .mx_6()
+                        .mt_3()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(theme::danger().opacity(0.08))
+                        .text_size(px(12.))
+                        .text_color(theme::danger_text())
+                        .child(e),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -499,7 +605,15 @@ impl Render for DockerPage {
                                 .font_family(theme::mono_family())
                                 .text_size(px(11.))
                                 .text_color(theme::fg())
-                                .children(text.lines().rev().take(400).collect::<Vec<_>>().into_iter().rev().map(|l| div().child(l.to_string()))),
+                                .children(
+                                    text.lines()
+                                        .rev()
+                                        .take(400)
+                                        .collect::<Vec<_>>()
+                                        .into_iter()
+                                        .rev()
+                                        .map(|l| div().child(l.to_string())),
+                                ),
                         )
                     }),
             )

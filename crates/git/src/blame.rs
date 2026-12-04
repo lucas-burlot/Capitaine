@@ -103,7 +103,10 @@ pub fn parse(output: &str, my_email: &str) -> FileBlame {
         let (key, value) = row.split_once(' ').unwrap_or((row, ""));
         match key {
             "author" => commit.author = value.to_string(),
-            "author-mail" => commit.mine = !my_email.is_empty() && value.trim_start_matches('<').trim_end_matches('>').to_lowercase() == my_email,
+            "author-mail" => {
+                commit.mine = !my_email.is_empty()
+                    && value.trim_start_matches('<').trim_end_matches('>').to_lowercase() == my_email
+            }
             "author-time" => commit.time = value.parse().unwrap_or(0),
             "summary" => commit.summary = value.to_string(),
             _ => {}
@@ -142,7 +145,10 @@ mod tests {
         let blame = parse(&output, "ADA@x.io");
         assert_eq!(blame.lines, vec![0, 0, 1]);
         let first = blame.at(0).unwrap();
-        assert_eq!((first.author.as_str(), first.mine, first.time, first.summary.as_str()), ("Ada", true, 1000, "First"));
+        assert_eq!(
+            (first.author.as_str(), first.mine, first.time, first.summary.as_str()),
+            ("Ada", true, 1000, "First")
+        );
         assert!(blame.at(2).unwrap().uncommitted());
         assert!(blame.at(3).is_none());
     }

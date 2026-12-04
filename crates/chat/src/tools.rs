@@ -15,7 +15,9 @@ fn str_of<'a>(input: &'a Map<String, Value>, key: &str) -> &'a str {
 /// A path shown relative to the chat's folder when it's inside it.
 pub fn short_path(path: &str, cwd: &str) -> String {
     let base = cwd.trim_end_matches(['/', '\\']);
-    if !base.is_empty() && (path == base || path.starts_with(&format!("{base}/")) || path.starts_with(&format!("{base}\\"))) {
+    if !base.is_empty()
+        && (path == base || path.starts_with(&format!("{base}/")) || path.starts_with(&format!("{base}\\")))
+    {
         let rest = &path[base.len()..];
         let rest = rest.trim_start_matches(['/', '\\']);
         return if rest.is_empty() { ".".into() } else { rest.into() };
@@ -29,11 +31,19 @@ fn first_line(text: &str) -> String {
 }
 
 fn summarize(input: &Map<String, Value>) -> String {
-    input.values().filter_map(Value::as_str).find(|v| !v.trim().is_empty()).map(|v| first_line(v).chars().take(160).collect()).unwrap_or_default()
+    input
+        .values()
+        .filter_map(Value::as_str)
+        .find(|v| !v.trim().is_empty())
+        .map(|v| first_line(v).chars().take(160).collect())
+        .unwrap_or_default()
 }
 
 pub fn display(name: &str, input: &Map<String, Value>, cwd: &str) -> ToolDisplay {
-    let raw_path = [str_of(input, "file_path"), str_of(input, "notebook_path"), str_of(input, "path")].into_iter().find(|p| !p.is_empty()).unwrap_or_default();
+    let raw_path = [str_of(input, "file_path"), str_of(input, "notebook_path"), str_of(input, "path")]
+        .into_iter()
+        .find(|p| !p.is_empty())
+        .unwrap_or_default();
     let path = short_path(raw_path, cwd);
     let within = |pattern: &str| if path.is_empty() { pattern.to_string() } else { format!("{pattern}  dans {path}") };
     let d = |icon, title: &str, detail: String| ToolDisplay { icon, title: title.into(), detail };
@@ -44,7 +54,8 @@ pub fn display(name: &str, input: &Map<String, Value>, cwd: &str) -> ToolDisplay
         }
         "BashOutput" | "Monitor" => d("square-terminal", "Sortie de commande", str_of(input, "bash_id").to_string()),
         "Read" => {
-            let range = match (input.get("offset").and_then(Value::as_u64), input.get("limit").and_then(Value::as_u64)) {
+            let range = match (input.get("offset").and_then(Value::as_u64), input.get("limit").and_then(Value::as_u64))
+            {
                 (Some(o), Some(l)) => format!(" · lignes {o}–{}", o + l),
                 (Some(o), None) => format!(" · lignes {o}–…"),
                 _ => String::new(),
@@ -64,10 +75,22 @@ pub fn display(name: &str, input: &Map<String, Value>, cwd: &str) -> ToolDisplay
         "TodoWrite" => d("list-checks", "Tâches", String::new()),
         "AskUserQuestion" => d("circle-question-mark", "Question", String::new()),
         "ExitPlanMode" => d("clipboard-list", "Plan", String::new()),
-        "Skill" => d("sparkles", "Skill", [str_of(input, "skill"), str_of(input, "command")].into_iter().find(|s| !s.is_empty()).unwrap_or_default().into()),
+        "Skill" => d(
+            "sparkles",
+            "Skill",
+            [str_of(input, "skill"), str_of(input, "command")]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or_default()
+                .into(),
+        ),
         _ if name.starts_with("mcp__") => {
             let parts: Vec<&str> = name.split("__").collect();
-            let title = format!("{} · {}", parts.get(1).unwrap_or(&""), parts.get(2..).map(|p| p.join("__")).unwrap_or_default());
+            let title = format!(
+                "{} · {}",
+                parts.get(1).unwrap_or(&""),
+                parts.get(2..).map(|p| p.join("__")).unwrap_or_default()
+            );
             ToolDisplay { icon: "plug", title, detail: summarize(input) }
         }
         _ => ToolDisplay { icon: "wrench", title: name.into(), detail: summarize(input) },
@@ -83,7 +106,9 @@ pub fn permission_title(name: &str) -> String {
         "WebFetch" => "Claude veut ouvrir une page web".into(),
         "WebSearch" => "Claude veut faire une recherche web".into(),
         "Read" => "Claude veut lire un fichier".into(),
-        _ if name.starts_with("mcp__") => format!("Claude veut utiliser {}", name.split("__").skip(1).collect::<Vec<_>>().join(" · ")),
+        _ if name.starts_with("mcp__") => {
+            format!("Claude veut utiliser {}", name.split("__").skip(1).collect::<Vec<_>>().join(" · "))
+        }
         _ => format!("Claude veut utiliser {name}"),
     }
 }
@@ -116,7 +141,11 @@ pub fn summarize_tools<'a>(names: impl Iterator<Item = &'a str>) -> String {
             None => counts.push((k, 1)),
         }
     }
-    counts.iter().map(|((one, many), n)| format!("{n} {}", if *n > 1 { many } else { one })).collect::<Vec<_>>().join(", ")
+    counts
+        .iter()
+        .map(|((one, many), n)| format!("{n} {}", if *n > 1 { many } else { one }))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn format_duration(ms: u64) -> String {
@@ -130,7 +159,10 @@ mod tests {
 
     #[test]
     fn summarizes() {
-        assert_eq!(summarize_tools(["Read", "Bash", "Read", "Edit"].into_iter()), "2 fichiers lus, 1 commande, 1 modification");
+        assert_eq!(
+            summarize_tools(["Read", "Bash", "Read", "Edit"].into_iter()),
+            "2 fichiers lus, 1 commande, 1 modification"
+        );
         assert_eq!(short_path("/a/b/c.rs", "/a/b"), "c.rs");
         assert_eq!(format_duration(61_000), "1 min 01");
     }

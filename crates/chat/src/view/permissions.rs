@@ -3,7 +3,12 @@
 use super::*;
 
 impl ChatView {
-    pub(crate) fn card(&self, icon: &'static str, title: impl Into<SharedString>, subtitle: Option<&'static str>) -> Div {
+    pub(crate) fn card(
+        &self,
+        icon: &'static str,
+        title: impl Into<SharedString>,
+        subtitle: Option<&'static str>,
+    ) -> Div {
         div()
             .flex()
             .flex_col()
@@ -21,11 +26,19 @@ impl ChatView {
                     .gap_2()
                     .child(icons::icon(icon).size(px(14.)).text_color(theme::waiting()))
                     .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(title.into()))
-                    .when_some(subtitle, |d, s| d.child(div().text_size(px(12.)).text_color(theme::faint()).child(format!("· {s}")))),
+                    .when_some(subtitle, |d, s| {
+                        d.child(div().text_size(px(12.)).text_color(theme::faint()).child(format!("· {s}")))
+                    }),
             )
     }
 
-    pub(crate) fn render_permission(&mut self, permission: &Permission, active: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_permission(
+        &mut self,
+        permission: &Permission,
+        active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match permission.tool_name.as_str() {
             "AskUserQuestion" => self.render_question(permission, window, cx),
             "ExitPlanMode" => self.render_plan(permission, active, window, cx),
@@ -33,26 +46,53 @@ impl ChatView {
         }
     }
 
-    pub(crate) fn render_tool_permission(&mut self, permission: &Permission, active: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_tool_permission(
+        &mut self,
+        permission: &Permission,
+        active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let display = tools::display(&permission.tool_name, &permission.input, &self.cwd);
         let command = permission.input.get("command").and_then(Value::as_str).map(String::from);
-        let rules: Vec<Value> = permission.suggestions.iter().filter(|s| s["type"] == "addRules" || s["type"] == "addDirectories").cloned().collect();
+        let rules: Vec<Value> = permission
+            .suggestions
+            .iter()
+            .filter(|s| s["type"] == "addRules" || s["type"] == "addDirectories")
+            .cloned()
+            .collect();
         let always = always_label(permission, &self.cwd);
-        let refusing = self.refusing.as_ref().filter(|(id, _)| *id == permission.request_id).map(|(_, input)| input.clone());
+        let refusing =
+            self.refusing.as_ref().filter(|(id, _)| *id == permission.request_id).map(|(_, input)| input.clone());
         let id = permission.request_id.clone();
         let input = permission.input.clone();
 
-        let mut card = self.card("shield-alert", tools::permission_title(&permission.tool_name), permission.agent_id.as_ref().map(|_| "demandé par un sous-agent"));
+        let mut card = self.card(
+            "shield-alert",
+            tools::permission_title(&permission.tool_name),
+            permission.agent_id.as_ref().map(|_| "demandé par un sous-agent"),
+        );
         card = if let Some(command) = &command {
             card.child(pre(command.clone(), false))
         } else if let Some(edits) = file_edits(&permission.tool_name, &permission.input) {
-            card.child(div().flex().flex_col().gap_1p5().children(edits.into_iter().enumerate().map(|(i, (b, a))| diff_view((i == 0).then(|| display.detail.clone()), &b, &a))))
+            card.child(
+                div().flex().flex_col().gap_1p5().children(
+                    edits
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (b, a))| diff_view((i == 0).then(|| display.detail.clone()), &b, &a)),
+                ),
+            )
         } else if !display.detail.is_empty() {
             card.child(div().font_family(ui::theme::mono_family()).text_size(px(12.)).child(display.detail.clone()))
         } else {
             card
         };
-        if let Some(description) = permission.description.as_ref().filter(|d| Some(*d) != command.as_ref() && d.trim() != display.detail.trim()) {
+        if let Some(description) = permission
+            .description
+            .as_ref()
+            .filter(|d| Some(*d) != command.as_ref() && d.trim() != display.detail.trim())
+        {
             card = card.child(div().text_size(px(12.)).text_color(theme::muted()).child(description.clone()));
         }
         if let Some(reason) = &permission.decision_reason {
@@ -61,23 +101,28 @@ impl ChatView {
         if let Some(path) = &permission.blocked_path {
             let short = tools::short_path(path, &self.cwd);
             if short.trim_start_matches("./") != display.detail.trim_start_matches("./") {
-                card = card.child(div().text_size(px(12.)).text_color(theme::faint()).child(format!("Chemin concerné : {short}")));
+                card = card.child(
+                    div().text_size(px(12.)).text_color(theme::faint()).child(format!("Chemin concerné : {short}")),
+                );
             }
         }
         let actions = match refusing {
             Some(feedback) => {
                 let (deny_id, f2) = (id.clone(), feedback.clone());
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().child(Input::new(&feedback)))
-                    .child(button(SharedString::from(format!("{id}:deny")), "Refuser", ButtonTone::Danger).on_click(cx.listener(move |this, _, window, cx| {
-                        let text = f2.read(cx).value().trim().to_string();
-                        let message = if text.is_empty() { DENIED.to_string() } else { format!("{DENIED} Sa remarque : {text}") };
-                        this.answer_permission(&deny_id, json!({"behavior": "deny", "message": message}), cx);
-                        this.focus(window, cx);
-                    })))
+                div().flex().items_center().gap_2().child(div().flex_1().child(Input::new(&feedback))).child(
+                    button(SharedString::from(format!("{id}:deny")), "Refuser", ButtonTone::Danger).on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            let text = f2.read(cx).value().trim().to_string();
+                            let message = if text.is_empty() {
+                                DENIED.to_string()
+                            } else {
+                                format!("{DENIED} Sa remarque : {text}")
+                            };
+                            this.answer_permission(&deny_id, json!({"behavior": "deny", "message": message}), cx);
+                            this.focus(window, cx);
+                        }),
+                    ),
+                )
             }
             None => {
                 let (allow_id, allow_input) = (id.clone(), input.clone());
@@ -123,24 +168,36 @@ impl ChatView {
     }
 
     pub(crate) fn start_refusing(&mut self, request_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Dire à Claude quoi faire à la place (facultatif)"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Dire à Claude quoi faire à la place (facultatif)"));
         let id = request_id.to_string();
-        let sub = cx.subscribe_in(&input, window, move |this, input, event: &gpui_kit::component::input::InputEvent, window, cx| {
-            if let gpui_kit::component::input::InputEvent::PressEnter { .. } = event {
-                let text = input.read(cx).value().trim().to_string();
-                let message = if text.is_empty() { DENIED.to_string() } else { format!("{DENIED} Sa remarque : {text}") };
-                this.answer_permission(&id, json!({"behavior": "deny", "message": message}), cx);
-                this.focus(window, cx);
-            }
-        });
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            move |this, input, event: &gpui_kit::component::input::InputEvent, window, cx| {
+                if let gpui_kit::component::input::InputEvent::PressEnter { .. } = event {
+                    let text = input.read(cx).value().trim().to_string();
+                    let message =
+                        if text.is_empty() { DENIED.to_string() } else { format!("{DENIED} Sa remarque : {text}") };
+                    this.answer_permission(&id, json!({"behavior": "deny", "message": message}), cx);
+                    this.focus(window, cx);
+                }
+            },
+        );
         self._subscriptions.push(sub);
         input.update(cx, |state, cx| state.focus(window, cx));
         self.refusing = Some((request_id.to_string(), input));
         cx.notify();
     }
 
-    pub(crate) fn render_question(&mut self, permission: &Permission, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let questions: Vec<Value> = permission.input.get("questions").and_then(Value::as_array).cloned().unwrap_or_default();
+    pub(crate) fn render_question(
+        &mut self,
+        permission: &Permission,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let questions: Vec<Value> =
+            permission.input.get("questions").and_then(Value::as_array).cloned().unwrap_or_default();
         let request = permission.request_id.clone();
         let mut card = self.card("circle-question-mark", "Claude te pose une question", None);
         let mut complete = true;
@@ -148,7 +205,11 @@ impl ChatView {
         for (qi, question) in questions.iter().enumerate() {
             let multi = question["multiSelect"] == true;
             let key = (request.clone(), qi);
-            let other = self.question_other.entry(key.clone()).or_insert_with(|| cx.new(|cx| InputState::new(window, cx).placeholder("Autre réponse…"))).clone();
+            let other = self
+                .question_other
+                .entry(key.clone())
+                .or_insert_with(|| cx.new(|cx| InputState::new(window, cx).placeholder("Autre réponse…")))
+                .clone();
             let picks = self.question_picks.get(&key).cloned().unwrap_or_default();
             let other_text = other.read(cx).value().trim().to_string();
             let mut chosen = picks.clone();
@@ -158,14 +219,25 @@ impl ChatView {
             if chosen.is_empty() {
                 complete = false;
             } else {
-                let label = question["question"].as_str().or(question["header"].as_str()).map(String::from).unwrap_or(qi.to_string());
+                let label = question["question"]
+                    .as_str()
+                    .or(question["header"].as_str())
+                    .map(String::from)
+                    .unwrap_or(qi.to_string());
                 answers.insert(label, if multi { json!(chosen) } else { json!(chosen.last()) });
             }
             let mut block = div().flex().flex_col().gap_1p5();
             if let Some(header) = question["header"].as_str() {
-                block = block.child(div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(theme::faint()).child(header.to_uppercase()));
+                block = block.child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::faint())
+                        .child(header.to_uppercase()),
+                );
             }
-            block = block.child(div().text_size(px(13.)).child(question["question"].as_str().unwrap_or_default().to_string()));
+            block = block
+                .child(div().text_size(px(13.)).child(question["question"].as_str().unwrap_or_default().to_string()));
             let options = question["options"].as_array().cloned().unwrap_or_default();
             let mut list = div().flex().flex_col().gap_1();
             for option in options {
@@ -183,7 +255,13 @@ impl ChatView {
                         .px_2p5()
                         .py_1p5()
                         .cursor_pointer()
-                        .map(|d| if checked { d.border_color(theme::accent().opacity(0.6)).bg(theme::accent().opacity(0.1)) } else { d.border_color(theme::line()).hover(|d| d.bg(theme::panel_2())) })
+                        .map(|d| {
+                            if checked {
+                                d.border_color(theme::accent().opacity(0.6)).bg(theme::accent().opacity(0.1))
+                            } else {
+                                d.border_color(theme::line()).hover(|d| d.bg(theme::panel_2()))
+                            }
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let picks = this.question_picks.entry(k.clone()).or_default();
                             if multi {
@@ -204,14 +282,22 @@ impl ChatView {
                                 .flex_shrink_0()
                                 .border_1()
                                 .map(|d| if multi { d.rounded_sm() } else { d.rounded_full() })
-                                .map(|d| if checked { d.border_color(theme::accent()).bg(theme::accent()) } else { d.border_color(theme::faint()) }),
+                                .map(|d| {
+                                    if checked {
+                                        d.border_color(theme::accent()).bg(theme::accent())
+                                    } else {
+                                        d.border_color(theme::faint())
+                                    }
+                                }),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
                                 .child(div().text_size(px(13.)).child(label.clone()))
-                                .when_some(option["description"].as_str().map(String::from), |d, desc| d.child(div().text_size(px(12.)).text_color(theme::muted()).child(desc))),
+                                .when_some(option["description"].as_str().map(String::from), |d, desc| {
+                                    d.child(div().text_size(px(12.)).text_color(theme::muted()).child(desc))
+                                }),
                         ),
                 );
             }
@@ -246,11 +332,18 @@ impl ChatView {
         .into_any_element()
     }
 
-    pub(crate) fn render_plan(&mut self, permission: &Permission, active: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_plan(
+        &mut self,
+        permission: &Permission,
+        active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let plan = permission.input.get("plan").and_then(Value::as_str).unwrap_or_default().to_string();
         let request = permission.request_id.clone();
         if self.plan_feedback.as_ref().is_none_or(|(id, _)| *id != request) {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Ce qu’il faut changer dans le plan (facultatif)"));
+            let input =
+                cx.new(|cx| InputState::new(window, cx).placeholder("Ce qu’il faut changer dans le plan (facultatif)"));
             self.plan_feedback = Some((request.clone(), input));
         }
         let feedback = self.plan_feedback.as_ref().map(|(_, i)| i.clone()).unwrap();
@@ -347,7 +440,11 @@ pub(crate) fn always_label(permission: &Permission, cwd: &str) -> String {
             && let Some(rule) = suggestion["rules"].get(0)
         {
             if let Some(content) = rule["ruleContent"].as_str() {
-                let short: String = if content.chars().count() > 40 { format!("{}…", content.chars().take(39).collect::<String>()) } else { content.to_string() };
+                let short: String = if content.chars().count() > 40 {
+                    format!("{}…", content.chars().take(39).collect::<String>())
+                } else {
+                    content.to_string()
+                };
                 return format!("Toujours autoriser « {short} »");
             }
             if let Some(tool) = rule["toolName"].as_str() {

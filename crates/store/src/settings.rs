@@ -21,7 +21,11 @@ pub struct AgentSettings {
 
 pub const PERMISSION_MODES: [(&str, &str, &str); 5] = [
     ("default", "Demander", "Claude demande avant de modifier un fichier ou de lancer une commande"),
-    ("acceptEdits", "Accepter les modifs", "Les modifications de fichiers passent sans demander ; les commandes demandent encore"),
+    (
+        "acceptEdits",
+        "Accepter les modifs",
+        "Les modifications de fichiers passent sans demander ; les commandes demandent encore",
+    ),
     ("auto", "Auto", "Claude approuve lui-même les actions courantes et ne demande que pour le reste"),
     ("plan", "Plan", "Claude explore et propose un plan, sans rien modifier"),
     ("bypassPermissions", "Tout autoriser", "Aucune confirmation : à réserver aux environnements jetables"),
@@ -37,7 +41,8 @@ fn file() -> std::path::PathBuf {
 
 impl AgentSettings {
     pub fn load() -> Self {
-        let mut settings: Self = std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut settings: Self =
+            std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         if settings.permission_mode.as_deref() == Some("bypassPermissions") {
             settings.permission_mode = None;
         }

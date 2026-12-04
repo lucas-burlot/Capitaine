@@ -4,9 +4,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -125,7 +125,13 @@ fn kind_color(kind: ChangeKind) -> Hsla {
 
 impl GitPanel {
     pub fn new(cwd: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let commit_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder(if cfg!(target_os = "macos") { "Message de commit (⌘Entrée pour commiter)" } else { "Message de commit (Ctrl+Entrée pour commiter)" }));
+        let commit_input = cx.new(|cx| {
+            TextareaState::new(window, cx).auto_grow(2, 8).placeholder(if cfg!(target_os = "macos") {
+                "Message de commit (⌘Entrée pour commiter)"
+            } else {
+                "Message de commit (Ctrl+Entrée pour commiter)"
+            })
+        });
         let subscription = cx.subscribe_in(&commit_input, window, |this, _, event: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { secondary: true, .. } = event {
                 this.commit(After::Nothing, window, cx);
@@ -223,7 +229,12 @@ impl GitPanel {
     }
 
     /// Runs a git action in the background, then shows its outcome and refreshes.
-    fn act(&mut self, label: &'static str, cx: &mut Context<Self>, action: impl FnOnce(&str) -> GitResult<String> + Send + 'static) {
+    fn act(
+        &mut self,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        action: impl FnOnce(&str) -> GitResult<String> + Send + 'static,
+    ) {
         let Some(root) = self.root() else { return };
         if self.busy.is_some() {
             return;
@@ -266,7 +277,16 @@ impl GitPanel {
 impl Render for GitPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = if self.not_a_repo {
-            div().flex().flex_col().items_center().gap_2().p_4().text_size(px(12.)).text_color(theme::muted()).child("Ce dossier n’est pas un dépôt git.").into_any_element()
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .p_4()
+                .text_size(px(12.))
+                .text_color(theme::muted())
+                .child("Ce dossier n’est pas un dépôt git.")
+                .into_any_element()
         } else if !self.loaded {
             div().flex().justify_center().p_4().child(Spinner::new()).into_any_element()
         } else {
@@ -305,7 +325,14 @@ impl Render for GitPanel {
                                     .cursor_pointer()
                                     .text_size(px(12.))
                                     .text_color(theme::muted())
-                                    .child(div().size(px(12.)).rounded_sm().border_1().border_color(theme::faint()).when(untracked, |d| d.bg(theme::accent()).border_color(theme::accent())))
+                                    .child(
+                                        div()
+                                            .size(px(12.))
+                                            .rounded_sm()
+                                            .border_1()
+                                            .border_color(theme::faint())
+                                            .when(untracked, |d| d.bg(theme::accent()).border_color(theme::accent())),
+                                    )
                                     .child("Inclure les nouveaux fichiers")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some((_, u)) = &mut this.stash_form {
@@ -318,19 +345,37 @@ impl Render for GitPanel {
                                 div()
                                     .flex()
                                     .gap_1()
-                                    .child(pill("stash-save", "Stasher", true).on_click(cx.listener(|this, _, _, cx| this.save_stash(Vec::new(), cx))))
-                                    .child(pill("stash-cancel", "Annuler", false).on_click(cx.listener(|this, _, _, cx| {
-                                        this.stash_form = None;
-                                        cx.notify();
-                                    }))),
+                                    .child(
+                                        pill("stash-save", "Stasher", true)
+                                            .on_click(cx.listener(|this, _, _, cx| this.save_stash(Vec::new(), cx))),
+                                    )
+                                    .child(pill("stash-cancel", "Annuler", false).on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.stash_form = None;
+                                            cx.notify();
+                                        },
+                                    ))),
                             ),
                     )
                 })
                 .children(self.render_section("conflicts", "Conflits", status.conflicts.clone(), Area::Conflict, cx))
                 .children(self.render_section("staged", "Indexés", status.staged.clone(), Area::Staged, cx))
                 .children(self.render_section("unstaged", "Modifications", status.unstaged.clone(), Area::Unstaged, cx))
-                .when(clean, |d| d.child(div().px_3().py_2().text_size(px(12.)).text_color(theme::faint()).child("Aucun changement.")))
-                .when(status.truncated, |d| d.child(div().px_3().py_1().text_size(px(11.)).text_color(theme::faint()).child("Liste tronquée : trop de fichiers modifiés.")))
+                .when(clean, |d| {
+                    d.child(
+                        div().px_3().py_2().text_size(px(12.)).text_color(theme::faint()).child("Aucun changement."),
+                    )
+                })
+                .when(status.truncated, |d| {
+                    d.child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_size(px(11.))
+                            .text_color(theme::faint())
+                            .child("Liste tronquée : trop de fichiers modifiés."),
+                    )
+                })
                 .children(self.render_stashes(cx))
                 .into_any_element()
         };
@@ -345,7 +390,18 @@ impl Render for GitPanel {
             .children(picker)
             .children(merge)
             .when_some(self.busy, |d, label| {
-                d.child(div().flex().items_center().gap_2().px_3().py_1().text_size(px(12.)).text_color(theme::muted()).child(Spinner::new().xsmall()).child(label))
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .text_size(px(12.))
+                        .text_color(theme::muted())
+                        .child(Spinner::new().xsmall())
+                        .child(label),
+                )
             })
             .when_some(self.message.clone(), |d, (ok, text)| {
                 d.child(
@@ -358,7 +414,13 @@ impl Render for GitPanel {
                         .rounded_md()
                         .cursor_pointer()
                         .text_size(px(12.))
-                        .map(|d| if ok { d.text_color(theme::done()).bg(theme::done().opacity(0.08)) } else { d.text_color(theme::danger_text()).bg(theme::danger().opacity(0.08)) })
+                        .map(|d| {
+                            if ok {
+                                d.text_color(theme::done()).bg(theme::done().opacity(0.08))
+                            } else {
+                                d.text_color(theme::danger_text()).bg(theme::danger().opacity(0.08))
+                            }
+                        })
                         .child(text)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.message = None;

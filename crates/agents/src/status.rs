@@ -218,7 +218,8 @@ pub fn apply(session: Option<&AgentSession>, report: &AgentReport, now: Instant)
         base.children.retain(|c| c.id != *id && !c.id.starts_with(&nested));
         return Some(base);
     };
-    let child = AgentChild { id: id.clone(), state, kind: report.kind, title: report.title.clone(), msg: report.msg.clone() };
+    let child =
+        AgentChild { id: id.clone(), state, kind: report.kind, title: report.title.clone(), msg: report.msg.clone() };
     if let Some(existing) = base.children.iter_mut().find(|c| c.id == *id) {
         *existing = child;
     } else {

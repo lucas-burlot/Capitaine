@@ -34,7 +34,11 @@ impl ChatView {
     /// rest (or not started yet) is "En attente d’une consigne", so it stays listed.
     pub fn agent_session(&self, previous: Option<&AgentSession>) -> Option<AgentSession> {
         let (state, kind, msg) = if let Some(permission) = self.permissions.first() {
-            (AgentState::Blocked, Some(if permission.is_question() { BlockKind::Question } else { BlockKind::Permission }), Some(permission.summary()))
+            (
+                AgentState::Blocked,
+                Some(if permission.is_question() { BlockKind::Question } else { BlockKind::Permission }),
+                Some(permission.summary()),
+            )
         } else if matches!(self.status, Status::Working | Status::Starting) {
             (AgentState::Working, None, None)
         } else if self.status == Status::Exited && self.error.is_some() {
@@ -48,7 +52,15 @@ impl ChatView {
             Some(p) if p.state == state && p.kind == kind => p.since,
             _ => Instant::now(),
         };
-        Some(AgentSession { app: "claude-code".into(), state, kind, msg, progress: None, since, children: self.running_subagents() })
+        Some(AgentSession {
+            app: "claude-code".into(),
+            state,
+            kind,
+            msg,
+            progress: None,
+            since,
+            children: self.running_subagents(),
+        })
     }
 
     /// The subagents still at work: one per Task / Agent call without a result.
@@ -56,8 +68,13 @@ impl ChatView {
         if !matches!(self.status, Status::Working | Status::Starting) {
             return Vec::new();
         }
-        let calls: HashMap<&str, &fold::ChatItem> =
-            self.fold.items.iter().filter(|i| matches!(&i.kind, ItemKind::Tool { name, .. } if name == "Task" || name == "Agent")).map(|i| (i.id.as_str(), i)).collect();
+        let calls: HashMap<&str, &fold::ChatItem> = self
+            .fold
+            .items
+            .iter()
+            .filter(|i| matches!(&i.kind, ItemKind::Tool { name, .. } if name == "Task" || name == "Agent"))
+            .map(|i| (i.id.as_str(), i))
+            .collect();
         let mut children = Vec::new();
         for item in self.fold.items.iter().filter(|i| calls.contains_key(i.id.as_str())) {
             let ItemKind::Tool { input, result: None, .. } = &item.kind else { continue };
@@ -69,9 +86,16 @@ impl ChatView {
             }
             // A permission asked from inside a subagent blocks that subagent.
             let waiting = self.permissions.iter().find(|perm| {
-                perm.tool_use_id.as_ref().and_then(|t| self.fold.items.iter().find(|i| &i.id == t)).and_then(|i| i.parent_id.as_ref()) == Some(&item.id)
+                perm.tool_use_id
+                    .as_ref()
+                    .and_then(|t| self.fold.items.iter().find(|i| &i.id == t))
+                    .and_then(|i| i.parent_id.as_ref())
+                    == Some(&item.id)
             });
-            let title = ["description", "subagent_type"].iter().find_map(|k| input.get(*k).and_then(Value::as_str).filter(|t| !t.trim().is_empty())).map(String::from);
+            let title = ["description", "subagent_type"]
+                .iter()
+                .find_map(|k| input.get(*k).and_then(Value::as_str).filter(|t| !t.trim().is_empty()))
+                .map(String::from);
             children.push(AgentChild {
                 id: path.join("/"),
                 state: if waiting.is_some() { AgentState::Blocked } else { AgentState::Working },

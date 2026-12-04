@@ -57,7 +57,9 @@ impl GitPanel {
         if let Some(change) = status.conflicts.first() {
             return self.open_change(change, Area::Conflict, cx);
         }
-        if let Some(change) = status.unstaged.iter().find(|c| c.kind != ChangeKind::Untracked).or(status.unstaged.first()) {
+        if let Some(change) =
+            status.unstaged.iter().find(|c| c.kind != ChangeKind::Untracked).or(status.unstaged.first())
+        {
             return self.open_change(change, Area::Unstaged, cx);
         }
         if let Some(change) = status.staged.first() {

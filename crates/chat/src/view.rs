@@ -1,12 +1,12 @@
 //! Drawing the chat: the transcript (a virtual list of blocks), tool calls, diffs, the pending
 //! permission prompts and the composer with its pickers.
 
+use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Escape, Input, InputState, Textarea};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Map, Value, json};
@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use super::fold::{ChatImage, ChatItem, ItemKind, Outcome, Tone, UserState};
 use super::images;
-use store::settings::{PERMISSION_MODES, mode_label};
 use super::tools;
 use super::{ChatView, ChatViewEvent, Permission, Status};
+use store::settings::{PERMISSION_MODES, mode_label};
 use ui::widgets::{ButtonTone, button, kbd};
 use ui::{icons, theme};
 
@@ -26,8 +26,8 @@ mod composer;
 mod permissions;
 mod transcript;
 
-pub use transcript::{blocks_of, diff_view};
 pub(crate) use composer::quote_mention;
+pub use transcript::{blocks_of, diff_view};
 use transcript::{file_edits, markdown, pre};
 
 const DENIED: &str = "L’utilisateur a refusé cette action.";
@@ -66,10 +66,12 @@ impl Render for ChatView {
         let empty = self.fold.items.is_empty();
         let working = self.status == Status::Working;
         let permissions = self.permissions.clone();
-        let cards: Vec<AnyElement> = permissions.iter().enumerate().map(|(i, p)| self.render_permission(p, i == 0, window, cx)).collect();
+        let cards: Vec<AnyElement> =
+            permissions.iter().enumerate().map(|(i, p)| self.render_permission(p, i == 0, window, cx)).collect();
         let composer = self.render_composer(window, cx);
         let exited = (self.status == Status::Exited).then(|| self.error.clone()).flatten();
-        let list = list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_block(ix, window, cx))).size_full();
+        let list =
+            list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_block(ix, window, cx))).size_full();
         let suggestions = self.suggestions(cx).len();
 
         div()
@@ -83,19 +85,27 @@ impl Render for ChatView {
             .bg(theme::bg())
             .text_color(theme::fg())
             .on_drop(cx.listener(|this, paths: &ui::drag::DraggedPaths, window, cx| {
-                let mentions: Vec<String> = paths.0.iter().map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd)))).collect();
+                let mentions: Vec<String> = paths
+                    .0
+                    .iter()
+                    .map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd))))
+                    .collect();
                 this.insert(&mentions.join(" "), window, cx);
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 // Images go along with the message; other files are mentioned.
-                let (pictures, others): (Vec<_>, Vec<_>) = paths.paths().iter().partition(|p| images::format_of_path(p).is_some());
+                let (pictures, others): (Vec<_>, Vec<_>) =
+                    paths.paths().iter().partition(|p| images::format_of_path(p).is_some());
                 let attached: Vec<_> = pictures.iter().filter_map(|p| images::from_path(p)).collect();
                 let refused = pictures.len() - attached.len();
                 this.attach(attached, cx);
                 if refused > 0 {
                     this.notice(Tone::Warning, &format!("{refused} image(s) ignorée(s) : 5 Mo au plus."), cx);
                 }
-                let mentions: Vec<String> = others.iter().map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd)))).collect();
+                let mentions: Vec<String> = others
+                    .iter()
+                    .map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd))))
+                    .collect();
                 if mentions.is_empty() {
                     this.focus(window, cx);
                 } else {
@@ -157,27 +167,47 @@ impl Render for ChatView {
             }))
             .on_action(cx.listener(|this, _: &super::FindInChat, window, cx| this.open_find(window, cx)))
             .child(self.render_status_bar())
-            .child(div().relative().flex_1().min_h_0().child(list).when(empty, |d| d.child(self.render_empty())).children(self.render_find(cx)))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .when(empty, |d| d.child(self.render_empty()))
+                    .children(self.render_find(cx)),
+            )
             // While Claude waits on you, the cards say so: no "working" line above them.
-            .when_some(self.activity.clone().or((working && self.permissions.is_empty()).then(String::new)), |d, activity| {
+            .when_some(
+                self.activity.clone().or((working && self.permissions.is_empty()).then(String::new)),
+                |d, activity| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .pb_1()
+                            .max_w(px(920.))
+                            .w_full()
+                            .mx_auto()
+                            .text_size(px(12.))
+                            .text_color(theme::muted())
+                            .child(Spinner::new().xsmall().color(theme::working()))
+                            .child(if activity.is_empty() { "Claude travaille…".to_string() } else { activity }),
+                    )
+                },
+            )
+            .when(!cards.is_empty(), |d| {
                 d.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
+                        .id("permission-cards")
+                        .max_h(relative(0.6))
+                        .overflow_y_scroll()
+                        .flex_shrink_0()
                         .px_4()
-                        .pb_1()
-                        .max_w(px(920.))
-                        .w_full()
-                        .mx_auto()
-                        .text_size(px(12.))
-                        .text_color(theme::muted())
-                        .child(Spinner::new().xsmall().color(theme::working()))
-                        .child(if activity.is_empty() { "Claude travaille…".to_string() } else { activity }),
+                        .pb_2()
+                        .child(div().max_w(px(920.)).w_full().mx_auto().flex().flex_col().gap_2().children(cards)),
                 )
-            })
-            .when(!cards.is_empty(), |d| {
-                d.child(div().id("permission-cards").max_h(relative(0.6)).overflow_y_scroll().flex_shrink_0().px_4().pb_2().child(div().max_w(px(920.)).w_full().mx_auto().flex().flex_col().gap_2().children(cards)))
             })
             .when(self.confirming_bypass, |d| d.child(self.render_bypass_confirm(cx)))
             .when_some(exited, |d, error| {
@@ -195,7 +225,10 @@ impl Render for ChatView {
                         .py_2()
                         .text_size(px(12.))
                         .child(div().flex_1().text_color(theme::danger_text()).child(error))
-                        .child(button("restart", "Relancer", ButtonTone::Secondary).on_click(cx.listener(|this, _, _, cx| this.restart(cx)))),
+                        .child(
+                            button("restart", "Relancer", ButtonTone::Secondary)
+                                .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
+                        ),
                 )
             })
             .child(composer)

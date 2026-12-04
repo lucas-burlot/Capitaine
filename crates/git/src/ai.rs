@@ -11,18 +11,50 @@ use super::{GitResult, git, inside_repo, operation_in_progress};
 const MODEL: &str = "sonnet";
 const MAX_DIFF_CHARS: usize = 60_000;
 const MAX_FILE_DIFF_CHARS: usize = 8_000;
-const LOCKFILES: [&str; 11] = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "Cargo.lock", "poetry.lock", "composer.lock", "Gemfile.lock", "go.sum", "uv.lock"];
+const LOCKFILES: [&str; 11] = [
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "bun.lock",
+    "Cargo.lock",
+    "poetry.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "go.sum",
+    "uv.lock",
+];
 
 /// Sends one prompt, returns the model's text answer.
 pub fn ask_claude(prompt: &str, system: &str, cwd: &str, timeout: Duration) -> GitResult<String> {
-    let claude = agents::cli::resolve_claude().ok_or("Claude Code est introuvable. Installe-le (https://claude.com/claude-code) puis réessaie.")?;
-    let base = ["-p", "--model", MODEL, "--output-format", "text", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", system];
+    let claude = agents::cli::resolve_claude()
+        .ok_or("Claude Code est introuvable. Installe-le (https://claude.com/claude-code) puis réessaie.")?;
+    let base = [
+        "-p",
+        "--model",
+        MODEL,
+        "--output-format",
+        "text",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--system-prompt",
+        system,
+    ];
     let attempt = |safe: bool| -> GitResult<String> {
         let mut command = Command::new(&claude.program);
         if safe {
             command.arg("--safe-mode");
         }
-        command.args(base).current_dir(cwd).env_clear().envs(claude.env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+            .args(base)
+            .current_dir(cwd)
+            .env_clear()
+            .envs(claude.env.iter().cloned())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = command.spawn().map_err(|e| format!("Impossible de lancer Claude Code : {e}"))?;
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(prompt.as_bytes());
@@ -46,7 +78,11 @@ pub fn ask_claude(prompt: &str, system: &str, cwd: &str, timeout: Duration) -> G
         }
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         let text = if stderr.trim().is_empty() { stdout } else { stderr };
-        Err(if text.trim().is_empty() { format!("Claude n’a pas répondu en {} s", timeout.as_secs()) } else { text.trim().to_string() })
+        Err(if text.trim().is_empty() {
+            format!("Claude n’a pas répondu en {} s", timeout.as_secs())
+        } else {
+            text.trim().to_string()
+        })
     };
     let result = match attempt(true) {
         // Older Claude Code without --safe-mode: same call, customizations left on.
@@ -55,7 +91,10 @@ pub fn ask_claude(prompt: &str, system: &str, cwd: &str, timeout: Duration) -> G
     };
     result.map_err(|message| {
         let lower = message.to_lowercase();
-        if ["not logged in", "please run /login", "invalid api key", "authentication", "oauth token"].iter().any(|p| lower.contains(p)) {
+        if ["not logged in", "please run /login", "invalid api key", "authentication", "oauth token"]
+            .iter()
+            .any(|p| lower.contains(p))
+        {
             "Claude Code n’est pas connecté : lance `claude` dans un terminal pour te connecter.".to_string()
         } else if lower.contains("usage limit") || lower.contains("rate limit") {
             "Limite d’utilisation de Claude atteinte : réessaie plus tard.".to_string()
@@ -72,7 +111,11 @@ fn bound_diff(diff: &str) -> String {
         let file = if i == 0 { file.to_string() } else { format!("diff --git {file}") };
         let path = file.lines().next().and_then(|l| l.split(" b/").nth(1)).unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or_default();
-        let mut chunk = if LOCKFILES.contains(&name) { format!("{}\n(lockfile mis à jour, contenu omis)\n", file.lines().next().unwrap_or_default()) } else { format!("{file}\n") };
+        let mut chunk = if LOCKFILES.contains(&name) {
+            format!("{}\n(lockfile mis à jour, contenu omis)\n", file.lines().next().unwrap_or_default())
+        } else {
+            format!("{file}\n")
+        };
         if chunk.len() > MAX_FILE_DIFF_CHARS {
             let mut cut = MAX_FILE_DIFF_CHARS;
             while !chunk.is_char_boundary(cut) {
@@ -90,14 +133,22 @@ fn bound_diff(diff: &str) -> String {
 }
 
 fn untracked_preview(repo_root: &str) -> String {
-    let paths: Vec<String> = git(repo_root, &["ls-files", "--others", "--exclude-standard", "-z"]).map(|s| s.split('\0').filter(|p| !p.is_empty()).map(String::from).collect()).unwrap_or_default();
+    let paths: Vec<String> = git(repo_root, &["ls-files", "--others", "--exclude-standard", "-z"])
+        .map(|s| s.split('\0').filter(|p| !p.is_empty()).map(String::from).collect())
+        .unwrap_or_default();
     let mut out = String::new();
     for path in paths.iter().take(30) {
         let body = inside_repo(repo_root, path)
             .ok()
             .and_then(|abs| std::fs::read(abs).ok())
             .filter(|b| b.len() < 200_000)
-            .map(|b| if b.contains(&0) { "(binaire)".to_string() } else { String::from_utf8_lossy(&b).chars().take(3000).collect() })
+            .map(|b| {
+                if b.contains(&0) {
+                    "(binaire)".to_string()
+                } else {
+                    String::from_utf8_lossy(&b).chars().take(3000).collect()
+                }
+            })
             .unwrap_or_default();
         out.push_str(&format!("\n--- nouveau fichier : {path}\n{body}\n"));
         if out.len() > 20_000 {
@@ -127,11 +178,16 @@ pub fn commit_message(repo_root: &str, all: bool) -> GitResult<String> {
     let mut stat_args = diff_args.clone();
     stat_args.push("--stat=120");
     let diff_stat = git(repo_root, &stat_args).unwrap_or_default();
-    let recent = if has_head { git(repo_root, &["log", "-n", "20", "--format=%s"]).unwrap_or_default() } else { String::new() };
+    let recent =
+        if has_head { git(repo_root, &["log", "-n", "20", "--format=%s"]).unwrap_or_default() } else { String::new() };
     let branch = git(repo_root, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
     let untracked = if all { untracked_preview(repo_root) } else { String::new() };
     if diff.trim().is_empty() && untracked.trim().is_empty() {
-        return Err(if all { "Aucun changement à décrire".into() } else { "Aucun fichier indexé à décrire".into() });
+        return Err(if all {
+            "Aucun changement à décrire".into()
+        } else {
+            "Aucun fichier indexé à décrire".into()
+        });
     }
     let recent = recent.trim();
     let convention = if recent.is_empty() {
@@ -181,7 +237,8 @@ fn has_marker(text: &str, marker: char) -> bool {
 /// Claude's proposal for one conflicted file: (content, explanation), reviewed before it's applied.
 pub fn resolve_conflict(repo_root: &str, path: &str) -> GitResult<(String, String)> {
     let abs = inside_repo(repo_root, path)?;
-    let bytes = std::fs::read(&abs).map_err(|_| "Le fichier n’existe plus dans l’arbre de travail : garde une des deux versions.".to_string())?;
+    let bytes = std::fs::read(&abs)
+        .map_err(|_| "Le fichier n’existe plus dans l’arbre de travail : garde une des deux versions.".to_string())?;
     if bytes.len() > 200_000 {
         return Err("Fichier trop volumineux pour une résolution par l’IA".into());
     }
@@ -193,16 +250,28 @@ pub fn resolve_conflict(repo_root: &str, path: &str) -> GitResult<(String, Strin
         return Err("Aucun marqueur de conflit dans ce fichier : il est peut-être déjà résolu (indexe-le).".into());
     }
     let operation = operation_in_progress(repo_root).map(|(_, label)| label);
-    let incoming = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].into_iter().find(|r| git(repo_root, &["rev-parse", "--verify", "--quiet", r]).is_some());
+    let incoming = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
+        .into_iter()
+        .find(|r| git(repo_root, &["rev-parse", "--verify", "--quiet", r]).is_some());
     let branch = git(repo_root, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
     let base = git(repo_root, &["show", &format!(":1:{path}")]);
-    let sides = incoming.and_then(|rev| git(repo_root, &["log", "--left-right", "-n", "12", "--format=%m %s", &format!("HEAD...{rev}"), "--", path])).map(|out| {
-        out.lines()
-            .filter(|l| l.len() > 2)
-            .map(|l| if l.starts_with('<') { format!("current (HEAD): {}", &l[2..]) } else { format!("incoming: {}", &l[2..]) })
-            .collect::<Vec<_>>()
-            .join("\n")
-    });
+    let sides = incoming
+        .and_then(|rev| {
+            git(repo_root, &["log", "--left-right", "-n", "12", "--format=%m %s", &format!("HEAD...{rev}"), "--", path])
+        })
+        .map(|out| {
+            out.lines()
+                .filter(|l| l.len() > 2)
+                .map(|l| {
+                    if l.starts_with('<') {
+                        format!("current (HEAD): {}", &l[2..])
+                    } else {
+                        format!("incoming: {}", &l[2..])
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
     let mut prompt = format!("File: {path}\n");
     if let Some(op) = operation {
         prompt.push_str(&format!("Operation: {op}\n"));
@@ -216,7 +285,9 @@ pub fn resolve_conflict(repo_root: &str, path: &str) -> GitResult<(String, Strin
     }
     prompt.push_str(&format!("\nFile with conflict markers:\n<conflicted>\n{marked}\n</conflicted>"));
     let answer = ask_claude(&prompt, RESOLVE_SYSTEM, repo_root, Duration::from_secs(300))?;
-    let (Some(start), Some(end)) = (answer.find("<resolved>"), answer.rfind("</resolved>")) else { return Err("Réponse de Claude illisible : réessaie.".into()) };
+    let (Some(start), Some(end)) = (answer.find("<resolved>"), answer.rfind("</resolved>")) else {
+        return Err("Réponse de Claude illisible : réessaie.".into());
+    };
     if end <= start {
         return Err("Réponse de Claude illisible : réessaie.".into());
     }
@@ -229,7 +300,10 @@ pub fn resolve_conflict(repo_root: &str, path: &str) -> GitResult<(String, Strin
     if has_marker(&content, '<') || has_marker(&content, '>') {
         return Err("Claude a laissé des marqueurs de conflit : réessaie ou résous à la main.".into());
     }
-    let explanation = answer.find("<explanation>").and_then(|s| answer[s..].find("</explanation>").map(|e| answer[s + 13..s + e].trim().to_string())).unwrap_or_default();
+    let explanation = answer
+        .find("<explanation>")
+        .and_then(|s| answer[s..].find("</explanation>").map(|e| answer[s + 13..s + e].trim().to_string()))
+        .unwrap_or_default();
     Ok((content, explanation))
 }
 

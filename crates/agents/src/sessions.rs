@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 pub use store::session::SavedAgent;
 
-
 // Claude may sit under wrappers (npx, a script…); never walk further than this.
 const MAX_DEPTH: usize = 16;
 const KEPT_SWITCHES: [&str; 2] = ["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"];
@@ -172,7 +171,12 @@ fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
         let rest = &stat[stat.rfind(')')? + 2..];
         let fields: Vec<&str> = rest.split(' ').collect();
         let args = std::fs::read(format!("/proc/{pid}/cmdline"))
-            .map(|raw| raw.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
+            .map(|raw| {
+                raw.split(|b| *b == 0)
+                    .filter(|a| !a.is_empty())
+                    .map(|a| String::from_utf8_lossy(a).into_owned())
+                    .collect()
+            })
             .unwrap_or_default();
         Some(ProcessInfo { ppid: fields.get(1)?.parse().ok()?, start: fields.get(19).map(|s| s.to_string()), args })
     })
@@ -184,12 +188,16 @@ fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
     let mut rows: HashMap<u32, (u32, Vec<String>)> = HashMap::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let mut words = line.split_whitespace();
-        let (Some(pid), Some(ppid)) = (words.next().and_then(|p| p.parse().ok()), words.next().and_then(|p| p.parse().ok())) else {
+        let (Some(pid), Some(ppid)) =
+            (words.next().and_then(|p| p.parse().ok()), words.next().and_then(|p| p.parse().ok()))
+        else {
             continue;
         };
         rows.insert(pid, (ppid, words.map(String::from).collect()));
     }
-    Some(move |pid: u32| rows.get(&pid).map(|(ppid, args)| ProcessInfo { ppid: *ppid, start: None, args: args.clone() }))
+    Some(move |pid: u32| {
+        rows.get(&pid).map(|(ppid, args)| ProcessInfo { ppid: *ppid, start: None, args: args.clone() })
+    })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -225,7 +233,11 @@ pub fn find_agents(shells: &HashMap<String, u32>) -> HashMap<String, SavedAgent>
                 // A Claude started from inside another one: the outer one is what the terminal shows.
                 let closer = found.get(*terminal).is_none_or(|(_, d)| depth < *d);
                 if closer {
-                    let agent = SavedAgent { session_id: Some(claude.session_id.clone()), cwd: claude.cwd.clone(), args: launch_options(&me.args) };
+                    let agent = SavedAgent {
+                        session_id: Some(claude.session_id.clone()),
+                        cwd: claude.cwd.clone(),
+                        args: launch_options(&me.args),
+                    };
                     found.insert((*terminal).clone(), (agent, depth));
                 }
                 break;
@@ -246,8 +258,21 @@ mod tests {
 
     #[test]
     fn keeps_launch_options() {
-        let argv = strings(&["claude", "--model", "opus", "-p", "hi", "--effort=high", "--model", "sonnet", "--dangerously-skip-permissions"]);
-        assert_eq!(launch_options(&argv), strings(&["--effort", "high", "--model", "sonnet", "--dangerously-skip-permissions"]));
+        let argv = strings(&[
+            "claude",
+            "--model",
+            "opus",
+            "-p",
+            "hi",
+            "--effort=high",
+            "--model",
+            "sonnet",
+            "--dangerously-skip-permissions",
+        ]);
+        assert_eq!(
+            launch_options(&argv),
+            strings(&["--effort", "high", "--model", "sonnet", "--dangerously-skip-permissions"])
+        );
     }
 
     #[test]

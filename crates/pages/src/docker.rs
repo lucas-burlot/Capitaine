@@ -35,7 +35,9 @@ pub struct Container {
 
 impl Container {
     pub fn belongs_to(&self, project_path: &str) -> bool {
-        self.compose_dir.as_deref().is_some_and(|d| Path::new(d).starts_with(project_path) || Path::new(project_path).starts_with(d))
+        self.compose_dir
+            .as_deref()
+            .is_some_and(|d| Path::new(d).starts_with(project_path) || Path::new(project_path).starts_with(d))
     }
 }
 
@@ -56,7 +58,10 @@ fn docker() -> Option<&'static PathBuf> {
             let fallback: Vec<PathBuf> = if cfg!(windows) {
                 vec![PathBuf::from(r"C:\Program Files\Docker\Docker\resources\bin")]
             } else {
-                ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/Applications/Docker.app/Contents/Resources/bin"].iter().map(PathBuf::from).collect()
+                ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/Applications/Docker.app/Contents/Resources/bin"]
+                    .iter()
+                    .map(PathBuf::from)
+                    .collect()
             };
             std::env::split_paths(&path).chain(fallback).map(|d| d.join(name)).find(|p| p.is_file())
         })
@@ -133,7 +138,8 @@ pub fn list() -> ListResult {
                     if id.is_empty() {
                         return None;
                     }
-                    let state = optional("state").unwrap_or_else(|| if status.starts_with("Up") { "running".into() } else { "exited".into() });
+                    let state = optional("state")
+                        .unwrap_or_else(|| if status.starts_with("Up") { "running".into() } else { "exited".into() });
                     Some(Container {
                         id,
                         name: text("name").split(',').next().unwrap_or_default().to_string(),
@@ -171,7 +177,10 @@ pub fn logs(id: &str, tail: usize) -> Result<String, String> {
         return Err("Identifiant de conteneur invalide".into());
     }
     let cli = docker().ok_or("La commande docker est introuvable.")?;
-    let out = Command::new(cli).args(["logs", "--tail", &tail.clamp(1, 2000).to_string(), id]).output().map_err(|e| e.to_string())?;
+    let out = Command::new(cli)
+        .args(["logs", "--tail", &tail.clamp(1, 2000).to_string(), id])
+        .output()
+        .map_err(|e| e.to_string())?;
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
     Ok(ui::text::strip_ansi(&text))
@@ -180,12 +189,18 @@ pub fn logs(id: &str, tail: usize) -> Result<String, String> {
 /// What to type in a terminal to get a shell inside a running container: bash when the image has
 /// it, sh otherwise.
 pub fn shell_command(name: &str) -> Option<String> {
-    let valid = !name.is_empty() && name.chars().next()?.is_ascii_alphanumeric() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    let valid = !name.is_empty()
+        && name.chars().next()?.is_ascii_alphanumeric()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
     if !valid {
         return None;
     }
     let cli = docker()?.to_string_lossy().into_owned();
-    let cli = if cli.chars().all(|c| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c)) { cli } else { format!("'{}'", cli.replace('\'', r"'\''")) };
+    let cli = if cli.chars().all(|c| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c)) {
+        cli
+    } else {
+        format!("'{}'", cli.replace('\'', r"'\''"))
+    };
     Some(format!("{cli} exec -it {name} sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'"))
 }
 
@@ -196,7 +211,13 @@ mod tests {
     #[test]
     fn parses_ports() {
         let ports = parse_ports("0.0.0.0:3003->3000/tcp, [::]:3003->3000/tcp, 9000/tcp");
-        assert_eq!(ports, vec![Port { host: Some(3003), container: 3000, protocol: "tcp".into() }, Port { host: None, container: 9000, protocol: "tcp".into() }]);
+        assert_eq!(
+            ports,
+            vec![
+                Port { host: Some(3003), container: 3000, protocol: "tcp".into() },
+                Port { host: None, container: 9000, protocol: "tcp".into() }
+            ]
+        );
         assert!(shell_command("bad name").is_none());
     }
 }

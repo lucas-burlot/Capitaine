@@ -85,16 +85,24 @@ impl ChatView {
             let _ = this.update(cx, |this, cx| {
                 match answer {
                     Ok(init) => {
-                        this.status = if was_working || this.fold.has_queued() { Status::Working } else { Status::Ready };
+                        this.status =
+                            if was_working || this.fold.has_queued() { Status::Working } else { Status::Ready };
                         this.commands = parse_commands(&init["commands"]);
                         this.models = parse_models(&init["models"]);
-                        this.capabilities = init["capabilities"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+                        this.capabilities = init["capabilities"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                            .unwrap_or_default();
                         // Claude re-asks what was pending when it was restarted.
                         for request in init["pending_permission_requests"].as_array().cloned().unwrap_or_default() {
                             this.add_permission(&request);
                         }
                         if init["account"]["tokenSource"] == "none" && init["account"]["apiKeySource"].is_null() {
-                            this.notice(Tone::Error, "Claude Code n’est pas connecté. Bascule ce chat en terminal et lance /login.", cx);
+                            this.notice(
+                                Tone::Error,
+                                "Claude Code n’est pas connecté. Bascule ce chat en terminal et lance /login.",
+                                cx,
+                            );
                         }
                     }
                     Err(error) => {
@@ -186,7 +194,11 @@ impl ChatView {
             self.turn_over();
         }
         if signals.auth_failed {
-            self.notice(Tone::Error, "Claude Code n’est pas connecté. Bascule ce chat en terminal et lance /login.", cx);
+            self.notice(
+                Tone::Error,
+                "Claude Code n’est pas connecté. Bascule ce chat en terminal et lance /login.",
+                cx,
+            );
         }
         if before != (self.status, self.permissions.len()) || self.status == Status::Working {
             cx.emit(ChatViewEvent::StatusChanged);
@@ -223,7 +235,12 @@ impl ChatView {
     }
 
     /// Sends a control request once Claude runs, and hands its answer to `then`.
-    pub(super) fn control(&mut self, request: Value, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, Result<Value, String>, &mut Context<Self>) + 'static) {
+    pub(super) fn control(
+        &mut self,
+        request: Value,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Result<Value, String>, &mut Context<Self>) + 'static,
+    ) {
         if self.process.is_none() {
             self.ensure_started(cx);
         }
@@ -255,7 +272,10 @@ impl ChatView {
         };
         self.control(request, cx, |this, answer, cx| match answer {
             Ok(answer) => {
-                let cancelled: Vec<String> = answer["cancelled"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+                let cancelled: Vec<String> = answer["cancelled"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                    .unwrap_or_default();
                 if cancelled.is_empty() {
                     return;
                 }
@@ -314,7 +334,10 @@ pub(super) fn parse_models(raw: &Value) -> Vec<ModelInfo> {
                     Some(ModelInfo {
                         display_name: e["displayName"].as_str().map(String::from).unwrap_or_else(|| value.clone()),
                         value,
-                        effort_levels: e["supportedEffortLevels"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default(),
+                        effort_levels: e["supportedEffortLevels"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                            .unwrap_or_default(),
                     })
                 })
                 .collect()

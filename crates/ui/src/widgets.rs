@@ -66,8 +66,14 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Bu
         .font_weight(FontWeight::MEDIUM)
         .map(|d| match tone {
             ButtonTone::Primary => d.bg(theme::accent()).text_color(theme::bg()).hover(|d| d.bg(theme::accent_hover())),
-            ButtonTone::Danger => d.border_1().border_color(theme::line()).text_color(theme::danger_text()).hover(|d| d.bg(theme::danger().opacity(0.1))),
-            ButtonTone::Secondary => d.border_1().border_color(theme::line()).text_color(theme::fg()).hover(|d| d.bg(theme::panel_2())),
+            ButtonTone::Danger => d
+                .border_1()
+                .border_color(theme::line())
+                .text_color(theme::danger_text())
+                .hover(|d| d.bg(theme::danger().opacity(0.1))),
+            ButtonTone::Secondary => {
+                d.border_1().border_color(theme::line()).text_color(theme::fg()).hover(|d| d.bg(theme::panel_2()))
+            }
         })
         .child(label.into())
 }
@@ -84,12 +90,25 @@ pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, accent: bo
         .rounded_md()
         .cursor_pointer()
         .text_size(px(12.))
-        .map(|d| if accent { d.bg(theme::accent().opacity(0.15)).text_color(theme::accent()).hover(|d| d.bg(theme::accent().opacity(0.25))) } else { d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg())) })
+        .map(|d| {
+            if accent {
+                d.bg(theme::accent().opacity(0.15))
+                    .text_color(theme::accent())
+                    .hover(|d| d.bg(theme::accent().opacity(0.25)))
+            } else {
+                d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+            }
+        })
         .child(label.into())
 }
 
 /// A large button with an icon, where the window is empty ("Nouvel agent", "Ajouter un projet").
-pub fn large_button(id: impl Into<ElementId>, icon: &'static str, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
+pub fn large_button(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -112,6 +131,8 @@ pub fn kbd(text: &'static str, on_accent: bool) -> Div {
         .rounded_sm()
         .px_1()
         .text_size(px(11.))
-        .map(|d| if on_accent { d.bg(theme::bg().opacity(0.15)) } else { d.bg(theme::panel_2()).text_color(theme::faint()) })
+        .map(|d| {
+            if on_accent { d.bg(theme::bg().opacity(0.15)) } else { d.bg(theme::panel_2()).text_color(theme::faint()) }
+        })
         .child(text)
 }

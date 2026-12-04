@@ -4,32 +4,32 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use agents::status::{self as agent_status, AgentMessage, AgentSession, AgentState, BlockKind};
+use crate::{actions::*, notifications};
 use agents::sessions::{self as claude_sessions, SavedAgent};
+use agents::status::{self as agent_status, AgentMessage, AgentSession, AgentState, BlockKind};
+use chat::{ChatOptions, ChatView, ChatViewEvent};
 use files::editor::{EditorEvent, EditorView};
 use files::explorer::{ExplorerEvent, FileExplorer};
 use files::search::{FileSearch, SearchEvent};
 use git::BranchInfo;
-use pages::{ClaudeConfigPage, DockerPage, PageEvent, UsageFooter};
 use git_ui::diff_view::{DiffRequest, DiffView, DiffViewEvent};
 use git_ui::panel::{GitPanel, GitPanelEvent};
+use pages::{ClaudeConfigPage, DockerPage, PageEvent, UsageFooter};
 use store::layout::{self, LayoutNode, SplitDirection};
 use store::projects::{Project, ProjectStore};
 use store::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
 use store::settings::AgentSettings;
-use chat::{ChatOptions, ChatView, ChatViewEvent};
 use store::ui_state::{UiState, WindowPlace};
 use terminal::view::{TerminalView, TerminalViewEvent};
 use terminal::{GridSize, StartOptions};
-use crate::{actions::*, notifications};
 use ui::widgets::{icon_button, large_button};
 use ui::{icons, theme};
 
@@ -118,7 +118,16 @@ struct DraggedProject {
 
 impl Render for DraggedProject {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px_2().py_1().rounded_md().bg(theme::panel_2()).border_1().border_color(theme::accent().opacity(0.5)).text_size(px(13.)).text_color(theme::fg()).child(self.name.clone())
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(theme::panel_2())
+            .border_1()
+            .border_color(theme::accent().opacity(0.5))
+            .text_size(px(13.))
+            .text_color(theme::fg())
+            .child(self.name.clone())
     }
 }
 
@@ -199,7 +208,13 @@ fn place_of(bounds: WindowBounds) -> WindowPlace {
         WindowBounds::Windowed(b) => (b, false),
         WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (b, true),
     };
-    WindowPlace { x: f32::from(b.origin.x), y: f32::from(b.origin.y), width: f32::from(b.size.width), height: f32::from(b.size.height), maximized }
+    WindowPlace {
+        x: f32::from(b.origin.x),
+        y: f32::from(b.origin.y),
+        width: f32::from(b.size.width),
+        height: f32::from(b.size.height),
+        maximized,
+    }
 }
 
 const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
@@ -261,8 +276,12 @@ pub enum PaneStart {
 
 impl Pane {
     pub fn label(&self) -> String {
-        let fallback = if self.view.is_chat() { format!("Claude {}", self.number) } else { format!("Terminal {}", self.number) };
-        self.custom_title.clone().or_else(|| self.shell_title.as_deref().map(clean_shell_title).filter(|t| !t.is_empty())).unwrap_or(fallback)
+        let fallback =
+            if self.view.is_chat() { format!("Claude {}", self.number) } else { format!("Terminal {}", self.number) };
+        self.custom_title
+            .clone()
+            .or_else(|| self.shell_title.as_deref().map(clean_shell_title).filter(|t| !t.is_empty()))
+            .unwrap_or(fallback)
     }
 }
 
@@ -344,13 +363,19 @@ impl Workspace {
         }));
         this._tasks.push(cx.spawn(async move |this, cx| {
             loop {
-                let Ok(paths) = this.update(cx, |this, _| this.projects.list().iter().map(|p| (p.id.clone(), p.path.clone())).collect::<Vec<_>>())
-                else {
+                let Ok(paths) = this.update(cx, |this, _| {
+                    this.projects.list().iter().map(|p| (p.id.clone(), p.path.clone())).collect::<Vec<_>>()
+                }) else {
                     break;
                 };
                 let branches = cx
                     .background_executor()
-                    .spawn(async move { paths.into_iter().filter_map(|(id, path)| git::branch_info(&path).map(|b| (id, b))).collect::<HashMap<_, _>>() })
+                    .spawn(async move {
+                        paths
+                            .into_iter()
+                            .filter_map(|(id, path)| git::branch_info(&path).map(|b| (id, b)))
+                            .collect::<HashMap<_, _>>()
+                    })
                     .await;
                 if this
                     .update(cx, |this, cx| {
@@ -388,7 +413,9 @@ impl Render for Workspace {
         }
         let page = self.page.and_then(|page| self.render_page(page, window, cx));
         let content = match (&project, tab) {
-            (Some(_), _) if page.is_some() => div().flex().flex_col().flex_1().min_w_0().h_full().children(page).into_any_element(),
+            (Some(_), _) if page.is_some() => {
+                div().flex().flex_col().flex_1().min_w_0().h_full().children(page).into_any_element()
+            }
             (Some(project), Some((tab_id, layout))) => {
                 let tab = self.tabs.get(&tab_id).expect("current tab");
                 let body = match (&tab.diff, &tab.editor) {
@@ -419,8 +446,13 @@ impl Render for Workspace {
         };
 
         let right = self.render_right_panel(window, cx);
-        let title = project.as_ref().map(|p| format!("{} — {}", p.name, store::paths::tildify(&p.path))).unwrap_or_default();
-        window.set_window_title(&if title.is_empty() { "Capitaine".to_string() } else { format!("{title} · Capitaine") });
+        let title =
+            project.as_ref().map(|p| format!("{} — {}", p.name, store::paths::tildify(&p.path))).unwrap_or_default();
+        window.set_window_title(&if title.is_empty() {
+            "Capitaine".to_string()
+        } else {
+            format!("{title} · Capitaine")
+        });
 
         div()
             .id("workspace")
@@ -443,7 +475,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_right_panel))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_toggle_preview))
-            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.update_card.update(cx, |card, cx| card.check_on_demand(cx))))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| {
+                this.update_card.update(cx, |card, cx| card.check_on_demand(cx))
+            }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 let window_width = |_: &MouseMoveEvent| window.viewport_size().width;
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -476,14 +510,17 @@ impl Render for Workspace {
                     }
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                if this.resizing_sidebar || this.resizing_right || this.divider_drag.is_some() {
-                    this.resizing_right = false;
-                    this.resizing_sidebar = false;
-                    this.divider_drag = None;
-                    this.schedule_save(cx);
-                }
-            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.resizing_sidebar || this.resizing_right || this.divider_drag.is_some() {
+                        this.resizing_right = false;
+                        this.resizing_sidebar = false;
+                        this.divider_drag = None;
+                        this.schedule_save(cx);
+                    }
+                }),
+            )
             .flex()
             .flex_col()
             .size_full()
@@ -497,12 +534,20 @@ impl Render for Workspace {
                         .gap_2()
                         .child(icons::logo().size(px(16.)))
                         .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Capitaine"))
-                        .when_some(project, |this, p| this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name)))
+                        .when_some(project, |this, p| {
+                            this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name))
+                        })
                         .child({
                             let open = self.sidebar_open;
-                            icon_button("toggle-sidebar", "panel-left", if open { "Masquer la barre latérale" } else { "Afficher la barre latérale" })
-                                .when(!open, |d| d.text_color(theme::accent()))
-                                .on_click(cx.listener(|this, _, window, cx| this.on_toggle_sidebar(&ToggleSidebar, window, cx)))
+                            icon_button(
+                                "toggle-sidebar",
+                                "panel-left",
+                                if open { "Masquer la barre latérale" } else { "Afficher la barre latérale" },
+                            )
+                            .when(!open, |d| d.text_color(theme::accent()))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.on_toggle_sidebar(&ToggleSidebar, window, cx)),
+                            )
                         })
                         // Linux and Windows have no menu bar: the app's menus are behind ⋯.
                         .when(!cfg!(target_os = "macos"), |this| this.child(self.render_app_menu())),
@@ -522,4 +567,3 @@ impl Render for Workspace {
             .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
     }
 }
-
