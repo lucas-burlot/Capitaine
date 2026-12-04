@@ -38,6 +38,8 @@ private = { ignore = true }
 # The same crate in two versions only warns: it happens through GPUI's dependencies.
 multiple-versions = "warn"
 wildcards = "deny"
+# Our own crates depend on each other by path, without a version: fine, they are never published.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
