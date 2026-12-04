@@ -2064,7 +2064,14 @@ impl Workspace {
                     })
                     .child(icon_button("new-terminal", "plus", "Nouveau terminal").on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
                     .child(icon_button("split-right", "columns-2", "Diviser à droite").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Row, window, cx))))
-                    .child(icon_button("split-down", "rows-2", "Diviser en bas").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Column, window, cx)))),
+                    .child(icon_button("split-down", "rows-2", "Diviser en bas").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Column, window, cx))))
+                    .child(div().mx_1().h(px(16.)).w(px(1.)).bg(theme::line()))
+                    .child({
+                        let open = self.right_open;
+                        icon_button("toggle-right", if open { "panel-right-close" } else { "panel-right-open" }, if open { "Masquer l’explorateur et Git" } else { "Afficher l’explorateur et Git" })
+                            .when(open, |d| d.text_color(theme::accent()))
+                            .on_click(cx.listener(|this, _, window, cx| this.on_toggle_right_panel(&ToggleRightPanel, window, cx)))
+                    }),
             )
     }
 
@@ -2566,6 +2573,12 @@ impl Render for Workspace {
                         .child(icons::logo().size(px(16.)))
                         .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Capitaine"))
                         .when_some(project, |this, p| this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name)))
+                        .child({
+                            let open = self.sidebar_open;
+                            icon_button("toggle-sidebar", "panel-left", if open { "Masquer la barre latérale" } else { "Afficher la barre latérale" })
+                                .when(!open, |d| d.text_color(theme::accent()))
+                                .on_click(cx.listener(|this, _, window, cx| this.on_toggle_sidebar(&ToggleSidebar, window, cx)))
+                        })
                         // Linux and Windows have no menu bar: the app's menus are behind ⋯.
                         .when(!cfg!(target_os = "macos"), |this| this.child(self.render_app_menu())),
                 ),

@@ -35,7 +35,7 @@ pub struct WindowPlace {
 
 impl Default for UiState {
     fn default() -> Self {
-        Self { sidebar_open: true, sidebar_width: 240., right_open: false, right_width: 320., right_view: "files".into(), window: None, blame: true, git_tree: true, merge_fast_forward: false }
+        Self { sidebar_open: true, sidebar_width: 240., right_open: true, right_width: 320., right_view: "files".into(), window: None, blame: true, git_tree: true, merge_fast_forward: false }
     }
 }
 
