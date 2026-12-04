@@ -14,6 +14,9 @@ use gpui_kit::*;
 
 use crate::agent_status::{self, AgentMessage, AgentSession, AgentState, BlockKind};
 use crate::claude_sessions::{self, SavedAgent};
+use crate::editor::{EditorEvent, EditorView};
+use crate::files::explorer::{ExplorerEvent, FileExplorer};
+use crate::files::search::{FileSearch, SearchEvent};
 use crate::git::BranchInfo;
 use crate::git::diff_view::{DiffRequest, DiffView, DiffViewEvent};
 use crate::git::panel::{GitPanel, GitPanelEvent};
@@ -51,6 +54,14 @@ pub struct Tab {
     pub custom_title: Option<String>,
     /// A diff tab shows this instead of terminals (its layout holds one placeholder pane).
     pub diff: Option<Entity<DiffView>>,
+    /// An editor tab: one file.
+    pub editor: Option<Entity<EditorView>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RightView {
+    Files,
+    Git,
 }
 
 #[derive(Clone, PartialEq)]
@@ -97,6 +108,11 @@ pub struct Workspace {
     resizing_right: bool,
     /// One Git panel per project, made the first time it's shown.
     git_panels: HashMap<String, (Entity<GitPanel>, Subscription)>,
+    right_view: RightView,
+    explorers: HashMap<String, (Entity<FileExplorer>, Subscription)>,
+    search: Option<(String, Entity<FileSearch>, Subscription)>,
+    search_open: bool,
+    editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
     /// Bounds of each split container from its last paint, keyed by tab id and path.
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<(String, Vec<usize>), Bounds<Pixels>>>>,
@@ -194,6 +210,11 @@ impl Workspace {
             right_width: px(320.),
             resizing_right: false,
             git_panels: HashMap::new(),
+            right_view: RightView::Files,
+            explorers: HashMap::new(),
+            search: None,
+            search_open: false,
+            editor_subscriptions: HashMap::new(),
             divider_drag: None,
             split_bounds: Default::default(),
             restored: HashMap::new(),
@@ -434,7 +455,7 @@ impl Workspace {
         let pane_id = self.create_pane(project_id, &tab_id, None, start, window, cx);
         self.tabs.insert(
             tab_id.clone(),
-            Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&pane_id), active_pane: pane_id, custom_title: None, diff: None },
+            Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&pane_id), active_pane: pane_id, custom_title: None, diff: None, editor: None },
         );
         self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
         self.active_tab.insert(project_id.to_string(), Some(tab_id));
@@ -452,8 +473,32 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Closes a tab; an editor with unsaved changes asks first.
+    fn request_close_tab(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.tabs.get(tab_id).and_then(|t| t.editor.clone());
+        let Some(editor) = editor.filter(|e| e.read(cx).dirty) else { return self.close_tab(tab_id, window, cx) };
+        let name = editor.read(cx).name();
+        let answer = window.prompt(PromptLevel::Warning, &format!("Enregistrer les modifications de « {name} » ?"), Some("Sinon, elles seront perdues."), &["Enregistrer", "Ne pas enregistrer", "Annuler"], cx);
+        let id = tab_id.to_string();
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(choice) = answer.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| match choice {
+                0 => {
+                    editor.update(cx, |e, cx| e.save(cx));
+                    if !editor.read(cx).dirty {
+                        this.close_tab(&id, window, cx);
+                    }
+                }
+                1 => this.close_tab(&id, window, cx),
+                _ => {}
+            });
+        })
+        .detach();
+    }
+
     fn close_tab(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.remove(tab_id) else { return };
+        self.editor_subscriptions.remove(tab_id);
         self.diff_subscriptions.remove(tab_id);
         for pane_id in tab.layout.pane_ids() {
             self.drop_pane(&pane_id);
@@ -503,6 +548,10 @@ impl Workspace {
     }
 
     fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.current_tab().and_then(|t| t.editor.clone()) {
+            window.defer(cx, move |window, cx| editor.update(cx, |e, cx| e.focus(window, cx)));
+            return;
+        }
         let Some(pane_id) = self.current_tab().map(|t| t.active_pane.clone()) else {
             window.focus(&self.focus, cx);
             return;
@@ -535,7 +584,7 @@ impl Workspace {
     }
 
     fn split_with(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.current_tab().filter(|t| t.diff.is_none()) else { return };
+        let Some(tab) = self.current_tab().filter(|t| t.diff.is_none() && t.editor.is_none()) else { return };
         let (tab_id, project_id, target) = (tab.id.clone(), tab.project_id.clone(), tab.active_pane.clone());
         let pane_id = self.create_pane(&project_id, &tab_id, None, PaneStart::Shell(startup), window, cx);
         if let Some(tab) = self.tabs.get_mut(&tab_id) {
@@ -685,7 +734,16 @@ impl Workspace {
             let order = ws.tab_order.get(&project_id).cloned().unwrap_or_default();
             for tab_id in order {
                 let Some(tab) = ws.tabs.get(&tab_id) else { continue };
-                if tab.kind != "terminal" || !known.contains(&tab.project_id) {
+                if !known.contains(&tab.project_id) {
+                    continue;
+                }
+                if tab.kind == "editor" {
+                    if let Some(path) = tab.file_path.as_ref().filter(|p| std::path::Path::new(p).is_file()) {
+                        self.add_editor_tab(&tab.project_id, Some(tab_id.clone()), std::path::PathBuf::from(path), window, cx);
+                    }
+                    continue;
+                }
+                if tab.kind != "terminal" {
                     continue;
                 }
                 let mut layout = tab.layout.clone();
@@ -707,7 +765,7 @@ impl Workspace {
                     self.create_pane(&tab.project_id, &tab_id, Some(id.clone()), PaneStart::Shell(None), window, cx);
                 }
                 let active_pane = if ids.contains(&tab.active_pane_id) { tab.active_pane_id.clone() } else { ids[0].clone() };
-                self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: tab.project_id.clone(), layout, active_pane, custom_title: tab.custom_title.clone(), diff: None });
+                self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: tab.project_id.clone(), layout, active_pane, custom_title: tab.custom_title.clone(), diff: None, editor: None });
                 self.tab_order.entry(tab.project_id.clone()).or_default().push(tab_id.clone());
             }
             let active = ws.active_tab_by_project.get(&project_id).cloned().flatten().filter(|t| self.tabs.contains_key(t));
@@ -759,8 +817,8 @@ impl Workspace {
                 SavedTab {
                     id: tab.id.clone(),
                     project_id: tab.project_id.clone(),
-                    kind: "terminal".into(),
-                    file_path: None,
+                    kind: if tab.editor.is_some() { "editor" } else { "terminal" }.into(),
+                    file_path: tab.editor.as_ref().map(|e| e.read(cx).path.to_string_lossy().into_owned()),
                     layout: tab.layout.clone(),
                     active_pane_id: tab.active_pane.clone(),
                     custom_title: tab.custom_title.clone(),
@@ -853,9 +911,37 @@ impl Workspace {
         }
     }
 
-    /// Shows or hides the right panel.
+    /// Shows the file explorer in the right panel.
+    pub fn show_files(&mut self, cx: &mut Context<Self>) {
+        self.right_open = true;
+        self.right_view = RightView::Files;
+        cx.notify();
+    }
+
+    /// Opens a file of the active project, by project-relative path (the screenshot tool).
+    pub fn open_project_file(&mut self, rel: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project().cloned() else { return };
+        let path = std::path::Path::new(&project.path).join(rel);
+        self.open_file(&project.id, path.clone(), window, cx);
+        if let Some((explorer, _)) = self.explorers.get(&project.id) {
+            explorer.update(cx, |e, cx| e.reveal(&path, cx));
+        }
+    }
+
+    /// Opens the file search, with `query` typed (the screenshot tool).
+    pub fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_find_file(&FindFile, window, cx);
+    }
+
+    /// The editor in the active tab, if it is one.
+    pub fn active_editor(&self) -> Option<Entity<EditorView>> {
+        self.current_tab().and_then(|t| t.editor.clone())
+    }
+
+    /// Shows or hides the right panel, on its Git view.
     pub fn set_right_panel(&mut self, open: bool, cx: &mut Context<Self>) {
         self.right_open = open;
+        self.right_view = RightView::Git;
         cx.notify();
     }
 
@@ -958,6 +1044,9 @@ impl Workspace {
     }
 
     fn on_close(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.current_tab().filter(|t| t.editor.is_some() || t.diff.is_some()).map(|t| t.id.clone()) {
+            return self.request_close_tab(&tab, window, cx);
+        }
         if let Some(pane) = self.current_tab().map(|t| t.active_pane.clone()) {
             self.close_pane(&pane, window, cx);
         }
@@ -1061,24 +1150,160 @@ impl Workspace {
             this.close_tab(&tab, window, cx);
         });
         self.diff_subscriptions.insert(tab_id.clone(), subscription);
-        self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&tab_id), active_pane: tab_id.clone(), custom_title: None, diff: Some(view) });
+        self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&tab_id), active_pane: tab_id.clone(), custom_title: None, diff: Some(view), editor: None });
         self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
         self.select_tab(&tab_id, window, cx);
+    }
+
+    fn explorer(&mut self, project_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<FileExplorer>> {
+        if let Some((explorer, _)) = self.explorers.get(project_id) {
+            return Some(explorer.clone());
+        }
+        let path = self.projects.get(project_id)?.path.clone();
+        let explorer = cx.new(|cx| FileExplorer::new(std::path::PathBuf::from(path), cx));
+        let id = project_id.to_string();
+        let subscription = cx.subscribe_in(&explorer, window, move |this, _, event: &ExplorerEvent, window, cx| match event {
+            ExplorerEvent::OpenFile(path) => this.open_file(&id, path.clone(), window, cx),
+            ExplorerEvent::Moved { from, to } => this.files_moved(from, to.as_deref(), window, cx),
+        });
+        self.explorers.insert(project_id.to_string(), (explorer.clone(), subscription));
+        Some(explorer)
+    }
+
+    /// Opens a file in an editor tab, or brings its tab forward.
+    pub fn open_file(&mut self, project_id: &str, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let existing = self.tab_order.get(project_id).into_iter().flatten().find(|id| self.tabs.get(*id).and_then(|t| t.editor.as_ref()).is_some_and(|e| e.read(cx).path == path)).cloned();
+        let tab_id = match existing {
+            Some(id) => id,
+            None => self.add_editor_tab(project_id, None, path, window, cx),
+        };
+        self.select_tab(&tab_id, window, cx);
+    }
+
+    fn add_editor_tab(&mut self, project_id: &str, tab_id: Option<String>, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) -> String {
+        let tab_id = tab_id.unwrap_or_else(new_id);
+        let editor = cx.new(|cx| EditorView::new(path, window, cx));
+        let subscription = cx.subscribe_in(&editor, window, |_, _, event: &EditorEvent, _, cx| match event {
+            EditorEvent::DirtyChanged => cx.notify(),
+            EditorEvent::Focused => {}
+        });
+        self.editor_subscriptions.insert(tab_id.clone(), subscription);
+        self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&tab_id), active_pane: tab_id.clone(), custom_title: None, diff: None, editor: Some(editor) });
+        let order = self.tab_order.entry(project_id.to_string()).or_default();
+        if !order.contains(&tab_id) {
+            order.push(tab_id.clone());
+        }
+        self.schedule_save(cx);
+        tab_id
+    }
+
+    /// A file or folder was renamed or trashed: its editor tabs (and those of files inside) follow.
+    fn files_moved(&mut self, from: &std::path::Path, to: Option<&std::path::Path>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut closing = Vec::new();
+        for tab in self.tabs.values() {
+            let Some(editor) = &tab.editor else { continue };
+            let path = editor.read(cx).path.clone();
+            let Ok(rest) = path.strip_prefix(from) else { continue };
+            match to {
+                Some(to) => {
+                    let next = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
+                    editor.update(cx, |e, cx| e.set_path(next, cx));
+                }
+                None => closing.push(tab.id.clone()),
+            }
+        }
+        for id in closing {
+            self.close_tab(&id, window, cx);
+        }
+        self.schedule_save(cx);
+    }
+
+    fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project().cloned() else { return };
+        if self.search.as_ref().is_some_and(|(id, _, _)| *id == project.id) {
+            let (_, search, _) = self.search.as_ref().unwrap();
+            let search = search.clone();
+            search.update(cx, |s, cx| s.reset(window, cx));
+            search.update(cx, |s, cx| s.focus(window, cx));
+            self.search_open = true;
+            cx.notify();
+            return;
+        }
+        let search = cx.new(|cx| FileSearch::new(project.path.clone(), window, cx));
+        let id = project.id.clone();
+        let subscription = cx.subscribe_in(&search, window, move |this, _, event: &SearchEvent, window, cx| {
+            this.search_open = false;
+            if let SearchEvent::Open(path) = event {
+                this.open_file(&id, path.clone(), window, cx);
+            } else {
+                this.focus_active_pane(window, cx);
+            }
+            cx.notify();
+        });
+        search.update(cx, |s, cx| s.focus(window, cx));
+        self.search = Some((project.id, search, subscription));
+        self.search_open = true;
+        cx.notify();
+    }
+
+    fn on_toggle_preview(&mut self, _: &TogglePreview, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.current_tab().and_then(|t| t.editor.clone()) {
+            editor.update(cx, |e, cx| e.toggle_preview(cx));
+        }
     }
 
     fn render_right_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = self.right_open;
         let project = self.active_project.clone();
-        // Panels not shown stop polling git.
+        let view = self.right_view;
+        // Panels not shown stop polling.
         for (id, (panel, _)) in &self.git_panels {
-            let visible = open && project.as_deref() == Some(id.as_str());
+            let visible = open && view == RightView::Git && project.as_deref() == Some(id.as_str());
             panel.update(cx, |panel, cx| panel.set_visible(visible, cx));
+        }
+        for (id, (explorer, _)) in &self.explorers {
+            let visible = open && view == RightView::Files && project.as_deref() == Some(id.as_str());
+            explorer.update(cx, |explorer, cx| explorer.set_visible(visible, cx));
         }
         if !open {
             return None;
         }
-        let panel = self.git_panel(&project?, window, cx)?;
-        panel.update(cx, |panel, cx| panel.set_visible(true, cx));
+        let project = project?;
+        let panel: AnyElement = match view {
+            RightView::Git => {
+                let panel = self.git_panel(&project, window, cx)?;
+                panel.update(cx, |panel, cx| panel.set_visible(true, cx));
+                panel.into_any_element()
+            }
+            RightView::Files => {
+                let explorer = self.explorer(&project, window, cx)?;
+                explorer.update(cx, |explorer, cx| explorer.set_visible(true, cx));
+                explorer.into_any_element()
+            }
+        };
+        let tab = |id: &'static str, icon: &'static str, label: &'static str, which: RightView, cx: &mut Context<Self>| {
+            let active = view == which;
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_1()
+                .px_1p5()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .text_size(px(12.))
+                .when(active, |d| d.bg(theme::panel_2()).text_color(theme::accent()))
+                .when(!active, |d| d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg())))
+                .child(icons::icon(icon).size(px(13.)).text_color(if active { theme::accent() } else { theme::muted() }))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.right_view = which;
+                    cx.notify();
+                }))
+        };
+        let files_tab = tab("right-files", "folder-open", "Fichiers", RightView::Files, cx);
+        let git_tab = tab("right-git", "git-branch", "Git", RightView::Git, cx);
         Some(
             div()
                 .relative()
@@ -1100,20 +1325,8 @@ impl Workspace {
                         .px_2()
                         .border_b_1()
                         .border_color(theme::line())
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .px_1p5()
-                                .py_1()
-                                .rounded_md()
-                                .bg(theme::panel_2())
-                                .text_size(px(12.))
-                                .text_color(theme::accent())
-                                .child(icons::icon("git-branch").size(px(13.)).text_color(theme::accent()))
-                                .child("Git"),
-                        )
+                        .child(files_tab)
+                        .child(git_tab)
                         .child(div().flex_1())
                         .child(icon_button("close-right", "close", "Fermer le panneau").on_click(cx.listener(|this, _, _, cx| {
                             this.right_open = false;
@@ -1467,10 +1680,15 @@ impl Workspace {
     fn render_tab(&self, tab: &Tab, active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ids = tab.layout.pane_ids();
         let panes: Vec<&Pane> = ids.iter().filter_map(|id| self.panes.get(id)).collect();
-        let title = tab.custom_title.clone().unwrap_or_else(|| match &tab.diff {
-            Some(diff) => diff.read(cx).title.clone(),
-            None => panes.iter().find(|p| p.id == tab.active_pane).or(panes.first()).map(|p| p.label()).unwrap_or_default(),
+        let title = tab.custom_title.clone().unwrap_or_else(|| match (&tab.diff, &tab.editor) {
+            (_, Some(editor)) => {
+                let e = editor.read(cx);
+                if e.dirty { format!("{} ●", e.name()) } else { e.name() }
+            }
+            (Some(diff), _) => diff.read(cx).title.clone(),
+            _ => panes.iter().find(|p| p.id == tab.active_pane).or(panes.first()).map(|p| p.label()).unwrap_or_default(),
         });
+        let editor_name = tab.editor.as_ref().map(|e| e.read(cx).name());
         let is_diff = tab.diff.is_some();
         let unread = !active && panes.iter().any(|p| p.unread);
         let agent = panes.iter().filter_map(|p| p.agent.as_ref()).min_by_key(|a| match a.state {
@@ -1507,10 +1725,11 @@ impl Workspace {
                     }
                 }
             }))
-            .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(&close_id, window, cx)))
-            .child(match agent {
-                Some(agent) => status_dot(agent.state, agent.kind).into_any_element(),
-                None => icons::icon(if is_diff { "file-pen" } else if panes.iter().any(|p| p.view.is_chat()) { "message-square" } else { "square-terminal" })
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.request_close_tab(&close_id, window, cx)))
+            .child(match (agent, editor_name) {
+                (_, Some(name)) => crate::files::icons::file_icon(&name, false, false).size(px(13.)).into_any_element(),
+                (Some(agent), None) => status_dot(agent.state, agent.kind).into_any_element(),
+                (None, None) => icons::icon(if is_diff { "file-pen" } else if panes.iter().any(|p| p.view.is_chat()) { "message-square" } else { "square-terminal" })
                     .size(px(12.))
                     .text_color(if active { theme::accent() } else { theme::faint() })
                     .into_any_element(),
@@ -1534,7 +1753,7 @@ impl Workspace {
                         let id = tab.id.clone();
                         move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.close_tab(&id, window, cx);
+                            this.request_close_tab(&id, window, cx);
                         }
                     })),
             )
@@ -1776,9 +1995,10 @@ impl Render for Workspace {
         let content = match (&project, tab) {
             (Some(project), Some((tab_id, layout))) => {
                 let tab = self.tabs.get(&tab_id).expect("current tab");
-                let body = match &tab.diff {
-                    Some(diff) => diff.clone().into_any_element(),
-                    None => self.render_layout(tab, &layout, Vec::new(), cx),
+                let body = match (&tab.diff, &tab.editor) {
+                    (_, Some(editor)) => editor.clone().into_any_element(),
+                    (Some(diff), _) => diff.clone().into_any_element(),
+                    _ => self.render_layout(tab, &layout, Vec::new(), cx),
                 };
                 div()
                     .flex()
@@ -1825,6 +2045,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_paste))
             .on_action(cx.listener(Self::on_toggle_agent_view))
             .on_action(cx.listener(Self::on_toggle_right_panel))
+            .on_action(cx.listener(Self::on_find_file))
+            .on_action(cx.listener(Self::on_toggle_preview))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 let window_width = |_: &MouseMoveEvent| window.viewport_size().width;
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -1890,6 +2112,7 @@ impl Render for Workspace {
                     .child(content)
                     .children(right),
             )
+            .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
     }
 }
 

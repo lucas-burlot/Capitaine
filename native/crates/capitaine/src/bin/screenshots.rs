@@ -102,6 +102,25 @@ fn main() {
         shot(&mut cx, window, &out, "10-git-diff");
     }
 
+    // Files: the explorer, an editor, a Markdown preview, the file search.
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.show_files(cx)));
+    settle(&mut cx, Duration::from_millis(800));
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_project_file("native/crates/capitaine/src/layout.rs", window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(2500));
+    shot(&mut cx, window, &out, "13-editor");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_project_file("native/README.md", window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(1500));
+    if let Some(editor) = cx.update(|cx| workspace.read(cx).active_editor()) {
+        cx.update(|cx| editor.update(cx, |e, cx| e.toggle_preview(cx)));
+    }
+    settle(&mut cx, Duration::from_millis(1500));
+    shot(&mut cx, window, &out, "14-markdown-preview");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.find_file(window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(2500));
+    shot(&mut cx, window, &out, "15-file-search");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.find_file(window, cx))).unwrap();
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));
+
     // A merge stopped on a conflict, in a throwaway repository.
     let repo = std::env::temp_dir().join(format!("capitaine-conflit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);

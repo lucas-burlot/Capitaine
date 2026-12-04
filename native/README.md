@@ -35,7 +35,7 @@ CAPITAINE_DATA_DIR=/tmp/cap cargo run --bin screenshots --features screenshots -
 | 1 | Terminaux, onglets, divisions, statuts des agents (OSC 7501), sous-agents, notifications, restauration | ✅ |
 | 2 | Claude en chat (`claude -p` stream-json), cartes de permission, questions et plans, `/` et `@`, bascule chat ↔ terminal | ✅ (sauf images collées) |
 | 3 | Git : changements, diff, commit (message par Claude), pull / push, branches, merge, stash, conflits (résolution par Claude) | ✅ |
-| 4 | Explorateur, recherche de fichiers, éditeur, aperçu Markdown | à faire |
+| 4 | Explorateur (couleurs git, icônes, créer / renommer / corbeille, glisser vers un terminal ou un chat), recherche de fichiers, éditeur Tree-sitter, aperçu Markdown, rechargement quand un agent modifie le fichier | ✅ (sauf blame) |
 | 5 | Docker, skills et agents, quota Claude | à faire |
 | 6 | Paquets, mises à jour, CI | à faire |
 
@@ -50,4 +50,6 @@ CAPITAINE_DATA_DIR=/tmp/cap cargo run --bin screenshots --features screenshots -
 | `src/claude_sessions.rs` | Retrouver la session Claude de chaque terminal, pour la reprendre |
 | `src/chat/` | Le chat : processus `claude -p`, modèle du fil (`fold.rs`), rendu et cartes (`view.rs`) |
 | `src/git/` | Git en CLI (`mod.rs`), fonctions IA (`ai.rs`), panneau (`panel.rs`), onglets de diff (`diff_view.rs`) |
+| `src/files/` | Fichiers du projet, explorateur, recherche, icônes Material |
+| `src/editor.rs` | Les onglets d’éditeur |
 | `src/layout.rs` | L'arbre des divisions (même format JSON que la version Electron) |

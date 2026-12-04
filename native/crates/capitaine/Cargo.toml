@@ -17,7 +17,7 @@ required-features = ["screenshots"]
 
 [dependencies]
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
-gpui-kit = "0.12"
+gpui-kit = { version = "0.12", features = ["tree-sitter-languages"] }
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
 anyhow = "1"
@@ -32,6 +32,8 @@ parking_lot = "0.12"
 base64 = "0.22"
 notify-rust = "4"
 similar = "2"
+trash = "5"
+rust-embed = "8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

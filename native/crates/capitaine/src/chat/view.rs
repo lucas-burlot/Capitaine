@@ -1194,6 +1194,10 @@ impl Render for ChatView {
             .size_full()
             .bg(theme::bg())
             .text_color(theme::fg())
+            .on_drop(cx.listener(|this, paths: &crate::files::explorer::DraggedPaths, window, cx| {
+                let mentions: Vec<String> = paths.0.iter().map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd)))).collect();
+                this.insert(&mentions.join(" "), window, cx);
+            }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 let mentions: Vec<String> = paths.paths().iter().map(|p| format!("@{}", quote_mention(&tools::short_path(&p.to_string_lossy(), &this.cwd)))).collect();
                 this.insert(&mentions.join(" "), window, cx);
