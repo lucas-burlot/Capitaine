@@ -1,5 +1,9 @@
 //! Updates from this repository's GitHub releases (tagged `vX.Y.Z`): a card announces a new one with
-//! its notes, and you choose when to install it.
+//! its notes, and you choose when to install it. On macOS and with an AppImage the new version
+//! replaces this one and Capitaine restarts; otherwise the downloaded installer opens.
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -35,9 +39,26 @@ enum State {
     CheckFailed(String),
     Available(Release),
     Downloading(Release, u8),
-    /// Downloaded: the installer to open, or the AppImage already swapped in.
-    Ready(Release, PathBuf),
+    Ready(Release, Prepared),
     Failed(Release, String),
+}
+
+/// A downloaded update, and how it goes in.
+#[derive(Clone, Debug, PartialEq)]
+enum Prepared {
+    /// An installer to open (deb, exe, or a disk image that couldn't be applied in place).
+    Installer(PathBuf),
+    /// The AppImage, already swapped in: restarting runs the new one.
+    AppImage(PathBuf),
+    /// macOS: the new bundle, copied beside the running one; restarting swaps them.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Bundle { staged: PathBuf, bundle: PathBuf, dmg: PathBuf },
+}
+
+impl Prepared {
+    fn restarts(&self) -> bool {
+        !matches!(self, Prepared::Installer(_))
+    }
 }
 
 pub fn current_version() -> &'static str {
@@ -135,8 +156,9 @@ fn check() -> Result<Option<Release>, String> {
     }))
 }
 
-/// Downloads the file, reporting progress; an AppImage replaces the running one in place.
-fn download(name: &str, url: &str, progress: impl Fn(u8)) -> Result<PathBuf, String> {
+/// Downloads the file, reporting progress, and gets it ready to go in: an AppImage replaces the
+/// running one, and on macOS the new app is copied beside this one.
+fn download(name: &str, url: &str, progress: impl Fn(u8)) -> Result<Prepared, String> {
     let response = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .build()
@@ -175,9 +197,21 @@ fn download(name: &str, url: &str, progress: impl Fn(u8)) -> Result<PathBuf, Str
         let staged = current.with_extension("new");
         std::fs::copy(&target, &staged).map_err(|e| e.to_string())?;
         std::fs::rename(&staged, &current).map_err(|e| e.to_string())?;
-        return Ok(current);
+        return Ok(Prepared::AppImage(current));
     }
-    Ok(target)
+    #[cfg(target_os = "macos")]
+    if name.ends_with(".dmg")
+        && let Some(bundle) = macos::running_bundle()
+    {
+        return Ok(match macos::stage(&target, &bundle) {
+            Ok(staged) => Prepared::Bundle { staged, bundle, dmg: target },
+            Err(error) => {
+                log::warn!("update can't be applied in place, opening the installer: {error}");
+                Prepared::Installer(target)
+            }
+        });
+    }
+    Ok(Prepared::Installer(target))
 }
 
 pub struct UpdateCard {
@@ -302,7 +336,7 @@ impl UpdateCard {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.state = match result {
-                    Ok(path) => State::Ready(release, path),
+                    Ok(prepared) => State::Ready(release, prepared),
                     Err(e) => State::Failed(release, e),
                 };
                 cx.notify();
@@ -311,13 +345,24 @@ impl UpdateCard {
         .detach();
     }
 
-    /// The downloaded installer opens (deb, dmg, exe); an AppImage relaunches itself.
-    fn finish(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if path.extension().is_some_and(|e| e == "AppImage") {
-            let _ = std::process::Command::new(&path).spawn();
-            cx.quit();
-        } else {
-            cx.open_url(&format!("file://{}", path.display()));
+    /// Restarts into the new version, or opens the installer (deb, exe, a disk image as a fallback).
+    fn finish(&mut self, prepared: Prepared, cx: &mut Context<Self>) {
+        match prepared {
+            Prepared::Installer(path) => cx.open_url(&format!("file://{}", path.display())),
+            Prepared::AppImage(path) => {
+                let _ = std::process::Command::new(&path).spawn();
+                cx.quit();
+            }
+            #[cfg(target_os = "macos")]
+            Prepared::Bundle { staged, bundle, dmg } => match macos::swap_after_exit(&staged, &bundle, &dmg) {
+                Ok(()) => cx.quit(),
+                Err(error) => {
+                    log::warn!("update swap didn't start, opening the installer: {error}");
+                    cx.open_url(&format!("file://{}", dmg.display()));
+                }
+            },
+            #[cfg(not(target_os = "macos"))]
+            Prepared::Bundle { .. } => {}
         }
     }
 }
@@ -414,17 +459,18 @@ impl Render for UpdateCard {
                         .bg(theme::line())
                         .child(div().h_full().rounded_full().bg(theme::accent()).w(relative(percent as f32 / 100.))),
                 ),
-            State::Ready(_, path) => {
-                let appimage = path.extension().is_some_and(|e| e == "AppImage");
-                div().flex().gap_2().child(
-                    button(
-                        "update-finish",
-                        if appimage { "Relancer Capitaine".into() } else { "Ouvrir l’installeur".into() },
-                        true,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.finish(path.clone(), cx))),
+            State::Ready(_, prepared) => div().flex().gap_2().child(
+                button(
+                    "update-finish",
+                    if prepared.restarts() {
+                        "Redémarrer pour mettre à jour".into()
+                    } else {
+                        "Ouvrir l’installeur".into()
+                    },
+                    true,
                 )
-            }
+                .on_click(cx.listener(move |this, _, _, cx| this.finish(prepared.clone(), cx))),
+            ),
             State::Failed(r, error) => {
                 let url = r.url.clone();
                 div()
