@@ -1,0 +1,79 @@
+//! Renders the app headlessly and saves PNGs of a few scenes, to check the interface without a
+//! display. `CAPITAINE_DATA_DIR=<dir with projects.json> cargo run --bin screenshots --features screenshots -- <out dir>`
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use capitaine::{icons, theme, workspace::Workspace};
+use gpui_kit::*;
+
+/// Lets the shells (real processes) print, while the deterministic executor runs what they woke.
+fn settle(cx: &mut HeadlessAppContext, real: Duration) {
+    let step = Duration::from_millis(50);
+    let mut waited = Duration::ZERO;
+    while waited < real {
+        std::thread::sleep(step);
+        waited += step;
+        cx.advance_clock(step);
+        cx.run_until_parked();
+    }
+}
+
+fn shot(cx: &mut HeadlessAppContext, window: AnyWindowHandle, dir: &std::path::Path, name: &str) {
+    cx.update_window(window, |_, window, _| window.refresh()).ok();
+    cx.run_until_parked();
+    match cx.capture_screenshot(window) {
+        Ok(image) => {
+            let path = dir.join(format!("{name}.png"));
+            image.save(&path).expect("écriture du PNG");
+            println!("{}", path.display());
+        }
+        Err(error) => eprintln!("{name}: {error:#}"),
+    }
+}
+
+fn main() {
+    let out = std::path::PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "screenshots".into()));
+    std::fs::create_dir_all(&out).unwrap();
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
+
+    let text_system = gpui_kit::platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), gpui_kit::platform::current_headless_renderer);
+    cx.allow_parking();
+    cx.update(capitaine::init);
+
+    let mut workspace = None;
+    let window = cx
+        .open_window(size(px(1400.), px(900.)), |window, cx| {
+            theme::install(window, cx);
+            let view = cx.new(|cx| Workspace::new(window, cx));
+            workspace = Some(view.clone());
+            cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+        })
+        .expect("fenêtre");
+    let window: AnyWindowHandle = window.into();
+    let workspace = workspace.unwrap();
+    settle(&mut cx, Duration::from_millis(1500));
+    shot(&mut cx, window, &out, "01-empty-project");
+
+    // A terminal with some colored output.
+    cx.update_window(window, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_tab(Some("printf '\\033[1;32mvert\\033[0m \\033[33mjaune\\033[0m \\033[44m bleu \\033[0m\\n'; ls --color=always /".into()), window, cx));
+    })
+    .unwrap();
+    settle(&mut cx, Duration::from_millis(3000));
+    shot(&mut cx, window, &out, "02-terminal");
+
+    // An agent reporting its status (the fake one replays Claude Code's OSC 7501 sequence).
+    let fake = repo.join("scripts/fake-agent.mjs");
+    cx.update_window(window, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.split_active(capitaine::layout::SplitDirection::Row, Some(format!("FAKE_AGENT_STEP_MS=1200 node {}", fake.display())), window, cx));
+    })
+    .unwrap();
+    settle(&mut cx, Duration::from_millis(5200));
+    shot(&mut cx, window, &out, "03-agent-subagents");
+    settle(&mut cx, Duration::from_millis(1500));
+    shot(&mut cx, window, &out, "04-agent-question");
+
+    cx.update(|cx| cx.quit());
+}

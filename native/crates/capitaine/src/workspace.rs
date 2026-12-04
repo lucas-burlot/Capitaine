@@ -1,0 +1,1524 @@
+//! The window: projects on the left, the active project's tabs on the right, each tab a layout
+//! of terminals split side by side or stacked.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme, TitleBar};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::agent_status::{self, AgentMessage, AgentSession, AgentState, BlockKind};
+use crate::claude_sessions::{self, SavedAgent};
+use crate::git::BranchInfo;
+use crate::layout::{self, LayoutNode, SplitDirection};
+use crate::projects::{Project, ProjectStore};
+use crate::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
+use crate::terminal::view::{TerminalView, TerminalViewEvent};
+use crate::terminal::{GridSize, StartOptions};
+use crate::{actions::*, icons, notifications, theme};
+
+/// One shell, in a pane of a tab's layout.
+pub struct Pane {
+    pub id: String,
+    pub project_id: String,
+    pub tab_id: String,
+    pub number: u32,
+    pub shell_title: Option<String>,
+    pub custom_title: Option<String>,
+    pub unread: bool,
+    pub exit_code: Option<i32>,
+    pub agent: Option<AgentSession>,
+    pub view: PaneView,
+    /// A restored shell printing its first prompt in a background tab isn't news worth a dot.
+    quiet_until: Option<Instant>,
+    _subscription: Subscription,
+}
+
+pub struct Tab {
+    pub id: String,
+    pub project_id: String,
+    pub layout: LayoutNode,
+    pub active_pane: String,
+    pub custom_title: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+enum RenameTarget {
+    Project(String),
+    Tab(String),
+}
+
+struct Rename {
+    target: RenameTarget,
+    input: Entity<InputState>,
+    _subscription: Subscription,
+}
+
+fn is_double_click(event: &ClickEvent) -> bool {
+    matches!(event, ClickEvent::Mouse(m) if m.down.click_count == 2)
+}
+
+/// A divider being dragged.
+struct DividerDrag {
+    tab_id: String,
+    path: Vec<usize>,
+    index: usize,
+    direction: SplitDirection,
+    split_bounds: Bounds<Pixels>,
+}
+
+pub struct Workspace {
+    projects: ProjectStore,
+    active_project: Option<String>,
+    panes: HashMap<String, Pane>,
+    /// Pane ids per project in creation order (sidebar listing).
+    pane_order: HashMap<String, Vec<String>>,
+    tabs: HashMap<String, Tab>,
+    tab_order: HashMap<String, Vec<String>>,
+    active_tab: HashMap<String, Option<String>>,
+    next_number: HashMap<String, u32>,
+    branches: HashMap<String, BranchInfo>,
+    sidebar_open: bool,
+    sidebar_width: Pixels,
+    resizing_sidebar: bool,
+    divider_drag: Option<DividerDrag>,
+    /// Bounds of each split container from its last paint, keyed by tab id and path.
+    split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<(String, Vec<usize>), Bounds<Pixels>>>>,
+    /// Restored screens and agents waiting for their pane to be created.
+    restored: HashMap<String, SavedTerminal>,
+    restored_meta: HashMap<String, SavedPane>,
+    save_scheduled: bool,
+    renaming: Option<Rename>,
+    focus: FocusHandle,
+    _tasks: Vec<Task<()>>,
+}
+
+const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
+// Screens change without the workspace knowing; this bounds what a crash can lose.
+const SAVE_INTERVAL: Duration = Duration::from_secs(30);
+const BRANCH_POLL: Duration = Duration::from_secs(10);
+const RESTORED_QUIET: Duration = Duration::from_secs(3);
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Shells title themselves `user@host: ~/dir`; the user and host are noise here.
+fn clean_shell_title(title: &str) -> String {
+    let title = agent_status::strip_status_glyph(title);
+    if let Some((before, after)) = title.split_once(':')
+        && before.contains('@')
+        && !before.contains(char::is_whitespace)
+    {
+        return after.trim().to_string();
+    }
+    title.to_string()
+}
+
+/// What a pane shows: a terminal (shell, Claude's own TUI).
+#[derive(Clone)]
+pub enum PaneView {
+    Terminal(Entity<TerminalView>),
+}
+
+impl PaneView {
+    fn focus(&self, window: &mut Window, cx: &mut App) {
+        match self {
+            PaneView::Terminal(view) => view.update(cx, |view, cx| view.focus(window, cx)),
+        }
+    }
+
+    fn element(&self) -> AnyElement {
+        match self {
+            PaneView::Terminal(view) => view.clone().into_any_element(),
+        }
+    }
+
+    pub fn is_chat(&self) -> bool {
+        false
+    }
+}
+
+/// How a new pane starts.
+pub enum PaneStart {
+    /// A shell; the command is typed once it's ready.
+    Shell(Option<String>),
+}
+
+impl Pane {
+    pub fn label(&self) -> String {
+        let fallback = if self.view.is_chat() { format!("Claude {}", self.number) } else { format!("Terminal {}", self.number) };
+        self.custom_title.clone().or_else(|| self.shell_title.as_deref().map(clean_shell_title).filter(|t| !t.is_empty())).unwrap_or(fallback)
+    }
+}
+
+impl Workspace {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let projects = ProjectStore::load();
+        let mut this = Self {
+            active_project: projects.list().first().map(|p| p.id.clone()),
+            projects,
+            panes: HashMap::new(),
+            pane_order: HashMap::new(),
+            tabs: HashMap::new(),
+            tab_order: HashMap::new(),
+            active_tab: HashMap::new(),
+            next_number: HashMap::new(),
+            branches: HashMap::new(),
+            sidebar_open: true,
+            sidebar_width: px(240.),
+            resizing_sidebar: false,
+            divider_drag: None,
+            split_bounds: Default::default(),
+            restored: HashMap::new(),
+            restored_meta: HashMap::new(),
+            save_scheduled: false,
+            renaming: None,
+            focus: cx.focus_handle(),
+            _tasks: Vec::new(),
+        };
+        this.restore(window, cx);
+
+        this._tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SAVE_INTERVAL).await;
+                if this.update(cx, |this, cx| this.save_now(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+        this._tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(paths) = this.update(cx, |this, _| this.projects.list().iter().map(|p| (p.id.clone(), p.path.clone())).collect::<Vec<_>>())
+                else {
+                    break;
+                };
+                let branches = cx
+                    .background_executor()
+                    .spawn(async move { paths.into_iter().filter_map(|(id, path)| crate::git::branch_info(&path).map(|b| (id, b))).collect::<HashMap<_, _>>() })
+                    .await;
+                if this
+                    .update(cx, |this, cx| {
+                        if this.branches != branches {
+                            this.branches = branches;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                cx.background_executor().timer(BRANCH_POLL).await;
+            }
+        }));
+        // Synchronous: the shells die with the app.
+        cx.on_app_quit(|this, cx| {
+            this.save_sync(cx);
+            async {}
+        })
+        .detach();
+        this
+    }
+
+    // ---- Projects -------------------------------------------------------------------------
+
+    fn active_project(&self) -> Option<&Project> {
+        self.active_project.as_deref().and_then(|id| self.projects.get(id))
+    }
+
+    fn select_project(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_project = Some(id.to_string());
+        self.focus_active_pane(window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn add_project(&mut self, _: &AddProject, _window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Ajouter".into()) });
+        cx.spawn_in(_window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let _ = this.update_in(cx, |this, window, cx| match this.projects.add(&path) {
+                Ok(project) => {
+                    this.select_project(&project.id, window, cx);
+                    if this.tab_order.get(&project.id).is_none_or(|t| t.is_empty()) {
+                        this.new_tab(&project.id, PaneStart::Shell(None), window, cx);
+                    }
+                }
+                Err(error) => log::error!("ajout du projet : {error:#}"),
+            });
+        })
+        .detach();
+    }
+
+    fn remove_project(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        for tab_id in self.tab_order.remove(id).unwrap_or_default() {
+            self.close_tab(&tab_id, window, cx);
+        }
+        self.pane_order.remove(id);
+        self.active_tab.remove(id);
+        if let Err(error) = self.projects.remove(id) {
+            log::error!("retrait du projet : {error:#}");
+        }
+        if self.active_project.as_deref() == Some(id) {
+            self.active_project = self.projects.list().first().map(|p| p.id.clone());
+        }
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn move_project(&mut self, id: &str, delta: isize, cx: &mut Context<Self>) {
+        let Some(index) = self.projects.list().iter().position(|p| p.id == id) else { return };
+        let target = (index as isize + delta).clamp(0, self.projects.list().len() as isize - 1) as usize;
+        let _ = self.projects.move_to(id, target);
+        cx.notify();
+    }
+
+    // ---- Renaming ---------------------------------------------------------------------------
+
+    fn start_rename(&mut self, target: RenameTarget, initial: String, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+        input.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        });
+        let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } | InputEvent::Blur => this.finish_rename(true, window, cx),
+            _ => {}
+        });
+        self.renaming = Some(Rename { target, input, _subscription: subscription });
+        cx.notify();
+    }
+
+    fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rename) = self.renaming.take() else { return };
+        let value = rename.input.read(cx).value().trim().to_string();
+        if commit {
+            match rename.target {
+                RenameTarget::Project(id) => {
+                    if let Err(error) = self.projects.rename(&id, &value) {
+                        log::error!("renommage du projet : {error:#}");
+                    }
+                }
+                // An empty name gives the tab back its automatic title.
+                RenameTarget::Tab(id) => {
+                    if let Some(tab) = self.tabs.get_mut(&id) {
+                        tab.custom_title = (!value.is_empty()).then_some(value);
+                    }
+                    self.schedule_save(cx);
+                }
+            }
+        }
+        self.focus_active_pane(window, cx);
+        cx.notify();
+    }
+
+    fn rename_field(&self, target: &RenameTarget, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let rename = self.renaming.as_ref().filter(|r| r.target == *target)?;
+        Some(
+            div()
+                .flex_1()
+                .min_w_0()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| this.finish_rename(false, window, cx)))
+                .child(Input::new(&rename.input).appearance(false).text_size(px(12.)))
+                .into_any_element(),
+        )
+    }
+
+    // ---- Tabs and panes -------------------------------------------------------------------
+
+    fn create_pane(&mut self, project_id: &str, tab_id: &str, pane_id: Option<String>, start: PaneStart, window: &mut Window, cx: &mut Context<Self>) -> String {
+        let id = pane_id.unwrap_or_else(new_id);
+        let project_path = self.projects.get(project_id).map(|p| p.path.clone()).unwrap_or_default();
+        let restored = self.restored.remove(&id);
+        let saved_restored = restored.is_some();
+        let number = match self.restored_number(&id) {
+            Some(n) => n,
+            None => {
+                let next = self.next_number.entry(project_id.to_string()).or_insert(1);
+                let n = *next;
+                *next += 1;
+                n
+            }
+        };
+        let saved = self.restored_meta.remove(&id);
+        let (view, subscription) = self.make_view(&id, &project_path, restored, start, window, cx);
+        self.panes.insert(
+            id.clone(),
+            Pane {
+                id: id.clone(),
+                project_id: project_id.to_string(),
+                tab_id: tab_id.to_string(),
+                number,
+                shell_title: saved.as_ref().and_then(|s| s.shell_title.clone()),
+                custom_title: saved.and_then(|s| s.custom_title),
+                unread: false,
+                exit_code: None,
+                agent: None,
+                view,
+                quiet_until: Some(Instant::now() + RESTORED_QUIET).filter(|_| saved_restored),
+                _subscription: subscription,
+            },
+        );
+        let order = self.pane_order.entry(project_id.to_string()).or_default();
+        if !order.contains(&id) {
+            order.push(id.clone());
+        }
+        id
+    }
+
+    fn make_view(&mut self, id: &str, project_path: &str, restored: Option<SavedTerminal>, start: PaneStart, window: &mut Window, cx: &mut Context<Self>) -> (PaneView, Subscription) {
+        let pane_id = id.to_string();
+        match start {
+            PaneStart::Shell(startup) => {
+                let options = StartOptions {
+                    cwd: restored.as_ref().and_then(|r| r.cwd.clone()).filter(|d| crate::paths::is_dir(d)).unwrap_or(project_path.to_string()),
+                    size: GridSize { cols: 100, rows: 30 },
+                    restored_screen: restored.as_ref().map(|r| r.scrollback.clone()),
+                    resume_agent: restored.as_ref().and_then(|r| r.agent.clone()),
+                    startup_command: startup,
+                };
+                let view = cx.new(|cx| TerminalView::new(options, window, cx));
+                let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| this.on_terminal_event(&pane_id, event, window, cx));
+                (PaneView::Terminal(view), subscription)
+            }
+        }
+    }
+
+    fn restored_number(&self, id: &str) -> Option<u32> {
+        self.restored_meta.get(id).map(|p| p.number)
+    }
+
+    /// New tab with one terminal; `startup` is typed into its shell once ready.
+    fn new_tab(&mut self, project_id: &str, start: PaneStart, window: &mut Window, cx: &mut Context<Self>) {
+        let tab_id = new_id();
+        let pane_id = self.create_pane(project_id, &tab_id, None, start, window, cx);
+        self.tabs.insert(
+            tab_id.clone(),
+            Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&pane_id), active_pane: pane_id, custom_title: None },
+        );
+        self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
+        self.active_tab.insert(project_id.to_string(), Some(tab_id));
+        self.focus_active_pane(window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn select_tab(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(tab_id) else { return };
+        self.active_project = Some(tab.project_id.clone());
+        self.active_tab.insert(tab.project_id.clone(), Some(tab_id.to_string()));
+        self.focus_active_pane(window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn close_tab(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.remove(tab_id) else { return };
+        for pane_id in tab.layout.pane_ids() {
+            self.drop_pane(&pane_id);
+        }
+        let order = self.tab_order.entry(tab.project_id.clone()).or_default();
+        let index = order.iter().position(|t| t == tab_id).unwrap_or(0);
+        order.retain(|t| t != tab_id);
+        if self.active_tab.get(&tab.project_id).cloned().flatten().as_deref() == Some(tab_id) {
+            let next = order.get(index.min(order.len().saturating_sub(1))).cloned();
+            self.active_tab.insert(tab.project_id.clone(), next);
+        }
+        self.focus_active_pane(window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn drop_pane(&mut self, pane_id: &str) {
+        if let Some(pane) = self.panes.remove(pane_id)
+            && let Some(order) = self.pane_order.get_mut(&pane.project_id)
+        {
+            order.retain(|id| id != pane_id);
+        }
+    }
+
+    /// Closes one pane; the tab goes with its last pane.
+    fn close_pane(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab_id) = self.panes.get(pane_id).map(|p| p.tab_id.clone()) else { return };
+        let Some(tab) = self.tabs.get_mut(&tab_id) else { return };
+        match tab.layout.remove(pane_id) {
+            None => return self.close_tab(&tab_id, window, cx),
+            Some(layout) => {
+                if tab.active_pane == pane_id {
+                    tab.active_pane = layout.pane_ids().into_iter().next().unwrap_or_default();
+                }
+                tab.layout = layout;
+            }
+        }
+        self.drop_pane(pane_id);
+        self.focus_active_pane(window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn current_tab(&self) -> Option<&Tab> {
+        let project = self.active_project.as_ref()?;
+        self.tabs.get(self.active_tab.get(project)?.as_ref()?)
+    }
+
+    fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane_id) = self.current_tab().map(|t| t.active_pane.clone()) else {
+            window.focus(&self.focus, cx);
+            return;
+        };
+        if let Some(pane) = self.panes.get_mut(&pane_id) {
+            pane.unread = false;
+            let view = pane.view.clone();
+            window.defer(cx, move |window, cx| view.focus(window, cx));
+        }
+    }
+
+    fn focus_pane(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(pane_id) else { return };
+        let (project_id, tab_id) = (pane.project_id.clone(), pane.tab_id.clone());
+        if let Some(tab) = self.tabs.get_mut(&tab_id) {
+            tab.active_pane = pane_id.to_string();
+        }
+        self.active_project = Some(project_id.clone());
+        self.active_tab.insert(project_id, Some(tab_id));
+        self.focus_active_pane(window, cx);
+        cx.notify();
+    }
+
+    fn is_visible(&self, pane_id: &str, window: &Window) -> bool {
+        window.is_window_active() && self.current_tab().is_some_and(|t| t.layout.contains(pane_id))
+    }
+
+    fn split(&mut self, direction: SplitDirection, window: &mut Window, cx: &mut Context<Self>) {
+        self.split_with(direction, None, window, cx);
+    }
+
+    fn split_with(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.current_tab() else { return };
+        let (tab_id, project_id, target) = (tab.id.clone(), tab.project_id.clone(), tab.active_pane.clone());
+        let pane_id = self.create_pane(&project_id, &tab_id, None, PaneStart::Shell(startup), window, cx);
+        if let Some(tab) = self.tabs.get_mut(&tab_id) {
+            tab.layout = tab.layout.split(&target, &pane_id, direction);
+            tab.active_pane = pane_id;
+        }
+        self.focus_active_pane(window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn cycle_pane(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.current_tab() else { return };
+        let ids = tab.layout.pane_ids();
+        let index = ids.iter().position(|id| *id == tab.active_pane).unwrap_or(0) as isize;
+        let next = ids[(index + delta).rem_euclid(ids.len() as isize) as usize].clone();
+        self.focus_pane(&next, window, cx);
+    }
+
+    fn cycle_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project.clone() else { return };
+        let order = self.tab_order.get(&project).cloned().unwrap_or_default();
+        if order.is_empty() {
+            return;
+        }
+        let current = self.active_tab.get(&project).cloned().flatten();
+        let index = current.and_then(|c| order.iter().position(|t| *t == c)).unwrap_or(0) as isize;
+        let next = order[(index + delta).rem_euclid(order.len() as isize) as usize].clone();
+        self.select_tab(&next, window, cx);
+    }
+
+    // ---- Terminal events ------------------------------------------------------------------
+
+    fn on_terminal_event(&mut self, pane_id: &str, event: &TerminalViewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let visible = self.is_visible(pane_id, window);
+        let Some(pane) = self.panes.get_mut(pane_id) else { return };
+        match event {
+            TerminalViewEvent::TitleChanged(title) => {
+                pane.shell_title = title.clone();
+                self.schedule_save(cx);
+            }
+            TerminalViewEvent::Output => {
+                let quiet = pane.quiet_until.is_some_and(|t| Instant::now() < t);
+                if !visible && !quiet && !pane.unread {
+                    pane.unread = true;
+                } else {
+                    return;
+                }
+            }
+            TerminalViewEvent::Agent(AgentMessage::Report(report)) => {
+                let before = pane.agent.as_ref().map(|a| (a.state, a.kind));
+                pane.agent = agent_status::apply(pane.agent.as_ref(), report, Instant::now());
+                let after = pane.agent.as_ref().map(|a| (a.state, a.kind));
+                if before != after
+                    && let Some(agent) = &pane.agent
+                    && !visible
+                {
+                    let label = pane.label();
+                    notifications::agent_changed(&label, agent);
+                }
+            }
+            TerminalViewEvent::Agent(AgentMessage::Query) => return,
+            TerminalViewEvent::ProcessChanged { is_shell, .. } => {
+                // Back at the shell prompt: whatever agent ran here is gone, even if it never said so.
+                if *is_shell && pane.agent.is_some() {
+                    pane.agent = None;
+                } else {
+                    return;
+                }
+            }
+            TerminalViewEvent::Exited(code) => {
+                // A clean `exit` closes the pane; a failure stays visible so the user can read it.
+                if *code == 0 {
+                    let id = pane_id.to_string();
+                    self.close_pane(&id, window, cx);
+                    return;
+                }
+                pane.exit_code = Some(*code);
+                pane.agent = None;
+            }
+            TerminalViewEvent::Focused => {
+                let (tab_id, id) = (pane.tab_id.clone(), pane.id.clone());
+                pane.unread = false;
+                if let Some(tab) = self.tabs.get_mut(&tab_id)
+                    && tab.active_pane != id
+                {
+                    tab.active_pane = id;
+                    self.schedule_save(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    // ---- Session --------------------------------------------------------------------------
+
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(saved) = session::load() else { return };
+        let ws = saved.workspace;
+        let known: std::collections::HashSet<String> = self.projects.list().iter().map(|p| p.id.clone()).collect();
+        self.restored = saved.terminals;
+        self.restored_meta = ws.terminals.clone();
+        self.next_number = ws.next_terminal_number.clone();
+
+        for project_id in self.projects.list().iter().map(|p| p.id.clone()).collect::<Vec<_>>() {
+            let order = ws.tab_order.get(&project_id).cloned().unwrap_or_default();
+            for tab_id in order {
+                let Some(tab) = ws.tabs.get(&tab_id) else { continue };
+                if tab.kind != "terminal" || !known.contains(&tab.project_id) {
+                    continue;
+                }
+                let mut layout = tab.layout.clone();
+                // Only panes that belong to this tab.
+                for id in tab.layout.pane_ids() {
+                    let ok = ws.terminals.get(&id).is_some_and(|t| t.tab_id == tab_id && t.project_id == tab.project_id);
+                    if !ok {
+                        match layout.remove(&id) {
+                            Some(l) => layout = l,
+                            None => break,
+                        }
+                    }
+                }
+                let ids = layout.pane_ids();
+                if ids.is_empty() || !ids.iter().all(|id| ws.terminals.contains_key(id)) {
+                    continue;
+                }
+                for id in &ids {
+                    self.create_pane(&tab.project_id, &tab_id, Some(id.clone()), PaneStart::Shell(None), window, cx);
+                }
+                let active_pane = if ids.contains(&tab.active_pane_id) { tab.active_pane_id.clone() } else { ids[0].clone() };
+                self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: tab.project_id.clone(), layout, active_pane, custom_title: tab.custom_title.clone() });
+                self.tab_order.entry(tab.project_id.clone()).or_default().push(tab_id.clone());
+            }
+            let active = ws.active_tab_by_project.get(&project_id).cloned().flatten().filter(|t| self.tabs.contains_key(t));
+            let first = self.tab_order.get(&project_id).and_then(|o| o.first().cloned());
+            self.active_tab.insert(project_id.clone(), active.or(first));
+        }
+        // Numbers never go back below what is open.
+        for pane in self.panes.values() {
+            let next = self.next_number.entry(pane.project_id.clone()).or_insert(1);
+            *next = (*next).max(pane.number + 1);
+        }
+        if let Some(active) = ws.active_project_id.filter(|id| known.contains(id)) {
+            self.active_project = Some(active);
+        }
+        self.restored.clear();
+        self.restored_meta.clear();
+        self.focus_active_pane(window, cx);
+    }
+
+    fn schedule_save(&mut self, cx: &mut Context<Self>) {
+        if self.save_scheduled {
+            return;
+        }
+        self.save_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DEBOUNCE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.save_scheduled = false;
+                this.save_now(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Workspace layout, screens and shell pids; the slow part (directories, agents) is done after.
+    fn capture(&mut self, cx: &mut Context<Self>) -> (SavedWorkspace, HashMap<String, (String, Option<u32>, Option<SavedAgent>)>) {
+        let mut ws = SavedWorkspace {
+            terminal_order: self.pane_order.clone(),
+            tab_order: self.tab_order.clone(),
+            active_tab_by_project: self.active_tab.clone(),
+            next_terminal_number: self.next_number.clone(),
+            active_project_id: self.active_project.clone(),
+            ..Default::default()
+        };
+        for tab in self.tabs.values() {
+            ws.tabs.insert(
+                tab.id.clone(),
+                SavedTab {
+                    id: tab.id.clone(),
+                    project_id: tab.project_id.clone(),
+                    kind: "terminal".into(),
+                    file_path: None,
+                    layout: tab.layout.clone(),
+                    active_pane_id: tab.active_pane.clone(),
+                    custom_title: tab.custom_title.clone(),
+                },
+            );
+        }
+        let mut screens = HashMap::new();
+        for pane in self.panes.values() {
+            ws.terminals.insert(
+                pane.id.clone(),
+                SavedPane {
+                    id: pane.id.clone(),
+                    project_id: pane.project_id.clone(),
+                    tab_id: pane.tab_id.clone(),
+                    number: pane.number,
+                    view: Some(if pane.view.is_chat() { "chat" } else { "shell" }.into()),
+                    shell_title: pane.shell_title.clone(),
+                    custom_title: pane.custom_title.clone(),
+                },
+            );
+            let (scrollback, pid, relaunched) = match &pane.view {
+                PaneView::Terminal(view) => view.update(cx, |view, _| {
+                    let scrollback = view.snapshot();
+                    let session = view.session();
+                    (scrollback, session.and_then(|s| s.shell_pid), session.and_then(|s| s.relaunched_agent()))
+                }),
+            };
+            screens.insert(pane.id.clone(), (scrollback, pid, relaunched));
+        }
+        (ws, screens)
+    }
+
+    fn cwds(&self, cx: &App) -> HashMap<String, Option<String>> {
+        self.panes
+            .iter()
+            .map(|(id, pane)| {
+                let cwd = match &pane.view {
+                    PaneView::Terminal(view) => view.read(cx).session().and_then(|s| s.cwd()),
+                };
+                (id.clone(), cwd)
+            })
+            .collect()
+    }
+
+    fn finish_session(ws: SavedWorkspace, screens: HashMap<String, (String, Option<u32>, Option<SavedAgent>)>, cwds: HashMap<String, Option<String>>) -> SavedSession {
+        let shells: HashMap<String, u32> = screens.iter().filter_map(|(id, (_, pid, _))| pid.map(|p| (id.clone(), p))).collect();
+        let agents = claude_sessions::find_agents(&shells);
+        let terminals = screens
+            .into_iter()
+            .map(|(id, (scrollback, _, relaunched))| {
+                let agent = agents.get(&id).cloned().or(relaunched);
+                let cwd = cwds.get(&id).cloned().flatten();
+                (id, SavedTerminal { cwd, scrollback: session::trim_scrollback(scrollback), agent })
+            })
+            .collect();
+        let saved_at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        SavedSession { version: 1, saved_at, workspace: ws, terminals }
+    }
+
+    fn save_now(&mut self, cx: &mut Context<Self>) {
+        let (ws, screens) = self.capture(cx);
+        let cwds = self.cwds(cx);
+        cx.background_executor()
+            .spawn(async move {
+                session::save(&Self::finish_session(ws, screens, cwds));
+            })
+            .detach();
+    }
+
+    fn save_sync(&mut self, cx: &mut Context<Self>) {
+        let (ws, screens) = self.capture(cx);
+        let cwds = self.cwds(cx);
+        session::save(&Self::finish_session(ws, screens, cwds));
+    }
+
+    /// Opens a terminal tab in the active project; `startup` is typed into its shell once ready.
+    pub fn open_tab(&mut self, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = self.active_project.clone() {
+            self.new_tab(&project, PaneStart::Shell(startup), window, cx);
+        }
+    }
+
+    /// Splits the active pane; `startup` is typed into the new shell once ready.
+    pub fn split_active(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.split_with(direction, startup, window, cx);
+    }
+
+    // ---- Actions --------------------------------------------------------------------------
+
+    fn on_new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = self.active_project.clone() {
+            self.new_tab(&project, PaneStart::Shell(None), window, cx);
+        }
+    }
+
+    fn on_new_agent(&mut self, _: &NewAgent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = self.active_project.clone() {
+            self.new_tab(&project, PaneStart::Shell(Some("claude".into())), window, cx);
+        }
+    }
+
+    fn on_close(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.current_tab().map(|t| t.active_pane.clone()) {
+            self.close_pane(&pane, window, cx);
+        }
+    }
+
+    fn on_split_right(&mut self, _: &SplitRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.split(SplitDirection::Row, window, cx);
+    }
+
+    fn on_split_down(&mut self, _: &SplitDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.split(SplitDirection::Column, window, cx);
+    }
+
+    fn on_next_pane(&mut self, _: &NextPane, window: &mut Window, cx: &mut Context<Self>) {
+        self.cycle_pane(1, window, cx);
+    }
+
+    fn on_prev_pane(&mut self, _: &PrevPane, window: &mut Window, cx: &mut Context<Self>) {
+        self.cycle_pane(-1, window, cx);
+    }
+
+    fn on_next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.cycle_tab(1, window, cx);
+    }
+
+    fn on_prev_tab(&mut self, _: &PrevTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.cycle_tab(-1, window, cx);
+    }
+
+    fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar_open = !self.sidebar_open;
+        cx.notify();
+    }
+
+    fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(PaneView::Terminal(view)) = self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone()) {
+            view.update(cx, |view, cx| view.copy(cx));
+        }
+    }
+
+    fn on_paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else { return };
+        match self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone()) {
+            Some(PaneView::Terminal(view)) => view.update(cx, |view, _| view.paste(&text)),
+            None => {}
+        }
+    }
+
+    // ---- Rendering ------------------------------------------------------------------------
+
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let projects: Vec<Project> = self.projects.list().to_vec();
+        let waiting = self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Blocked)).count();
+        let working = self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Working)).count();
+
+        div()
+            .id("sidebar")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .h_full()
+            .w(self.sidebar_width)
+            .bg(theme::panel())
+            .border_r_1()
+            .border_color(theme::line())
+            .child(
+                div()
+                    .flex()
+                    .h_8()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
+                    .pl_3()
+                    .pr_2()
+                    .child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::muted()).child("PROJETS"))
+                    .child(
+                        icon_button("add-project", "folder-plus", "Ajouter un projet")
+                            .on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("project-list")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px_2()
+                    .pb_2()
+                    .children(projects.iter().map(|project| self.render_project(project, cx)))
+                    .when(projects.is_empty(), |this| {
+                        this.child(div().px_2().py_3().text_size(px(12.)).text_color(theme::faint()).child("Aucun projet. Ajoute un dossier pour commencer."))
+                    }),
+            )
+            .when(waiting + working > 0, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .px_3()
+                        .py_2()
+                        .border_t_1()
+                        .border_color(theme::line())
+                        .text_size(px(11.))
+                        .when(waiting > 0, |this| this.child(div().text_color(theme::waiting()).child(format!("{waiting} en attente"))))
+                        .when(working > 0, |this| this.child(div().text_color(theme::working()).child(format!("{working} au travail")))),
+                )
+            })
+            // Drag handle on the right edge.
+            .child(
+                div()
+                    .id("sidebar-resize")
+                    .absolute()
+                    .top_0()
+                    .right(px(-3.))
+                    .w(px(6.))
+                    .h_full()
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.resizing_sidebar = true;
+                        cx.stop_propagation();
+                    })),
+            )
+    }
+
+    fn render_project(&self, project: &Project, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let active = self.active_project.as_deref() == Some(project.id.as_str());
+        let pane_ids = self.pane_order.get(&project.id).cloned().unwrap_or_default();
+        let panes: Vec<&Pane> = pane_ids.iter().filter_map(|id| self.panes.get(id)).collect();
+        let unread = panes.iter().any(|p| p.unread);
+        let urgent = if panes.iter().any(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Blocked)) {
+            Some(AgentState::Blocked)
+        } else if panes.iter().any(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Working)) {
+            Some(AgentState::Working)
+        } else {
+            None
+        };
+        let id = project.id.clone();
+        let initial: String = project.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+        let branch = self.branches.get(&project.id).cloned();
+        let count = panes.len();
+
+        let row = div()
+            .id(SharedString::from(format!("project-{}", project.id)))
+            .flex()
+            .items_center()
+            .gap_2()
+            .mb(px(2.))
+            .px_2()
+            .py(px(6.))
+            .rounded_md()
+            .cursor_pointer()
+            .text_color(if active { theme::fg() } else { theme::muted() })
+            .when(active, |this| this.bg(theme::panel_2()))
+            .hover(|this| this.bg(theme::panel_2()).text_color(theme::fg()))
+            .tooltip({
+                let path = project.path.clone();
+                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
+            })
+            .on_click(cx.listener({
+                let id = id.clone();
+                let name = project.name.clone();
+                move |this, event, window, cx| {
+                    this.select_project(&id, window, cx);
+                    if is_double_click(event) {
+                        this.start_rename(RenameTarget::Project(id.clone()), name.clone(), window, cx);
+                    }
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .size_5()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .bg(if active { theme::accent() } else { theme::line() })
+                    .text_color(if active { theme::bg() } else { theme::muted() })
+                    .child(initial),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(match self.rename_field(&RenameTarget::Project(project.id.clone()), cx) {
+                        Some(field) => field,
+                        None => div().truncate().text_size(px(13.)).child(project.name.clone()).into_any_element(),
+                    })
+                    .when_some(branch, |this, info| this.child(render_branch(&info))),
+            )
+            .when_some(urgent, |this, state| this.child(status_dot(state, None)))
+            .when(unread, |this| this.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(theme::accent())))
+            .when(count > 0, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .text_size(px(11.))
+                        .text_color(theme::faint())
+                        .child(icons::icon("square-terminal").size(px(10.)).text_color(theme::faint()))
+                        .child(count.to_string()),
+                )
+            })
+            .context_menu({
+                let id = id.clone();
+                let name = project.name.clone();
+                let path = project.path.clone();
+                let entity = cx.entity();
+                move |menu, _, _| {
+                    let (up, down, reveal, remove) = (id.clone(), id.clone(), path.clone(), id.clone());
+                    let (e1, e2, e3, e4) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
+                    let (rename, name) = (id.clone(), name.clone());
+                    menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| {
+                        e4.update(cx, |this, cx| this.start_rename(RenameTarget::Project(rename.clone()), name.clone(), window, cx))
+                    }))
+                    .item(PopupMenuItem::new("Monter").on_click(move |_, _, cx| e1.update(cx, |this, cx| this.move_project(&up, -1, cx))))
+                        .item(PopupMenuItem::new("Descendre").on_click(move |_, _, cx| e2.update(cx, |this, cx| this.move_project(&down, 1, cx))))
+                        .item(PopupMenuItem::new(if cfg!(target_os = "macos") { "Afficher dans le Finder" } else { "Ouvrir l'emplacement" }).on_click(
+                            move |_, _, cx| cx.reveal_path(std::path::Path::new(&reveal)),
+                        ))
+                        .separator()
+                        .item(PopupMenuItem::new("Retirer de la liste").on_click(move |_, window, cx| e3.update(cx, |this, cx| this.remove_project(&remove, window, cx))))
+                }
+            });
+
+        div().child(row).children(panes.into_iter().filter_map(|pane| {
+            let agent = pane.agent.as_ref()?;
+            Some(self.render_agent(pane, agent, cx))
+        }))
+    }
+
+    /// An agent under its project: its state, the question it waits on, its subagents.
+    fn render_agent(&self, pane: &Pane, agent: &AgentSession, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let pane_id = pane.id.clone();
+        let name = agent_status::display_name(&agent.app);
+        let label = format!("{name} · {}", pane.label());
+        let elapsed = agent.since.elapsed().as_secs();
+        let state = agent_status::state_label(agent.state, agent.kind);
+        let state_line = if agent.state == AgentState::Working && elapsed >= 5 { format!("{state} · {}", format_duration(elapsed)) } else { state.to_string() };
+        let message = agent.msg.as_deref().filter(|_| agent.state == AgentState::Blocked).map(agent_status::message_text).map(String::from);
+        let tone = state_color(agent.state);
+
+        div()
+            .id(SharedString::from(format!("agent-{pane_id}")))
+            .ml_4()
+            .mb(px(2.))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|this| this.bg(theme::panel_2()))
+            .on_click(cx.listener(move |this, _, window, cx| this.focus_pane(&pane_id, window, cx)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(status_dot(agent.state, agent.kind))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::fg()).child(label)),
+            )
+            .child(div().pl(px(14.)).text_size(px(11.)).text_color(tone).child(state_line))
+            .when_some(message, |this, msg| this.child(div().pl(px(14.)).text_size(px(11.)).text_color(theme::muted()).line_clamp(2).child(msg)))
+            .children(agent.children.iter().map(|child| {
+                let depth = child.id.matches('/').count();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pl(px(14. + 10. * depth as f32))
+                    .text_size(px(11.))
+                    .text_color(theme::muted())
+                    .child("↳")
+                    .child(status_dot(child.state, child.kind))
+                    .child(div().truncate().child(child.title.clone().unwrap_or_else(|| "Sous-agent".into())))
+            }))
+    }
+
+    fn render_tab_bar(&self, project_id: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let order = self.tab_order.get(project_id).cloned().unwrap_or_default();
+        let active = self.active_tab.get(project_id).cloned().flatten();
+        div()
+            .id("tab-bar")
+            .flex()
+            .flex_shrink_0()
+            .h(px(34.))
+            .items_end()
+            .bg(theme::panel())
+            .border_b_1()
+            .border_color(theme::line())
+            .child(
+                div()
+                    .id("tabs")
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .items_end()
+                    .overflow_x_scroll()
+                    .children(order.iter().filter_map(|tab_id| {
+                        let tab = self.tabs.get(tab_id)?;
+                        Some(self.render_tab(tab, active.as_deref() == Some(tab_id.as_str()), cx))
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .h_full()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .child(icon_button("new-agent", "bot", "Nouvel agent Claude").on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))))
+                    .child(icon_button("new-terminal", "plus", "Nouveau terminal").on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
+                    .child(icon_button("split-right", "columns-2", "Diviser à droite").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Row, window, cx))))
+                    .child(icon_button("split-down", "rows-2", "Diviser en bas").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Column, window, cx)))),
+            )
+    }
+
+    fn render_tab(&self, tab: &Tab, active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let ids = tab.layout.pane_ids();
+        let panes: Vec<&Pane> = ids.iter().filter_map(|id| self.panes.get(id)).collect();
+        let title = tab.custom_title.clone().unwrap_or_else(|| {
+            panes.iter().find(|p| p.id == tab.active_pane).or(panes.first()).map(|p| p.label()).unwrap_or_default()
+        });
+        let unread = !active && panes.iter().any(|p| p.unread);
+        let agent = panes.iter().filter_map(|p| p.agent.as_ref()).min_by_key(|a| match a.state {
+            AgentState::Blocked => 0,
+            AgentState::Working => 1,
+            _ => 2,
+        });
+        let tab_id = tab.id.clone();
+        let close_id = tab.id.clone();
+        let count = ids.len();
+
+        div()
+            .id(SharedString::from(format!("tab-{}", tab.id)))
+            .group("tab")
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .h(px(30.))
+            .max_w(px(220.))
+            .px_3()
+            .border_r_1()
+            .border_color(theme::line())
+            .rounded_t_md()
+            .cursor_pointer()
+            .text_size(px(12.))
+            .when(active, |this| this.bg(theme::bg()).text_color(theme::fg()))
+            .when(!active, |this| this.text_color(theme::muted()).hover(|this| this.text_color(theme::fg())))
+            .on_click(cx.listener({
+                let title = title.clone();
+                move |this, event, window, cx| {
+                    this.select_tab(&tab_id, window, cx);
+                    if is_double_click(event) {
+                        this.start_rename(RenameTarget::Tab(tab_id.clone()), title.clone(), window, cx);
+                    }
+                }
+            }))
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(&close_id, window, cx)))
+            .child(match agent {
+                Some(agent) => status_dot(agent.state, agent.kind).into_any_element(),
+                None => icons::icon(if panes.iter().any(|p| p.view.is_chat()) { "message-square" } else { "square-terminal" })
+                    .size(px(12.))
+                    .text_color(if active { theme::accent() } else { theme::faint() })
+                    .into_any_element(),
+            })
+            .child(match self.rename_field(&RenameTarget::Tab(tab.id.clone()), cx) {
+                Some(field) => field,
+                None => div().truncate().child(title).into_any_element(),
+            })
+            .when(count > 1, |this| this.child(div().text_color(theme::faint()).text_size(px(11.)).child(count.to_string())))
+            .when(unread, |this| this.child(div().size(px(6.)).rounded_full().bg(theme::accent())))
+            .child(
+                div()
+                    .id(SharedString::from(format!("close-{}", tab.id)))
+                    .rounded_sm()
+                    .p(px(2.))
+                    .invisible()
+                    .group_hover("tab", |this| this.visible())
+                    .hover(|this| this.bg(theme::line()))
+                    .child(icons::icon("close").size(px(11.)).text_color(theme::muted()))
+                    .on_click(cx.listener({
+                        let id = tab.id.clone();
+                        move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(&id, window, cx);
+                        }
+                    })),
+            )
+    }
+
+    fn render_layout(&self, tab: &Tab, node: &LayoutNode, path: Vec<usize>, cx: &mut Context<Self>) -> AnyElement {
+        match node {
+            LayoutNode::Pane { id } => self.render_pane(tab, id, cx).into_any_element(),
+            LayoutNode::Split { direction, children, sizes } => {
+                let row = *direction == SplitDirection::Row;
+                let key = (tab.id.clone(), path.clone());
+                let bounds_store = self.split_bounds.clone();
+                let mut container = div()
+                    .relative()
+                    .flex()
+                    .size_full()
+                    .when(row, |d| d.flex_row())
+                    .when(!row, |d| d.flex_col())
+                    .child(
+                        canvas(move |bounds, _, _| bounds_store.borrow_mut().insert(key, bounds), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    );
+                for (i, (child, size)) in children.iter().zip(sizes).enumerate() {
+                    if i > 0 {
+                        let (tab_id, p, dir) = (tab.id.clone(), path.clone(), *direction);
+                        let store = self.split_bounds.clone();
+                        container = container.child(
+                            div()
+                                .id(SharedString::from(format!("divider-{}-{:?}-{i}", tab.id, path)))
+                                .flex_shrink_0()
+                                .bg(theme::line())
+                                .when(row, |d| d.w(px(1.)).h_full().cursor(CursorStyle::ResizeLeftRight))
+                                .when(!row, |d| d.h(px(1.)).w_full().cursor(CursorStyle::ResizeUpDown))
+                                .hover(|d| d.bg(theme::accent()))
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    let Some(split_bounds) = store.borrow().get(&(tab_id.clone(), p.clone())).copied() else { return };
+                                    this.divider_drag = Some(DividerDrag { tab_id: tab_id.clone(), path: p.clone(), index: i - 1, direction: dir, split_bounds });
+                                    cx.stop_propagation();
+                                })),
+                        );
+                    }
+                    let mut child_path = path.clone();
+                    child_path.push(i);
+                    let element = self.render_layout(tab, child, child_path, cx);
+                    let cell = div().min_w_0().min_h_0().overflow_hidden().flex_basis(relative(*size)).flex_grow(1.).flex_shrink(1.).child(element);
+                    container = container.child(cell);
+                }
+                container.into_any_element()
+            }
+        }
+    }
+
+    fn render_pane(&self, tab: &Tab, pane_id: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let Some(pane) = self.panes.get(pane_id) else { return div().into_any_element() };
+        let split = tab.layout.pane_ids().len() > 1;
+        let focused = tab.active_pane == pane_id;
+        let id = pane_id.to_string();
+        let close = pane_id.to_string();
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .when(split, |this| {
+                this.child(
+                    div()
+                        .id(SharedString::from(format!("pane-header-{pane_id}")))
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1p5()
+                        .h(px(24.))
+                        .px_2()
+                        .border_b_1()
+                        .text_size(px(11.))
+                        .when(focused, |d| d.border_color(theme::accent().opacity(0.5)).bg(theme::panel_2()).text_color(theme::fg()))
+                        .when(!focused, |d| d.border_color(theme::line()).bg(theme::panel()).text_color(theme::faint()))
+                        .on_click(cx.listener(move |this, _, window, cx| this.focus_pane(&id, window, cx)))
+                        .child(match &pane.agent {
+                            Some(agent) => status_dot(agent.state, agent.kind).into_any_element(),
+                            None => icons::icon(if pane.view.is_chat() { "message-square" } else { "square-terminal" }).size(px(11.)).into_any_element(),
+                        })
+                        .child(div().flex_1().min_w_0().truncate().child(pane.label()))
+                        .when(pane.unread && !focused, |d| d.child(div().size(px(6.)).rounded_full().bg(theme::accent())))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("pane-close-{pane_id}")))
+                                .rounded_sm()
+                                .p(px(2.))
+                                .hover(|d| d.bg(theme::line()))
+                                .child(icons::icon("close").size(px(11.)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_pane(&close, window, cx);
+                                })),
+                        ),
+                )
+            })
+            .child(div().flex_1().min_h_0().child(pane.view.element()))
+            .when_some(pane.exit_code, |this, code| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px_3()
+                        .py_1()
+                        .text_size(px(11.))
+                        .text_color(theme::faint())
+                        .border_t_1()
+                        .border_color(theme::line())
+                        .child(format!("Processus terminé avec le code {code}")),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let has_project = self.active_project.is_some();
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .text_color(theme::muted())
+            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::fg()).child("Capitaine"))
+            .child(div().text_size(px(13.)).child(if has_project {
+                "Lance un agent Claude ou ouvre un terminal."
+            } else {
+                "Ajoute un projet pour commencer."
+            }))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .when(has_project, |this| {
+                        this.child(text_button("empty-agent", "bot", "Nouvel agent", true).on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))))
+                            .child(text_button("empty-terminal", "square-terminal", "Nouveau terminal", false).on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
+                    })
+                    .when(!has_project, |this| {
+                        this.child(text_button("empty-project", "folder-plus", "Ajouter un projet", true).on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))))
+                    }),
+            )
+    }
+}
+
+fn format_duration(secs: u64) -> String {
+    if secs < 60 { format!("{secs} s") } else { format!("{} min", secs / 60) }
+}
+
+fn state_color(state: AgentState) -> Hsla {
+    match state {
+        AgentState::Working => theme::working(),
+        AgentState::Blocked => theme::waiting(),
+        AgentState::Done => theme::done(),
+        AgentState::Error => theme::danger(),
+        AgentState::Idle => theme::faint(),
+    }
+}
+
+fn status_dot(state: AgentState, kind: Option<BlockKind>) -> impl IntoElement {
+    let label = agent_status::state_label(state, kind);
+    div()
+        .size(px(8.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(state_color(state))
+        .when(state == AgentState::Idle, |d| d.bg(transparent_black()).border_1().border_color(theme::faint()))
+        .id(SharedString::from(label))
+}
+
+fn render_branch(info: &BranchInfo) -> impl IntoElement {
+    let label = info.branch.clone().unwrap_or_else(|| "HEAD détachée".into());
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .text_size(px(11.))
+        .text_color(theme::faint())
+        .child(icons::icon("git-branch").size(px(10.)).text_color(theme::faint()))
+        .child(div().min_w_0().truncate().child(label))
+        .when(info.ahead > 0, |d| d.child(format!("↑{}", info.ahead)))
+        .when(info.behind > 0, |d| d.child(format!("↓{}", info.behind)))
+        .when(info.changes > 0, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .text_color(theme::muted())
+                    .child(icons::icon("file-pen").size(px(9.)).text_color(theme::muted()))
+                    .child(info.changes.to_string()),
+            )
+        })
+}
+
+fn icon_button(id: &'static str, icon: &'static str, tooltip: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(24.))
+        .rounded_md()
+        .cursor_pointer()
+        .text_color(theme::muted())
+        .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx))
+        .child(icons::icon(icon).size(px(15.)))
+}
+
+fn text_button(id: &'static str, icon: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_1p5()
+        .rounded_md()
+        .cursor_pointer()
+        .text_size(px(13.))
+        .when(primary, |d| d.bg(theme::accent()).text_color(theme::bg()).hover(|d| d.bg(theme::hex(0xe9cea4))))
+        .when(!primary, |d| d.bg(theme::panel_2()).text_color(theme::fg()).hover(|d| d.bg(theme::line())))
+        .child(icons::icon(icon).size(px(14.)))
+        .child(label)
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let project = self.active_project().cloned();
+        let tab = self.current_tab().map(|t| (t.id.clone(), t.layout.clone()));
+        let _ = cx.theme();
+
+        let content = match (&project, tab) {
+            (Some(project), Some((tab_id, layout))) => {
+                let tab = self.tabs.get(&tab_id).expect("current tab");
+                let body = self.render_layout(tab, &layout, Vec::new(), cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.render_tab_bar(&project.id, cx))
+                    .child(div().flex_1().min_h_0().child(body))
+                    .into_any_element()
+            }
+            (Some(project), None) => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(self.render_tab_bar(&project.id, cx))
+                .child(self.render_empty(cx))
+                .into_any_element(),
+            (None, _) => div().flex_1().h_full().child(self.render_empty(cx)).into_any_element(),
+        };
+
+        let title = project.as_ref().map(|p| format!("{} — {}", p.name, crate::paths::tildify(&p.path))).unwrap_or_default();
+        window.set_window_title(&if title.is_empty() { "Capitaine".to_string() } else { format!("{title} · Capitaine") });
+
+        div()
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::add_project))
+            .on_action(cx.listener(Self::on_new_terminal))
+            .on_action(cx.listener(Self::on_new_agent))
+            .on_action(cx.listener(Self::on_close))
+            .on_action(cx.listener(Self::on_split_right))
+            .on_action(cx.listener(Self::on_split_down))
+            .on_action(cx.listener(Self::on_next_pane))
+            .on_action(cx.listener(Self::on_prev_pane))
+            .on_action(cx.listener(Self::on_next_tab))
+            .on_action(cx.listener(Self::on_prev_tab))
+            .on_action(cx.listener(Self::on_toggle_sidebar))
+            .on_action(cx.listener(Self::on_copy))
+            .on_action(cx.listener(Self::on_paste))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.resizing_sidebar = false;
+                    this.divider_drag = None;
+                    return;
+                }
+                if this.resizing_sidebar {
+                    this.sidebar_width = event.position.x.clamp(px(180.), px(560.));
+                    cx.notify();
+                }
+                if let Some(drag) = &this.divider_drag {
+                    let b = drag.split_bounds;
+                    let fraction = match drag.direction {
+                        SplitDirection::Row => (event.position.x - b.origin.x) / b.size.width,
+                        SplitDirection::Column => (event.position.y - b.origin.y) / b.size.height,
+                    };
+                    if let Some(tab) = this.tabs.get_mut(&drag.tab_id)
+                        && let Some(LayoutNode::Split { sizes, .. }) = node_at(&tab.layout, &drag.path)
+                    {
+                        let next = layout::drag_sizes(sizes, drag.index, fraction);
+                        tab.layout.resize(&drag.path, next);
+                        cx.notify();
+                    }
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if this.resizing_sidebar || this.divider_drag.is_some() {
+                    this.resizing_sidebar = false;
+                    this.divider_drag = None;
+                    this.schedule_save(cx);
+                }
+            }))
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(theme::bg())
+            .text_color(theme::fg())
+            .child(
+                TitleBar::new().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(icons::logo().size(px(16.)))
+                        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Capitaine"))
+                        .when_some(project, |this, p| this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name))),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.sidebar_open, |this| this.child(self.render_sidebar(cx)))
+                    .child(content),
+            )
+    }
+}
+
+fn node_at<'a>(node: &'a LayoutNode, path: &[usize]) -> Option<&'a LayoutNode> {
+    let mut cursor = node;
+    for index in path {
+        let LayoutNode::Split { children, .. } = cursor else { return None };
+        cursor = children.get(*index)?;
+    }
+    Some(cursor)
+}
