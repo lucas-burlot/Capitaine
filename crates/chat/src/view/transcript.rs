@@ -1,0 +1,550 @@
+//! The conversation: messages, answers in Markdown (with their links), thinking, tool calls
+//! folded into groups, diffs and todos.
+
+use super::*;
+
+impl ChatView {
+    pub(crate) fn render_block(&mut self, ix: usize, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(block) = self.blocks.get(ix).cloned() else { return div().into_any_element() };
+        let working = self.status == Status::Working;
+        let last = ix + 1 == self.blocks.len();
+        let content = match block {
+            Block::Row(i) => self.render_row(i, working, cx),
+            Block::Group { id, items } => self.render_group(&id, &items, working && last, cx),
+        };
+        // Centered like the composer, whatever the pane's width.
+        div().w_full().flex().justify_center().child(div().w_full().max_w(px(920.)).px_4().py_1p5().child(content)).into_any_element()
+    }
+
+    pub(crate) fn render_group(&mut self, id: &str, items: &[usize], live: bool, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.open_groups.contains(id);
+        let rows: Vec<&ChatItem> = items.iter().map(|i| &self.fold.items[*i]).collect();
+        let tool_rows: Vec<(&String, &Map<String, Value>, bool, bool)> = rows
+            .iter()
+            .filter_map(|r| match &r.kind {
+                ItemKind::Tool { name, input, result, .. } => Some((name, input, result.is_none(), result.as_ref().is_some_and(|r| r.is_error))),
+                _ => None,
+            })
+            .collect();
+        let failed = tool_rows.iter().filter(|t| t.3).count();
+        let pending = if live { tool_rows.iter().rev().find(|t| t.2) } else { None };
+        let thinking = live && matches!(rows.last().map(|r| &r.kind), Some(ItemKind::Thinking { streaming: true, .. }));
+        let count = tool_rows.len();
+        let summary = tools::summarize_tools(tool_rows.iter().map(|t| t.0.as_str()));
+        let group_id = id.to_string();
+
+        let header = div()
+            .id(SharedString::from(format!("{id}:header")))
+            .flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .px_1()
+            .py(px(2.))
+            .rounded_md()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(theme::muted())
+            .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.open_groups.remove(&group_id) {
+                    this.open_groups.insert(group_id.clone());
+                }
+                this.list_changed(cx);
+            }))
+            .child(icons::icon(if open { "chevron-down" } else { "chevron-right" }).size(px(12.)).text_color(theme::faint()))
+            .map(|d| match (pending, thinking) {
+                (Some((name, input, _, _)), _) => {
+                    let display = tools::display(name, input, &self.cwd);
+                    d.child(Spinner::new().xsmall().color(theme::working()))
+                        .child(div().flex_shrink_0().text_color(theme::fg()).child(display.title))
+                        .child(div().min_w_0().truncate().font_family(ui::theme::mono_family()).text_size(px(12.)).text_color(theme::faint()).child(display.detail))
+                        .child(div().ml_auto().flex_shrink_0().pl_2().text_size(px(11.)).text_color(theme::faint()).child(format!("{count} actions")))
+                }
+                (None, true) => d
+                    .child(div().text_color(theme::faint()).child("Réflexion…"))
+                    .child(div().ml_auto().flex_shrink_0().pl_2().text_size(px(11.)).text_color(theme::faint()).child(format!("{count} actions"))),
+                _ => d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("{count} actions · {summary}"))
+                        .when(failed > 0, |d| d.child(div().text_color(theme::danger()).child(format!(" · {failed} erreur{}", if failed > 1 { "s" } else { "" })))),
+                ),
+            });
+        let body = open.then(|| {
+            let children: Vec<AnyElement> = items.to_vec().into_iter().map(|i| self.render_row(i, live, cx)).collect();
+            div().mt_1().ml(px(9.)).pl_3().border_l_1().border_color(theme::line()).flex().flex_col().gap_1().children(children)
+        });
+        div().flex().flex_col().child(header).children(body).into_any_element()
+    }
+
+    pub(crate) fn render_row(&mut self, index: usize, working: bool, cx: &mut Context<Self>) -> AnyElement {
+        let item = self.fold.items[index].clone();
+        match &item.kind {
+            ItemKind::User { text, images, state, .. } => {
+                let queued = *state == UserState::Queued;
+                let cancelled = *state == UserState::Cancelled;
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        div()
+                            .max_w(relative(0.85))
+                            .rounded_lg()
+                            .bg(theme::panel_2())
+                            .border_1()
+                            .border_color(theme::line())
+                            .px_3p5()
+                            .py_2()
+                            .text_size(px(14.))
+                            .when(cancelled, |d| d.opacity(0.5).line_through())
+                            .when(!images.is_empty(), |d| d.child(self.render_images(&item.id, images, cx)))
+                            .when(!text.is_empty(), |d| d.child(self.message_view(index, cx)))
+                            .when(queued, |d| d.child(div().mt_1().text_size(px(11.)).text_color(theme::faint()).child("En attente — Claude le lira ensuite")))
+                            .when(cancelled, |d| d.child(div().mt_1().text_size(px(11.)).text_color(theme::faint()).child("Annulé"))),
+                    )
+                    .into_any_element()
+            }
+            ItemKind::Text { .. } => div().text_size(px(14.)).child(self.message_view(index, cx)).into_any_element(),
+            ItemKind::Thinking { text, streaming } => {
+                if text.trim().is_empty() && !streaming {
+                    return div().into_any_element();
+                }
+                let id = item.id.clone();
+                let open = self.open_tools.contains(&id);
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("{id}:toggle")))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .text_color(theme::faint())
+                            .hover(|d| d.text_color(theme::muted()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.open_tools.remove(&id) {
+                                    this.open_tools.insert(id.clone());
+                                }
+                                this.list_changed(cx);
+                            }))
+                            .child(icons::icon(if open { "chevron-down" } else { "chevron-right" }).size(px(11.)))
+                            .child(if *streaming { "Réflexion…" } else { "Réflexion" }),
+                    )
+                    .when(open, |d| d.child(div().mt_1().pl_4().text_size(px(13.)).text_color(theme::muted()).child(text.clone())))
+                    .into_any_element()
+            }
+            ItemKind::Tool { .. } => self.render_tool(&item, working, cx),
+            ItemKind::Command { name, args, output } => {
+                if name == "clear" {
+                    return div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .py_2()
+                        .text_size(px(11.))
+                        .text_color(theme::faint())
+                        .child(div().flex_1().h(px(1.)).bg(theme::line()))
+                        .child("Nouvelle conversation")
+                        .child(div().flex_1().h(px(1.)).bg(theme::line()))
+                        .into_any_element();
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .child(div().rounded_md().bg(theme::panel_2()).px_2().py(px(2.)).font_family(ui::theme::mono_family()).text_size(px(12.)).text_color(theme::accent()).child(format!("/{name} {args}"))),
+                    )
+                    .when_some(output.clone(), |d, out| {
+                        d.child(if crate::fold::looks_like_markdown(&out) {
+                            div().text_size(px(13.)).child(markdown(SharedString::from(format!("{}:out", item.id)), &out)).into_any_element()
+                        } else {
+                            pre(out, false).into_any_element()
+                        })
+                    })
+                    .into_any_element()
+            }
+            ItemKind::Notice { tone, text, markdown: md, terminal_action } => {
+                let color = match tone {
+                    Tone::Info => theme::muted(),
+                    Tone::Warning => theme::hex(0xe5c07b),
+                    Tone::Error => theme::hex(0xfca5a5),
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .rounded_md()
+                    .when(*tone == Tone::Error, |d| d.border_1().border_color(theme::danger().opacity(0.3)).bg(theme::danger().opacity(0.05)).px_3().py_2())
+                    .text_size(px(13.))
+                    .text_color(color)
+                    .child(if *md { markdown(SharedString::from(item.id.clone()), text).into_any_element() } else { div().child(text.clone()).into_any_element() })
+                    .when(*terminal_action, |d| {
+                        d.child(
+                            div().child(
+                                small_button(SharedString::from(format!("{}:terminal", item.id)), "Ouvrir dans un terminal", None)
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatViewEvent::OpenInTerminal))),
+                            ),
+                        )
+                    })
+                    .into_any_element()
+            }
+            ItemKind::Turn { duration_ms, outcome, error, .. } => match outcome {
+                Outcome::Error => div()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme::danger().opacity(0.3))
+                    .bg(theme::danger().opacity(0.05))
+                    .px_3()
+                    .py_2()
+                    .text_size(px(13.))
+                    .text_color(theme::hex(0xfca5a5))
+                    .child(error.clone().unwrap_or_default())
+                    .into_any_element(),
+                _ => match duration_ms {
+                    Some(ms) => div().text_size(px(11.)).text_color(theme::faint()).child(tools::format_duration(*ms)).into_any_element(),
+                    None => div().into_any_element(),
+                },
+            },
+        }
+    }
+
+    pub(crate) fn render_tool(&mut self, item: &ChatItem, working: bool, cx: &mut Context<Self>) -> AnyElement {
+        let ItemKind::Tool { name, input, result, streaming } = &item.kind else { return div().into_any_element() };
+        if name == "TodoWrite" {
+            return render_todos(input);
+        }
+        let display = tools::display(name, input, &self.cwd);
+        let id = item.id.clone();
+        let open = self.open_tools.contains(&id);
+        let running = result.is_none() && (working || *streaming);
+        let failed = result.as_ref().is_some_and(|r| r.is_error);
+        let is_task = name == "Task" || name == "Agent";
+        let children: Vec<usize> = if is_task { self.fold.items.iter().enumerate().filter(|(_, c)| c.parent_id.as_ref() == Some(&id)).map(|(i, _)| i).collect() } else { Vec::new() };
+        let toggle_id = id.clone();
+
+        let header = div()
+            .id(SharedString::from(format!("{id}:tool")))
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_w_0()
+            .px_1()
+            .py(px(2.))
+            .rounded_md()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .hover(|d| d.bg(theme::panel_2()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.open_tools.remove(&toggle_id) {
+                    this.open_tools.insert(toggle_id.clone());
+                }
+                this.list_changed(cx);
+            }))
+            .child(if running {
+                Spinner::new().xsmall().color(theme::working()).into_any_element()
+            } else {
+                icons::icon(display.icon).size(px(13.)).text_color(if failed { theme::danger() } else { theme::faint() }).into_any_element()
+            })
+            .child(div().flex_shrink_0().text_color(theme::fg()).child(display.title.clone()))
+            .child(div().min_w_0().truncate().font_family(ui::theme::mono_family()).text_size(px(12.)).text_color(theme::faint()).child(display.detail.clone()))
+            .when(failed, |d| d.child(div().flex_shrink_0().text_size(px(11.)).text_color(theme::danger()).child("erreur")))
+            .when(is_task && !children.is_empty(), |d| d.child(div().ml_auto().flex_shrink_0().text_size(px(11.)).text_color(theme::faint()).child(format!("{} étapes", children.len()))));
+
+        let details = open.then(|| {
+            let mut body = div().mt_1().ml(px(9.)).pl_3().border_l_1().border_color(theme::line()).flex().flex_col().gap_1p5();
+            if let Some(edits) = file_edits(name, input) {
+                for (i, (before, after)) in edits.into_iter().enumerate() {
+                    body = body.child(diff_view((i == 0).then(|| display.detail.clone()), &before, &after));
+                }
+            } else if let Some(command) = input.get("command").and_then(Value::as_str) {
+                body = body.child(pre(command.to_string(), false));
+            } else if is_task {
+                if let Some(prompt) = input.get("prompt").and_then(Value::as_str) {
+                    body = body.child(div().text_size(px(12.)).text_color(theme::muted()).child(truncated(prompt, 2000)));
+                }
+            } else if !input.is_empty() && !matches!(name.as_str(), "Read" | "Grep" | "Glob") {
+                body = body.child(pre(serde_json::to_string_pretty(input).unwrap_or_default(), false));
+            }
+            if is_task {
+                let rows: Vec<AnyElement> = children.iter().map(|i| self.render_row(*i, working, cx)).collect();
+                body = body.children(rows);
+            }
+            if let Some(result) = result
+                && !result.text.trim().is_empty()
+                && !matches!(name.as_str(), "Edit" | "MultiEdit" | "Write")
+            {
+                body = body.child(pre(truncated(&result.text, MAX_OUTPUT_CHARS), result.is_error));
+            }
+            body
+        });
+        div().flex().flex_col().child(header).children(details).into_any_element()
+    }
+
+    /// The list must re-measure what was opened or closed.
+    pub(crate) fn list_changed(&mut self, cx: &mut Context<Self>) {
+        let len = self.blocks.len();
+        self.list.splice(0..len, len);
+        cx.notify();
+    }
+
+    pub(crate) fn render_status_bar(&self) -> Div {
+        let waiting = !self.permissions.is_empty();
+        let (label, color) = if waiting {
+            ("Attend ta réponse", theme::waiting())
+        } else {
+            match self.status {
+                Status::Starting => ("Démarrage de Claude…", theme::working()),
+                Status::Working => ("Claude travaille…", theme::working()),
+                Status::Exited => ("Arrêté", theme::danger()),
+                Status::New => ("En attente", theme::faint()),
+                Status::Ready => ("Prêt", theme::done()),
+            }
+        };
+        let model = self.active_model.clone().or(self.model.clone());
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .h(px(28.))
+            .px_3()
+            .border_b_1()
+            .border_color(theme::line())
+            .text_size(px(12.))
+            .child(div().size(px(6.)).rounded_full().bg(color))
+            .child(div().text_color(theme::muted()).child(label))
+            .when_some(model, |d, m| d.child(div().text_color(theme::faint()).child(format!("· {m}"))))
+            .child(div().flex_1())
+            .child(div().min_w_0().truncate().font_family(ui::theme::mono_family()).text_size(px(11.)).text_color(theme::faint()).child(store::paths::tildify(&self.cwd)))
+    }
+
+    pub(crate) fn render_empty(&self) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .child(icons::icon("sparkles").size(px(22.)).text_color(theme::accent()))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child("Nouvelle conversation avec Claude"))
+            .child(div().max_w(px(440.)).text_center().font_family(ui::theme::mono_family()).text_size(px(12.)).text_color(theme::faint()).child(store::paths::tildify(&self.cwd)))
+            .child(div().mt_2().max_w(px(440.)).text_center().text_size(px(12.)).text_color(theme::muted()).child(format!(
+                "/ pour les commandes et skills, @ pour citer un fichier. {} pour passer la conversation dans un terminal.",
+                if cfg!(target_os = "macos") { "⌘⇧M" } else { "Ctrl+Shift+M" }
+            )))
+    }
+
+    /// A message's Markdown with its file paths linked (kept until the message changes).
+    pub(crate) fn display_text(&mut self, index: usize) -> String {
+        let item = &self.fold.items[index];
+        let text = match &item.kind {
+            ItemKind::User { text, .. } | ItemKind::Text { text, .. } => text,
+            _ => return String::new(),
+        };
+        if let Some((rev, linked)) = self.linked.get(&item.id)
+            && *rev == item.rev
+        {
+            return linked.clone();
+        }
+        let linked = crate::links::link_file_paths(text, std::path::Path::new(&self.cwd));
+        self.linked.insert(item.id.clone(), (item.rev, linked.clone()));
+        linked
+    }
+
+    /// A user message or an answer, as Markdown with its links working.
+    pub(crate) fn message_view(&mut self, index: usize, cx: &mut Context<Self>) -> TextView {
+        let id = self.fold.items[index].id.clone();
+        let view = match self.find_view(&id) {
+            Some(view) => view,
+            None => {
+                let text = self.display_text(index);
+                markdown(SharedString::from(id), &text)
+            }
+        };
+        with_links(view, cx.weak_entity(), &self.cwd)
+    }
+}
+
+pub(crate) fn foldable(item: &ChatItem) -> bool {
+    match &item.kind {
+        ItemKind::Thinking { .. } => true,
+        ItemKind::Tool { name, .. } => !tools::is_standalone(name),
+        _ => false,
+    }
+}
+
+/// Tool calls in a row (and Claude's thinking between them) fold into one group once there are
+/// two of them, so the answers stay what the eye follows.
+pub fn blocks_of(items: &[ChatItem]) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut run: Vec<usize> = Vec::new();
+    let flush = |run: &mut Vec<usize>, blocks: &mut Vec<Block>| {
+        let tools = run.iter().filter(|i| matches!(items[**i].kind, ItemKind::Tool { .. })).count();
+        if tools >= 2 {
+            blocks.push(Block::Group { id: format!("group:{}", items[run[0]].id), items: std::mem::take(run) });
+        } else {
+            blocks.extend(run.drain(..).map(Block::Row));
+        }
+    };
+    for (i, item) in items.iter().enumerate() {
+        if item.parent_id.is_some() {
+            continue;
+        }
+        if foldable(item) {
+            run.push(i);
+            continue;
+        }
+        flush(&mut run, &mut blocks);
+        blocks.push(Block::Row(i));
+    }
+    flush(&mut run, &mut blocks);
+    blocks
+}
+
+pub(crate) fn pre(text: impl Into<SharedString>, error: bool) -> Div {
+    div()
+        .w_full()
+        .max_h(px(260.))
+        .overflow_hidden()
+        .rounded_md()
+        .border_1()
+        .border_color(if error { theme::danger().opacity(0.3) } else { theme::line() })
+        .bg(theme::bg())
+        .px_3()
+        .py_2()
+        .font_family(ui::theme::mono_family())
+        .text_size(px(12.))
+        .text_color(if error { theme::hex(0xfca5a5) } else { theme::fg() })
+        .child(text.into())
+}
+
+pub(crate) fn truncated(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut cut = max;
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}\n… ({} caractères de plus)", &text[..cut], text.len() - cut)
+}
+
+/// A unified diff of `before` → `after`, line by line.
+pub fn diff_view(path: Option<String>, before: &str, after: &str) -> Div {
+    let diff = similar::TextDiff::from_lines(before, after);
+    let mut lines: Vec<(char, String)> = Vec::new();
+    for change in diff.iter_all_changes() {
+        let sign = match change.tag() {
+            similar::ChangeTag::Delete => '-',
+            similar::ChangeTag::Insert => '+',
+            similar::ChangeTag::Equal => ' ',
+        };
+        lines.push((sign, change.value().trim_end_matches('\n').to_string()));
+    }
+    let added = lines.iter().filter(|(s, _)| *s == '+').count();
+    let removed = lines.iter().filter(|(s, _)| *s == '-').count();
+    let hidden = lines.len().saturating_sub(MAX_DIFF_LINES);
+    lines.truncate(MAX_DIFF_LINES);
+    div()
+        .w_full()
+        .rounded_md()
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::bg())
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(theme::line())
+                .text_size(px(11.))
+                .when_some(path, |d, p| d.child(div().flex_1().truncate().font_family(ui::theme::mono_family()).text_color(theme::muted()).child(p)))
+                .child(div().text_color(theme::done()).child(format!("+{added}")))
+                .child(div().text_color(theme::danger()).child(format!("−{removed}"))),
+        )
+        .child(
+            div().max_h(px(320.)).overflow_hidden().py_1().font_family(ui::theme::mono_family()).text_size(px(12.)).children(lines.into_iter().map(|(sign, text)| {
+                let (bg, fg) = match sign {
+                    '+' => (theme::done().opacity(0.12), theme::hex(0xbfe3a8)),
+                    '-' => (theme::danger().opacity(0.12), theme::hex(0xf5b3b9)),
+                    _ => (transparent_black(), theme::muted()),
+                };
+                div().flex().bg(bg).text_color(fg).px_2().child(div().w(px(14.)).flex_shrink_0().child(sign.to_string())).child(div().flex_1().min_w_0().child(text))
+            })),
+        )
+        .when(hidden > 0, |d| d.child(div().px_3().py_1().text_size(px(11.)).text_color(theme::faint()).child(format!("… {hidden} lignes de plus"))))
+}
+
+/// The change a file tool is about to make (or made), as before / after pairs.
+pub(crate) fn file_edits(tool: &str, input: &Map<String, Value>) -> Option<Vec<(String, String)>> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    let input_value = Value::Object(input.clone());
+    match tool {
+        "Write" => Some(vec![(String::new(), text(&input_value, "content"))]),
+        "Edit" => Some(vec![(text(&input_value, "old_string"), text(&input_value, "new_string"))]),
+        "MultiEdit" => input.get("edits").and_then(Value::as_array).map(|edits| edits.iter().map(|e| (text(e, "old_string"), text(e, "new_string"))).collect()),
+        _ => None,
+    }
+}
+
+pub(crate) fn markdown(id: impl Into<ElementId>, text: &str) -> TextView {
+    TextView::markdown(id, text.to_string()).selectable(true)
+}
+
+/// Web links go to the browser; links to files (and file paths in `code`) to the editor.
+pub(crate) fn with_links(view: TextView, chat: WeakEntity<ChatView>, cwd: &str) -> TextView {
+    let cwd = std::path::PathBuf::from(cwd);
+    view.on_link_click(move |url, _, _, cx| match crate::links::file_target(url, &cwd) {
+        Some(target) => {
+            let _ = chat.update(cx, |_, cx| cx.emit(ChatViewEvent::OpenFile(target)));
+        }
+        None if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") => cx.open_url(url),
+        None => {}
+    })
+}
+
+pub(crate) fn render_todos(input: &Map<String, Value>) -> AnyElement {
+    let todos = input.get("todos").and_then(Value::as_array).cloned().unwrap_or_default();
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::panel())
+        .px_3()
+        .py_2()
+        .child(div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(theme::faint()).child("TÂCHES"))
+        .children(todos.iter().map(|todo| {
+            let status = todo["status"].as_str().unwrap_or("pending");
+            let text = todo["content"].as_str().or(todo["activeForm"].as_str()).unwrap_or_default().to_string();
+            let (mark, color) = match status {
+                "completed" => ("✓", theme::done()),
+                "in_progress" => ("●", theme::working()),
+                _ => ("○", theme::faint()),
+            };
+            div()
+                .flex()
+                .gap_2()
+                .text_size(px(13.))
+                .child(div().w(px(12.)).text_color(color).child(mark))
+                .child(div().map(|d| if status == "completed" { d.text_color(theme::faint()).line_through() } else { d.text_color(theme::fg()) }).child(text))
+        }))
+        .into_any_element()
+}
