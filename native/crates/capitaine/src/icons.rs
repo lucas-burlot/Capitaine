@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
-    [GitBranch, FolderPlus, Trash, Pencil, MessageSquare, Sparkles, Columns2, Rows2, FilePen, Container, ShieldAlert, CircleQuestionMark, Hourglass, CircleDot, Archive, ListChecks, ClipboardList, FilePlus, FolderSearch, Plug, Wrench]
+    [GitBranch, FolderPlus, Trash, Pencil, MessageSquare, Sparkles, Columns2, Rows2, FilePen, Container, ShieldAlert, CircleQuestionMark, Hourglass, CircleDot, Archive, ListChecks, ClipboardList, FilePlus, FolderSearch, Plug, Wrench, Image, ListTree, List, GitMerge, FolderTree]
 );
 
 const LOGO: &[u8] = include_bytes!("../../../../resources/icon.svg");

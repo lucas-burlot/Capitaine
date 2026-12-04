@@ -18,6 +18,28 @@ pub struct ToolResult {
     pub images: usize,
 }
 
+/// An image a message carries, as Claude receives it (base64).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatImage {
+    pub media_type: String,
+    pub data: std::sync::Arc<str>,
+}
+
+impl ChatImage {
+    /// The content block Claude reads.
+    pub fn block(&self) -> Value {
+        serde_json::json!({"type": "image", "source": {"type": "base64", "media_type": self.media_type, "data": &*self.data}})
+    }
+
+    fn from_block(block: &Value) -> Option<Self> {
+        let source = &block["source"];
+        if source["type"] != "base64" {
+            return None;
+        }
+        Some(Self { media_type: s(&source["media_type"])?.to_string(), data: s(&source["data"])?.into() })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserState {
     Queued,
@@ -41,7 +63,7 @@ pub enum Outcome {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemKind {
-    User { text: String, images: usize, uuid: Option<String>, state: UserState },
+    User { text: String, images: Vec<ChatImage>, uuid: Option<String>, state: UserState },
     Command { name: String, args: String, output: Option<String> },
     Text { text: String, streaming: bool },
     Thinking { text: String, streaming: bool },
@@ -139,7 +161,7 @@ impl ChatFold {
     }
 
     /// A message the user just sent, shown before Claude takes it.
-    pub fn add_user(&mut self, text: &str, images: usize, uuid: &str) {
+    pub fn add_user(&mut self, text: &str, images: Vec<ChatImage>, uuid: &str) {
         self.push(format!("user:{uuid}"), None, ItemKind::User { text: text.into(), images, uuid: Some(uuid.into()), state: UserState::Queued });
     }
 
@@ -431,11 +453,11 @@ impl ChatFold {
             }
         }
         if let Some(text) = content.as_str() {
-            return self.user_text(text, uuid, parent_id.as_deref(), 0);
+            return self.user_text(text, uuid, parent_id.as_deref(), Vec::new());
         }
         let Some(blocks) = content.as_array() else { return };
         let mut texts = Vec::new();
-        let mut images = 0;
+        let mut images = Vec::new();
         for block in blocks {
             match s(&block["type"]).unwrap_or_default() {
                 "tool_result" => {
@@ -449,22 +471,22 @@ impl ChatFold {
                     }
                 }
                 "text" => texts.push(s(&block["text"]).unwrap_or_default().to_string()),
-                "image" => images += 1,
+                "image" => images.extend(ChatImage::from_block(block)),
                 _ => {}
             }
         }
-        if !texts.is_empty() || images > 0 {
+        if !texts.is_empty() || !images.is_empty() {
             self.user_text(&texts.join("\n"), uuid, parent_id.as_deref(), images);
         }
     }
 
-    fn user_text(&mut self, text: &str, uuid: Option<String>, parent_id: Option<&str>, images: usize) {
+    fn user_text(&mut self, text: &str, uuid: Option<String>, parent_id: Option<&str>, images: Vec<ChatImage>) {
         // Subagent prompts are the Task call's input, already shown on its card.
         if parent_id.is_some() {
             return;
         }
         let trimmed = text.trim();
-        if trimmed.is_empty() && images == 0 {
+        if trimmed.is_empty() && images.is_empty() {
             return;
         }
         if trimmed.starts_with("[Request interrupted by user") && trimmed.ends_with(']') {
@@ -502,7 +524,7 @@ impl ChatFold {
     fn queued_prompt(&mut self, message: &Value) {
         let attachment = &message["attachment"];
         if let Some(prompt) = s(&attachment["prompt"]).or(s(&attachment["content"])) {
-            self.user_text(prompt, s(&message["uuid"]).map(String::from), None, 0);
+            self.user_text(prompt, s(&message["uuid"]).map(String::from), None, Vec::new());
         }
     }
 
@@ -647,7 +669,7 @@ impl ChatFold {
                 self.touch(at);
                 true
             }
-            ItemKind::User { text: typed, state, images: 0, .. } if *state != UserState::Cancelled && typed.starts_with('/') => {
+            ItemKind::User { text: typed, state, images, .. } if images.is_empty() && *state != UserState::Cancelled && typed.starts_with('/') => {
                 let rest = &typed[1..];
                 let (name, args) = match rest.split_once(char::is_whitespace) {
                     Some((n, a)) => (n.to_string(), a.trim().to_string()),
@@ -875,7 +897,7 @@ mod tests {
     #[test]
     fn streams_then_settles_text() {
         let mut fold = ChatFold::default();
-        fold.add_user("Bonjour", 0, "u1");
+        fold.add_user("Bonjour", Vec::new(), "u1");
         fold.apply(&[json!({"type": "user", "uuid": "u1", "isReplay": true, "message": {"content": [{"type": "text", "text": "Bonjour"}]}})]);
         fold.apply(&[
             json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}}),
@@ -902,7 +924,7 @@ mod tests {
         ]);
         assert_eq!(kinds(&fold), ["tool:Bash:a\nb"]);
 
-        fold.add_user("/context", 0, "c1");
+        fold.add_user("/context", Vec::new(), "c1");
         fold.apply(&[
             json!({"type": "assistant", "message": {"id": "s", "model": "<synthetic>", "content": [{"type": "text", "text": "## Context"}]}}),
             json!({"type": "user", "uuid": "c1", "isReplay": true, "message": {"content": "<command-name>/context</command-name><command-args></command-args>"}}),
@@ -915,7 +937,7 @@ mod tests {
     #[test]
     fn clears_and_parses_partial_json() {
         let mut fold = ChatFold::default();
-        fold.add_user("salut", 0, "a");
+        fold.add_user("salut", Vec::new(), "a");
         fold.apply(&[json!({"type": "user", "uuid": "a", "isReplay": true, "message": {"content": "salut"}})]);
         let signals = fold.apply(&[json!({"type": "conversation_reset", "user_message_uuid": "z"})]);
         assert!(signals.reset);

@@ -736,6 +736,11 @@ impl Workspace {
                     self.schedule_save(cx);
                 }
             }
+            ChatViewEvent::OpenFile(target) => {
+                let (project, target) = (pane.project_id.clone(), target.clone());
+                let this = cx.entity();
+                window.defer(cx, move |window, cx| this.update(cx, |this, cx| this.open_file_at(&project, target.path, target.line, target.column, window, cx)));
+            }
         }
         cx.notify();
     }
@@ -1208,6 +1213,16 @@ impl Workspace {
             None => self.add_editor_tab(project_id, None, path, window, cx),
         };
         self.select_tab(&tab_id, window, cx);
+    }
+
+    /// Opens a file in an editor tab, the cursor on a 1-based line when given.
+    pub fn open_file_at(&mut self, project_id: &str, path: std::path::PathBuf, line: Option<u32>, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_file(project_id, path, window, cx);
+        if let Some(line) = line
+            && let Some(editor) = self.active_editor()
+        {
+            editor.update(cx, |e, cx| e.go_to(line, column, window, cx));
+        }
     }
 
     fn add_editor_tab(&mut self, project_id: &str, tab_id: Option<String>, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) -> String {

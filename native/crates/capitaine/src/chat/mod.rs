@@ -2,8 +2,11 @@
 //! Port of the Electron app's chat (`chat-store.ts`, `ChatView.tsx`, `ChatTranscript.tsx`,
 //! `ChatComposer.tsx`, `PermissionCard.tsx`).
 
+mod find;
 pub mod fold;
 pub mod history;
+pub mod images;
+pub mod links;
 pub mod process;
 pub mod settings;
 pub mod tools;
@@ -20,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 use crate::agent_status::{AgentChild, AgentSession, AgentState, BlockKind};
 use crate::claude_sessions::SavedAgent;
-use fold::{ChatFold, ItemKind, Signals, Tone};
+use fold::{ChatFold, ChatImage, ItemKind, Signals, Tone};
 use process::{ChatEvent, ChatProcess};
 use settings::AgentSettings;
 
@@ -91,6 +94,8 @@ pub enum ChatViewEvent {
     Focused,
     /// `/xyz` only works in the terminal: switch the pane over.
     OpenInTerminal,
+    /// A file named in the chat was clicked: open it in the editor, at that line.
+    OpenFile(links::FileTarget),
 }
 
 /// Where the chat starts from.
@@ -146,6 +151,15 @@ pub struct ChatView {
     suggestion: usize,
     project_files: Option<Vec<String>>,
     composer_placeholder: SharedString,
+    /// Images to send with the next message.
+    attachments: Vec<(ChatImage, Arc<Image>)>,
+    /// Decoded images of the transcript rows, by row id.
+    drawn_images: HashMap<String, Vec<Arc<Image>>>,
+    /// The image shown full size.
+    lightbox: Option<Arc<Image>>,
+    find: Option<find::ChatFind>,
+    /// Each message's Markdown with its file paths linked, by row id, as of a revision.
+    linked: HashMap<String, (u64, String)>,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -225,6 +239,11 @@ impl ChatView {
             suggestion: 0,
             project_files: None,
             composer_placeholder: SharedString::default(),
+            attachments: Vec::new(),
+            drawn_images: HashMap::new(),
+            lightbox: None,
+            find: None,
+            linked: HashMap::new(),
             _subscriptions: subscriptions,
             _tasks: Vec::new(),
         };
@@ -494,6 +513,7 @@ impl ChatView {
         }
         self.blocks = blocks;
         self.block_keys = keys;
+        self.queue_find_refresh(cx);
         cx.notify();
     }
 
@@ -510,28 +530,48 @@ impl ChatView {
         cx.emit(ChatViewEvent::Title(title));
     }
 
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Sends what the composer holds (Enter), with its images.
+    pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A suggestion is open: Enter completes it rather than sending.
         if self.accept_suggestion(window, cx) {
             return;
         }
         let text = self.composer.read(cx).value().to_string();
         let text = text.trim_start().trim_end_matches('\n').to_string();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && self.attachments.is_empty() {
             return;
         }
         self.composer.update(cx, |state, cx| state.set_value("", window, cx));
-        self.send(&text, cx);
+        let images = std::mem::take(&mut self.attachments).into_iter().map(|(image, _)| image).collect();
+        self.send_with(&text, images, cx);
     }
 
     pub fn send(&mut self, text: &str, cx: &mut Context<Self>) {
-        if let Some(model) = text.strip_prefix("/model ").map(str::trim).filter(|m| !m.is_empty() && !m.contains(' '))
+        self.send_with(text, Vec::new(), cx);
+    }
+
+    /// Adds images to the next message; returns how many were taken.
+    pub fn attach(&mut self, images: Vec<(ChatImage, Arc<Image>)>, cx: &mut Context<Self>) -> usize {
+        let count = images.len();
+        self.attachments.extend(images);
+        cx.notify();
+        count
+    }
+
+    fn send_with(&mut self, text: &str, images: Vec<ChatImage>, cx: &mut Context<Self>) {
+        if images.is_empty()
+            && let Some(model) = text.strip_prefix("/model ").map(str::trim).filter(|m| !m.is_empty() && !m.contains(' '))
             && self.status != Status::Working
         {
             return self.run_model_command(model.to_string(), cx);
         }
         let uuid = uuid::Uuid::new_v4().to_string();
-        self.fold.add_user(text, 0, &uuid);
+        // Images first, then one text block: Claude reads slash commands from the last text block.
+        let mut blocks: Vec<Value> = images.iter().map(ChatImage::block).collect();
+        if !text.trim().is_empty() {
+            blocks.push(json!({"type": "text", "text": text}));
+        }
+        self.fold.add_user(text, images, &uuid);
         self.flush(cx);
         self.set_title_from(text, cx);
         self.idle_seen = false;
@@ -539,7 +579,7 @@ impl ChatView {
         if self.status == Status::Ready {
             self.status = Status::Working;
         }
-        let content = json!([{"type": "text", "text": text}]);
+        let content = Value::Array(blocks);
         match &self.process {
             Some(process) if matches!(self.status, Status::Ready | Status::Working) => {
                 self.status = Status::Working;
