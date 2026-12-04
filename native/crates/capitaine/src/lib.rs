@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod agent_status;
+pub mod chat;
 pub mod claude_sessions;
 pub mod git;
 pub mod icons;

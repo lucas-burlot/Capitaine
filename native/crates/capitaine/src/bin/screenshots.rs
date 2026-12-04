@@ -75,5 +75,22 @@ fn main() {
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "04-agent-question");
 
+    // Claude in a chat (a stand-in that replays Claude Code's stream-json, see scripts/fake-claude-chat.mjs).
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.new_agent(true, window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(1500));
+    let chat = cx.update(|cx| workspace.read(cx).active_chat()).expect("chat");
+    shot(&mut cx, window, &out, "05-chat-empty");
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.send("Bonjour, explique-moi ce projet", cx)));
+    settle(&mut cx, Duration::from_millis(2000));
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.send("Cherche le bug", cx)));
+    settle(&mut cx, Duration::from_millis(2500));
+    shot(&mut cx, window, &out, "06-chat-tools");
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.send("Lance les tests", cx)));
+    settle(&mut cx, Duration::from_millis(2000));
+    shot(&mut cx, window, &out, "07-chat-permission");
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.answer_first(true, cx)));
+    settle(&mut cx, Duration::from_millis(1500));
+    shot(&mut cx, window, &out, "08-chat-allowed");
+
     cx.update(|cx| cx.quit());
 }

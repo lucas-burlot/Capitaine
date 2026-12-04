@@ -31,6 +31,7 @@ async-channel = "2"
 parking_lot = "0.12"
 base64 = "0.22"
 notify-rust = "4"
+similar = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

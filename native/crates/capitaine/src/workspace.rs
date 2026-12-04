@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -16,11 +18,13 @@ use crate::git::BranchInfo;
 use crate::layout::{self, LayoutNode, SplitDirection};
 use crate::projects::{Project, ProjectStore};
 use crate::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
+use crate::chat::settings::AgentSettings;
+use crate::chat::{ChatOptions, ChatView, ChatViewEvent};
 use crate::terminal::view::{TerminalView, TerminalViewEvent};
 use crate::terminal::{GridSize, StartOptions};
 use crate::{actions::*, icons, notifications, theme};
 
-/// One shell, in a pane of a tab's layout.
+/// One shell (later also a Claude chat), in a pane of a tab's layout.
 pub struct Pane {
     pub id: String,
     pub project_id: String,
@@ -118,27 +122,30 @@ fn clean_shell_title(title: &str) -> String {
     title.to_string()
 }
 
-/// What a pane shows: a terminal (shell, Claude's own TUI).
+/// What a pane shows: a terminal (shell, Claude's own TUI) or Capitaine's chat.
 #[derive(Clone)]
 pub enum PaneView {
     Terminal(Entity<TerminalView>),
+    Chat(Entity<ChatView>),
 }
 
 impl PaneView {
     fn focus(&self, window: &mut Window, cx: &mut App) {
         match self {
             PaneView::Terminal(view) => view.update(cx, |view, cx| view.focus(window, cx)),
+            PaneView::Chat(view) => view.update(cx, |view, cx| view.focus(window, cx)),
         }
     }
 
     fn element(&self) -> AnyElement {
         match self {
             PaneView::Terminal(view) => view.clone().into_any_element(),
+            PaneView::Chat(view) => view.clone().into_any_element(),
         }
     }
 
     pub fn is_chat(&self) -> bool {
-        false
+        matches!(self, PaneView::Chat(_))
     }
 }
 
@@ -146,6 +153,8 @@ impl PaneView {
 pub enum PaneStart {
     /// A shell; the command is typed once it's ready.
     Shell(Option<String>),
+    /// A Claude chat, continuing a conversation when given.
+    Chat { agent: Option<SavedAgent>, not_before: Option<Instant> },
 }
 
 impl Pane {
@@ -346,6 +355,11 @@ impl Workspace {
             }
         };
         let saved = self.restored_meta.remove(&id);
+        // A chat saved last time comes back as a chat, on the same conversation.
+        let start = match (&saved, start) {
+            (Some(meta), _) if meta.view.as_deref() == Some("chat") => PaneStart::Chat { agent: restored.as_ref().and_then(|r| r.agent.clone()), not_before: None },
+            (_, start) => start,
+        };
         let (view, subscription) = self.make_view(&id, &project_path, restored, start, window, cx);
         self.panes.insert(
             id.clone(),
@@ -385,6 +399,12 @@ impl Workspace {
                 let view = cx.new(|cx| TerminalView::new(options, window, cx));
                 let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| this.on_terminal_event(&pane_id, event, window, cx));
                 (PaneView::Terminal(view), subscription)
+            }
+            PaneStart::Chat { agent, not_before } => {
+                let options = ChatOptions { cwd: project_path.to_string(), agent, not_before };
+                let view = cx.new(|cx| ChatView::new(options, window, cx));
+                let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| this.on_chat_event(&pane_id, event, window, cx));
+                (PaneView::Chat(view), subscription)
             }
         }
     }
@@ -532,6 +552,47 @@ impl Workspace {
     }
 
     // ---- Terminal events ------------------------------------------------------------------
+
+    fn on_chat_event(&mut self, pane_id: &str, event: &ChatViewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let visible = self.is_visible(pane_id, window);
+        let Some(pane) = self.panes.get_mut(pane_id) else { return };
+        match event {
+            ChatViewEvent::Title(title) => {
+                if pane.shell_title.is_none() {
+                    pane.shell_title = Some(title.clone());
+                    self.schedule_save(cx);
+                }
+            }
+            ChatViewEvent::StatusChanged => {
+                let PaneView::Chat(view) = &pane.view else { return };
+                let before = pane.agent.as_ref().map(|a| (a.state, a.kind));
+                pane.agent = view.read(cx).agent_session(pane.agent.as_ref());
+                let after = pane.agent.as_ref().map(|a| (a.state, a.kind));
+                if before != after
+                    && let Some(agent) = &pane.agent
+                    && !visible
+                {
+                    notifications::agent_changed(&pane.label(), agent);
+                }
+            }
+            ChatViewEvent::Focused => {
+                let (tab_id, id) = (pane.tab_id.clone(), pane.id.clone());
+                pane.unread = false;
+                if let Some(tab) = self.tabs.get_mut(&tab_id)
+                    && tab.active_pane != id
+                {
+                    tab.active_pane = id;
+                    self.schedule_save(cx);
+                }
+            }
+            ChatViewEvent::OpenInTerminal => {
+                let id = pane_id.to_string();
+                let this = cx.entity();
+                window.defer(cx, move |window, cx| this.update(cx, |this, cx| this.toggle_view(&id, window, cx)));
+            }
+        }
+        cx.notify();
+    }
 
     fn on_terminal_event(&mut self, pane_id: &str, event: &TerminalViewEvent, window: &mut Window, cx: &mut Context<Self>) {
         let visible = self.is_visible(pane_id, window);
@@ -709,6 +770,8 @@ impl Workspace {
                     let session = view.session();
                     (scrollback, session.and_then(|s| s.shell_pid), session.and_then(|s| s.relaunched_agent()))
                 }),
+                // A chat keeps its conversation, to resume it.
+                PaneView::Chat(view) => (String::new(), None, Some(view.read(cx).agent())),
             };
             screens.insert(pane.id.clone(), (scrollback, pid, relaunched));
         }
@@ -721,6 +784,7 @@ impl Workspace {
             .map(|(id, pane)| {
                 let cwd = match &pane.view {
                     PaneView::Terminal(view) => view.read(cx).session().and_then(|s| s.cwd()),
+                    PaneView::Chat(view) => Some(view.read(cx).cwd.clone()),
                 };
                 (id.clone(), cwd)
             })
@@ -765,6 +829,14 @@ impl Workspace {
         }
     }
 
+    /// The chat in the active pane, if it is one.
+    pub fn active_chat(&self) -> Option<Entity<ChatView>> {
+        match self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| &p.view) {
+            Some(PaneView::Chat(chat)) => Some(chat.clone()),
+            _ => None,
+        }
+    }
+
     /// Splits the active pane; `startup` is typed into the new shell once ready.
     pub fn split_active(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.split_with(direction, startup, window, cx);
@@ -779,9 +851,75 @@ impl Workspace {
     }
 
     fn on_new_agent(&mut self, _: &NewAgent, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(project) = self.active_project.clone() {
-            self.new_tab(&project, PaneStart::Shell(Some("claude".into())), window, cx);
+        let chat = AgentSettings::load().chat;
+        self.new_agent(chat, window, cx);
+    }
+
+    /// New tab running Claude, as a chat or in a terminal.
+    pub fn new_agent(&mut self, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project.clone() else { return };
+        let start = if chat { PaneStart::Chat { agent: None, not_before: None } } else { PaneStart::Shell(Some("claude".into())) };
+        self.new_tab(&project, start, window, cx);
+    }
+
+    fn on_toggle_agent_view(&mut self, _: &ToggleAgentView, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.current_tab().map(|t| t.active_pane.clone()) {
+            self.toggle_view(&pane, window, cx);
         }
+    }
+
+    /// Shows the pane the other way (chat ↔ terminal), carrying the Claude conversation over: one
+    /// side stops, the other resumes the same session with `--resume <id>`.
+    pub fn toggle_view(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(pane_id) else { return };
+        let project_path = self.projects.get(&pane.project_id).map(|p| p.path.clone()).unwrap_or_default();
+        let start = match &pane.view {
+            PaneView::Chat(chat) => {
+                if let Some(blocker) = chat.read(cx).switch_blocker() {
+                    return self.toast(blocker, window, cx);
+                }
+                let agent = chat.update(cx, |chat, _| {
+                    chat.stop();
+                    chat.agent()
+                });
+                let restored = SavedTerminal { cwd: Some(agent.cwd.clone()), scrollback: String::new(), agent: Some(agent) };
+                self.restored.insert(pane_id.to_string(), restored);
+                PaneStart::Shell(None)
+            }
+            PaneView::Terminal(terminal) => {
+                if pane.agent.as_ref().is_some_and(|a| a.state == AgentState::Working) {
+                    return self.toast("Claude travaille dans ce terminal : attends la fin de son tour avant de basculer.", window, cx);
+                }
+                let session = terminal.read(cx).session().cloned();
+                let found = session.as_ref().and_then(|s| s.shell_pid).and_then(|pid| {
+                    let shells = HashMap::from([(pane_id.to_string(), pid)]);
+                    claude_sessions::find_agents(&shells).remove(pane_id)
+                });
+                let cwd = session.as_ref().and_then(|s| s.cwd()).unwrap_or(project_path.clone());
+                let agent = found.unwrap_or(SavedAgent { session_id: None, cwd, args: Vec::new() });
+                // Time for the terminal's Claude to die once its shell is killed, before the chat resumes it.
+                let not_before = agent.session_id.is_some().then(|| Instant::now() + Duration::from_millis(1200));
+                PaneStart::Chat { agent: Some(agent), not_before }
+            }
+        };
+        let restored = self.restored.remove(pane_id);
+        let (view, subscription) = self.make_view(pane_id, &project_path, restored, start, window, cx);
+        if let Some(pane) = self.panes.get_mut(pane_id) {
+            // The old view goes: a terminal's shell (and the Claude in it) is killed with it.
+            pane.view = view;
+            pane._subscription = subscription;
+            pane.agent = None;
+            pane.exit_code = None;
+            pane.shell_title = None;
+        }
+        self.focus_pane(pane_id, window, cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    fn toast(&mut self, message: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        window.push_notification(message, cx);
     }
 
     fn on_close(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {
@@ -829,6 +967,7 @@ impl Workspace {
         let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else { return };
         match self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone()) {
             Some(PaneView::Terminal(view)) => view.update(cx, |view, _| view.paste(&text)),
+            Some(PaneView::Chat(view)) => view.update(cx, |view, cx| view.insert(&text, window, cx)),
             None => {}
         }
     }
@@ -1099,6 +1238,26 @@ impl Workspace {
                     .gap_1()
                     .px_2()
                     .child(icon_button("new-agent", "bot", "Nouvel agent Claude").on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))))
+                    .child({
+                        let entity = cx.entity();
+                        let chat = AgentSettings::load().chat;
+                        gpui_kit::component::button::Button::new("agent-view")
+                            .ghost()
+                            .xsmall()
+                            .icon(gpui_kit::component::IconName::ChevronDown)
+                            .tooltip("Ouvrir les agents en chat ou en terminal")
+                            .dropdown_menu(move |menu, _, _| {
+                                let (e1, e2) = (entity.clone(), entity.clone());
+                                menu.item(PopupMenuItem::new("Nouvel agent en chat").checked(chat).on_click(move |_, window, cx| {
+                                    AgentSettings::update(|s| s.chat = true);
+                                    e1.update(cx, |this, cx| this.new_agent(true, window, cx));
+                                }))
+                                .item(PopupMenuItem::new("Nouvel agent dans un terminal").checked(!chat).on_click(move |_, window, cx| {
+                                    AgentSettings::update(|s| s.chat = false);
+                                    e2.update(cx, |this, cx| this.new_agent(false, window, cx));
+                                }))
+                            })
+                    })
                     .child(icon_button("new-terminal", "plus", "Nouveau terminal").on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
                     .child(icon_button("split-right", "columns-2", "Diviser à droite").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Row, window, cx))))
                     .child(icon_button("split-down", "rows-2", "Diviser en bas").on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Column, window, cx)))),
@@ -1229,6 +1388,9 @@ impl Workspace {
 
     fn render_pane(&self, tab: &Tab, pane_id: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let Some(pane) = self.panes.get(pane_id) else { return div().into_any_element() };
+        if let PaneView::Chat(chat) = &pane.view {
+            chat.update(cx, |chat, cx| chat.shown(cx));
+        }
         let split = tab.layout.pane_ids().len() > 1;
         let focused = tab.active_pane == pane_id;
         let id = pane_id.to_string();
@@ -1455,6 +1617,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_sidebar))
             .on_action(cx.listener(Self::on_copy))
             .on_action(cx.listener(Self::on_paste))
+            .on_action(cx.listener(Self::on_toggle_agent_view))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button != Some(MouseButton::Left) {
                     this.resizing_sidebar = false;

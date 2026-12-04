@@ -7,6 +7,7 @@ gpui_kit::actions!(
     capitaine,
     [
         NewAgent,
+        ToggleAgentView,
         NewTerminal,
         ClosePane,
         SplitRight,
@@ -27,6 +28,7 @@ pub fn bind(cx: &mut App) {
     let bindings = if cfg!(target_os = "macos") {
         vec![
             KeyBinding::new("cmd-n", NewAgent, None),
+            KeyBinding::new("cmd-shift-m", ToggleAgentView, None),
             KeyBinding::new("cmd-t", NewTerminal, None),
             KeyBinding::new("cmd-w", ClosePane, None),
             KeyBinding::new("cmd-d", SplitRight, None),
@@ -44,6 +46,7 @@ pub fn bind(cx: &mut App) {
     } else {
         vec![
             KeyBinding::new("ctrl-shift-n", NewAgent, None),
+            KeyBinding::new("ctrl-shift-m", ToggleAgentView, None),
             KeyBinding::new("ctrl-shift-t", NewTerminal, None),
             KeyBinding::new("ctrl-shift-w", ClosePane, None),
             KeyBinding::new("ctrl-shift-d", SplitRight, None),

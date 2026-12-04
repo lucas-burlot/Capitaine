@@ -78,6 +78,8 @@ function user(message) {
     return toolTurn(message)
   } else if (text === 'Tâche longue') {
     return longTurn(message)
+  } else if (text === 'Lance les tests') {
+    return permissionTurn(message)
   } else if (text === 'Longue conversation') {
     // As many answers as a long session holds: the chat draws its last ones only.
     send({ type: 'user', uuid: message.uuid, isReplay: true, parent_tool_use_id: null, message: message.message })
@@ -100,6 +102,40 @@ function user(message) {
     send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
     result(1, 2300)
   }
+  state('idle')
+}
+
+/** Answers to permission prompts, by request id. */
+const permissionAnswers = new Map()
+
+/** A turn that asks before running a command, then runs it or not depending on the answer. */
+async function permissionTurn(message) {
+  send({ type: 'user', uuid: message.uuid, isReplay: true, parent_tool_use_id: null, message: message.message })
+  send({ type: 'assistant', parent_tool_use_id: null, message: { id: `msg_${randomUUID()}`, model, role: 'assistant', content: [{ type: 'text', text: 'Je lance la suite de tests.' }] } })
+  const toolId = `toolu_${randomUUID()}`
+  const input = { command: 'npm test -- --coverage', description: 'Lance les tests' }
+  send({ type: 'assistant', parent_tool_use_id: null, message: { id: `msg_${randomUUID()}`, model, role: 'assistant', content: [{ type: 'tool_use', id: toolId, name: 'Bash', input }] } })
+  const requestId = randomUUID()
+  state('requires_action')
+  const answer = await new Promise((resolve) => {
+    permissionAnswers.set(requestId, resolve)
+    send({
+      type: 'control_request',
+      request_id: requestId,
+      request: {
+        subtype: 'can_use_tool',
+        tool_name: 'Bash',
+        input,
+        tool_use_id: toolId,
+        permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }], behavior: 'allow', destination: 'localSettings' }]
+      }
+    })
+  })
+  state('running')
+  const allowed = answer?.behavior === 'allow'
+  send({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: allowed ? '42 tests, 0 échec' : answer?.message ?? 'refusé', is_error: !allowed }] } })
+  send({ type: 'assistant', parent_tool_use_id: null, message: { id: `msg_${randomUUID()}`, model, role: 'assistant', content: [{ type: 'text', text: allowed ? 'Les **42 tests** passent.' : 'D’accord, je ne lance pas les tests.' }] } })
+  result(1, 3100)
   state('idle')
 }
 
@@ -161,5 +197,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return
   const message = JSON.parse(line)
   if (message.type === 'control_request') control(message)
+  else if (message.type === 'control_response') permissionAnswers.get(message.response?.request_id)?.(message.response?.response)
   else if (message.type === 'user') user(message)
 })

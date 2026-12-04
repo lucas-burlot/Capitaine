@@ -985,6 +985,7 @@ dependencies = [
  "portable-pty",
  "serde",
  "serde_json",
+ "similar",
  "uuid",
 ]
 
