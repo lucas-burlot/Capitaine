@@ -32,6 +32,9 @@ depends = ["libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libvulk
 
 [package.metadata.packager.macos]
 minimum-system-version = "11.0"
+# No Developer ID certificate: sign the bundle ad hoc. Unsigned, macOS calls a downloaded app
+# "damaged"; signed ad hoc, it only asks to confirm the first launch ("Open anyway").
+signing-identity = "-"
 
 [features]
 # Headless rendering and the hooks the tests drive the app with: the end-to-end test, the
