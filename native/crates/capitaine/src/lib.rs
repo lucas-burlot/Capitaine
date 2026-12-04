@@ -32,4 +32,6 @@ pub fn init(cx: &mut App) {
     gpui_kit::init(cx);
     actions::bind(cx);
     cx.on_action(|_: &actions::Quit, cx| cx.quit());
+    cx.on_action(|_: &actions::OpenReleases, cx| cx.open_url(updater::RELEASES_PAGE));
+    cx.set_menus(actions::menus());
 }

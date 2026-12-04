@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::theme;
 
+pub const RELEASES_PAGE: &str = "https://github.com/lucas-burlot/Capitaine/releases";
 const RELEASES_API: &str = "https://api.github.com/repos/lucas-burlot/Capitaine/releases?per_page=30";
 const TAG_PREFIX: &str = "native-v";
 const FIRST_CHECK: Duration = Duration::from_secs(10);
@@ -29,6 +30,10 @@ pub struct Release {
 #[derive(Clone, Debug, PartialEq)]
 enum State {
     Idle,
+    /// "Rechercher les mises à jour…": the answer is on its way.
+    Checking,
+    UpToDate,
+    CheckFailed(String),
     Available(Release),
     Downloading(Release, u8),
     /// Downloaded: the installer to open, or the AppImage already swapped in.
@@ -204,6 +209,44 @@ impl UpdateCard {
         }
     }
 
+    /// "Rechercher les mises à jour…": checks now, in the background, and always answers.
+    pub fn check_on_demand(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, State::Checking | State::Downloading(..)) {
+            return;
+        }
+        self.state = State::Checking;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async { check() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.state = match found {
+                    Ok(Some(release)) => State::Available(release),
+                    Ok(None) => State::UpToDate,
+                    Err(error) => State::CheckFailed(error),
+                };
+                cx.notify();
+            });
+            if matches!(this.update(cx, |this, _| this.state.clone()), Ok(State::UpToDate)) {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.state == State::UpToDate {
+                        this.state = State::Idle;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The version a card offers, if one does.
+    pub fn offered_version(&self) -> Option<String> {
+        match &self.state {
+            State::Available(r) | State::Downloading(r, _) | State::Ready(r, _) | State::Failed(r, _) => Some(r.version.clone()),
+            _ => None,
+        }
+    }
+
     fn install(&mut self, cx: &mut Context<Self>) {
         let State::Available(release) = self.state.clone() else { return };
         let Some((name, url)) = release.asset.clone() else {
@@ -254,8 +297,40 @@ impl UpdateCard {
 
 impl Render for UpdateCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let note = match &self.state {
+            State::Checking => Some(("Recherche des mises à jour…".to_string(), false)),
+            State::UpToDate => Some((format!("Capitaine {} est à jour.", current_version()), false)),
+            State::CheckFailed(error) => Some((format!("Recherche impossible : {error}"), true)),
+            _ => None,
+        };
+        if let Some((text, error)) = note {
+            return div()
+                .id("update-note")
+                .absolute()
+                .bottom(px(36.))
+                .right(px(16.))
+                .max_w(px(340.))
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(if error { theme::danger().opacity(0.4) } else { theme::line() })
+                .bg(theme::panel())
+                .shadow_lg()
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(if error { theme::hex(0xfca5a5) } else { theme::muted() })
+                .child(text)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !matches!(this.state, State::Checking) {
+                        this.state = State::Idle;
+                        cx.notify();
+                    }
+                }))
+                .into_any_element();
+        }
         let release = match &self.state {
-            State::Idle => return div().into_any_element(),
+            State::Idle | State::Checking | State::UpToDate | State::CheckFailed(_) => return div().into_any_element(),
             State::Available(r) | State::Downloading(r, _) | State::Ready(r, _) | State::Failed(r, _) => r.clone(),
         };
         let button = |id: &'static str, label: String, primary: bool| {
@@ -301,7 +376,7 @@ impl Render for UpdateCard {
                     .child(div().text_size(px(12.)).text_color(theme::hex(0xfca5a5)).child(format!("Échec du téléchargement : {error}")))
                     .child(button("update-page", "Ouvrir la page de la version".into(), false).on_click(move |_, _, cx| cx.open_url(&url)))
             }
-            State::Idle => div(),
+            _ => div(),
         };
         let url = release.url.clone();
         div()

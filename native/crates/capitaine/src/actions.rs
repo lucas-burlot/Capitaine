@@ -24,9 +24,46 @@ gpui_kit::actions!(
         TogglePreview,
         Copy,
         Paste,
+        CheckForUpdates,
+        OpenReleases,
         Quit
     ]
 );
+
+/// The app's menus: in the menu bar on macOS, behind the title bar's ⋯ button elsewhere.
+pub fn menus() -> Vec<gpui_kit::Menu> {
+    use gpui_kit::{Menu, MenuItem};
+    let mut menus = Vec::new();
+    if cfg!(target_os = "macos") {
+        menus.push(Menu::new("Capitaine").items([MenuItem::action("Rechercher les mises à jour…", CheckForUpdates), MenuItem::separator(), MenuItem::action("Quitter Capitaine", Quit)]));
+    }
+    menus.push(Menu::new("Fichier").items([
+        MenuItem::action("Ajouter un projet…", AddProject),
+        MenuItem::action("Rechercher un fichier…", FindFile),
+        MenuItem::separator(),
+        MenuItem::action("Nouvel onglet", NewTerminal),
+        MenuItem::action("Nouvel agent Claude", NewAgent),
+        MenuItem::action("Fermer le terminal", ClosePane),
+        MenuItem::separator(),
+        MenuItem::action("Diviser à droite", SplitRight),
+        MenuItem::action("Diviser en bas", SplitDown),
+    ]));
+    menus.push(Menu::new("Terminal").items([
+        MenuItem::action("Onglet suivant", NextTab),
+        MenuItem::action("Onglet précédent", PrevTab),
+        MenuItem::separator(),
+        MenuItem::action("Panneau suivant", NextPane),
+        MenuItem::action("Panneau précédent", PrevPane),
+        MenuItem::separator(),
+        MenuItem::action("Basculer Chat ↔ Terminal", ToggleAgentView),
+    ]));
+    menus.push(Menu::new("Affichage").items([MenuItem::action("Barre latérale", ToggleSidebar), MenuItem::action("Panneau de droite", ToggleRightPanel)]));
+    menus.push(Menu::new("Aide").items([
+        MenuItem::action("Rechercher les mises à jour…", CheckForUpdates),
+        MenuItem::action("Toutes les versions (GitHub)", OpenReleases),
+    ]));
+    menus
+}
 
 pub fn bind(cx: &mut App) {
     let bindings = if cfg!(target_os = "macos") {

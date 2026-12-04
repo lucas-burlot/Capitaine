@@ -26,6 +26,7 @@ use crate::projects::{Project, ProjectStore};
 use crate::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::chat::settings::AgentSettings;
 use crate::chat::{ChatOptions, ChatView, ChatViewEvent};
+use crate::ui_state::{UiState, WindowPlace};
 use crate::terminal::view::{TerminalView, TerminalViewEvent};
 use crate::terminal::{GridSize, StartOptions};
 use crate::{actions::*, icons, notifications, theme};
@@ -158,7 +159,20 @@ pub struct Workspace {
     renaming: Option<Rename>,
     diff_subscriptions: HashMap<String, Subscription>,
     focus: FocusHandle,
+    /// Notifications clicked: the id of the pane they were about.
+    notification_clicks: async_channel::Sender<String>,
+    /// Where the window is, to open it there next time.
+    window_place: Option<WindowPlace>,
     _tasks: Vec<Task<()>>,
+}
+
+/// The window's place as it's remembered: a maximized window keeps the size it goes back to.
+fn place_of(bounds: WindowBounds) -> WindowPlace {
+    let (b, maximized) = match bounds {
+        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (b, true),
+    };
+    WindowPlace { x: f32::from(b.origin.x), y: f32::from(b.origin.y), width: f32::from(b.size.width), height: f32::from(b.size.height), maximized }
 }
 
 const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
@@ -228,6 +242,8 @@ impl Pane {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let projects = ProjectStore::load();
+        let ui = UiState::load();
+        let (notification_clicks, clicked) = async_channel::unbounded::<String>();
         let mut this = Self {
             active_project: projects.list().first().map(|p| p.id.clone()),
             projects,
@@ -238,14 +254,14 @@ impl Workspace {
             active_tab: HashMap::new(),
             next_number: HashMap::new(),
             branches: HashMap::new(),
-            sidebar_open: true,
-            sidebar_width: px(240.),
+            sidebar_open: ui.sidebar_open,
+            sidebar_width: px(ui.sidebar_width.clamp(180., 560.)),
             resizing_sidebar: false,
-            right_open: false,
-            right_width: px(320.),
+            right_open: ui.right_open,
+            right_width: px(ui.right_width.clamp(240., 720.)),
             resizing_right: false,
             git_panels: HashMap::new(),
-            right_view: RightView::Files,
+            right_view: if ui.right_view == "git" { RightView::Git } else { RightView::Files },
             explorers: HashMap::new(),
             search: None,
             search_open: false,
@@ -263,9 +279,33 @@ impl Workspace {
             renaming: None,
             diff_subscriptions: HashMap::new(),
             focus: cx.focus_handle(),
+            notification_clicks,
+            window_place: Some(place_of(window.window_bounds())),
             _tasks: Vec::new(),
         };
         this.restore(window, cx);
+
+        // A notification clicked: the window comes forward on the agent it was about.
+        this._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            while let Ok(pane_id) = clicked.recv().await {
+                let alive = this.update_in(cx, |this, window, cx| {
+                    window.activate_window();
+                    this.page = None;
+                    this.focus_pane(&pane_id, window, cx);
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
+        cx.observe_window_bounds(window, |this, window, cx| {
+            let place = place_of(window.window_bounds());
+            if this.window_place != Some(place) {
+                this.window_place = Some(place);
+                this.schedule_save(cx);
+            }
+        })
+        .detach();
 
         this._tasks.push(cx.spawn(async move |this, cx| {
             loop {
@@ -753,7 +793,7 @@ impl Workspace {
                     && let Some(agent) = &pane.agent
                     && !visible
                 {
-                    notifications::agent_changed(&pane.label(), agent);
+                    notifications::agent_changed(&pane.label(), agent, pane_id, self.notification_clicks.clone());
                 }
             }
             ChatViewEvent::Focused => {
@@ -770,6 +810,11 @@ impl Workspace {
                 let id = pane_id.to_string();
                 let this = cx.entity();
                 window.defer(cx, move |window, cx| this.update(cx, |this, cx| this.toggle_view(&id, window, cx)));
+            }
+            ChatViewEvent::OpenFile(target) => {
+                let (project, target) = (pane.project_id.clone(), target.clone());
+                let this = cx.entity();
+                window.defer(cx, move |window, cx| this.update(cx, |this, cx| this.open_file_at(&project, target.path, target.line, target.column, window, cx)));
             }
         }
         cx.notify();
@@ -800,7 +845,7 @@ impl Workspace {
                     && !visible
                 {
                     let label = pane.label();
-                    notifications::agent_changed(&label, agent);
+                    notifications::agent_changed(&label, agent, pane_id, self.notification_clicks.clone());
                 }
             }
             TerminalViewEvent::Agent(AgentMessage::Query) => return,
@@ -831,11 +876,6 @@ impl Workspace {
                     tab.active_pane = id;
                     self.schedule_save(cx);
                 }
-            }
-            ChatViewEvent::OpenFile(target) => {
-                let (project, target) = (pane.project_id.clone(), target.clone());
-                let this = cx.entity();
-                window.defer(cx, move |window, cx| this.update(cx, |this, cx| this.open_file_at(&project, target.path, target.line, target.column, window, cx)));
             }
         }
         cx.notify();
@@ -1002,7 +1042,25 @@ impl Workspace {
         SavedSession { version: 1, saved_at, workspace: ws, terminals }
     }
 
+    /// The layout (panels, widths, window) for next launch.
+    pub fn save_ui(&self) {
+        let (sidebar_open, sidebar_width, right_open, right_width) = (self.sidebar_open, f32::from(self.sidebar_width), self.right_open, f32::from(self.right_width));
+        let right_view = if self.right_view == RightView::Git { "git" } else { "files" };
+        let window = self.window_place;
+        UiState::update(|s| {
+            s.sidebar_open = sidebar_open;
+            s.sidebar_width = sidebar_width;
+            s.right_open = right_open;
+            s.right_width = right_width;
+            s.right_view = right_view.into();
+            if window.is_some() {
+                s.window = window;
+            }
+        });
+    }
+
     fn save_now(&mut self, cx: &mut Context<Self>) {
+        self.save_ui();
         let (ws, screens) = self.capture(cx);
         let cwds = self.cwds(cx);
         cx.background_executor()
@@ -1013,6 +1071,7 @@ impl Workspace {
     }
 
     fn save_sync(&mut self, cx: &mut Context<Self>) {
+        self.save_ui();
         let (ws, screens) = self.capture(cx);
         let cwds = self.cwds(cx);
         session::save(&Self::finish_session(ws, screens, cwds));
@@ -1046,6 +1105,7 @@ impl Workspace {
     pub fn show_files(&mut self, cx: &mut Context<Self>) {
         self.right_open = true;
         self.right_view = RightView::Files;
+        self.schedule_save(cx);
         cx.notify();
     }
 
@@ -1073,6 +1133,7 @@ impl Workspace {
     pub fn set_right_panel(&mut self, open: bool, cx: &mut Context<Self>) {
         self.right_open = open;
         self.right_view = RightView::Git;
+        self.schedule_save(cx);
         cx.notify();
     }
 
@@ -1209,6 +1270,7 @@ impl Workspace {
 
     fn on_toggle_right_panel(&mut self, _: &ToggleRightPanel, _: &mut Window, cx: &mut Context<Self>) {
         self.right_open = !self.right_open;
+        self.schedule_save(cx);
         cx.notify();
     }
 
@@ -1464,6 +1526,7 @@ impl Workspace {
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.right_view = which;
+                    this.schedule_save(cx);
                     cx.notify();
                 }))
         };
@@ -1499,6 +1562,7 @@ impl Workspace {
                         .child(div().flex_1())
                         .child(icon_button("close-right", "close", "Fermer le panneau").on_click(cx.listener(|this, _, _, cx| {
                             this.right_open = false;
+                            this.schedule_save(cx);
                             cx.notify();
                         }))),
                 )
@@ -1523,6 +1587,7 @@ impl Workspace {
 
     fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
         self.sidebar_open = !self.sidebar_open;
+        self.schedule_save(cx);
         cx.notify();
     }
 
@@ -1792,6 +1857,7 @@ impl Workspace {
                                     cx.stop_propagation();
                                     this.select_project(&id, window, cx);
                                     this.right_open = true;
+                                    this.schedule_save(cx);
                                     cx.notify();
                                 }))
                                 .child(render_branch(&info)),
@@ -2216,6 +2282,29 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// The title bar's ⋯ button: the app menus (see `actions::menus`), as one popup.
+    fn render_app_menu(&self) -> impl IntoElement {
+        let focus = self.focus.clone();
+        gpui_kit::component::button::Button::new("app-menu").ghost().xsmall().icon(gpui_kit::component::IconName::Ellipsis).tooltip("Menu").dropdown_menu(move |mut menu, _, _| {
+            menu = menu.action_context(focus.clone());
+            for (i, group) in menus().into_iter().enumerate() {
+                if i > 0 {
+                    menu = menu.separator();
+                }
+                for item in group.items {
+                    match item {
+                        gpui_kit::MenuItem::Action { name, action, .. } => menu = menu.menu(name, action),
+                        gpui_kit::MenuItem::Separator => menu = menu.separator(),
+                        _ => {}
+                    }
+                }
+            }
+            menu.separator().item(PopupMenuItem::new(format!("Capitaine {}", crate::updater::current_version())).disabled(true))
+        })
+    }
+}
+
 fn format_duration(secs: u64) -> String {
     if secs < 60 { format!("{secs} s") } else { format!("{} min", secs / 60) }
 }
@@ -2366,6 +2455,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_right_panel))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_toggle_preview))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.update_card.update(cx, |card, cx| card.check_on_demand(cx))))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 let window_width = |_: &MouseMoveEvent| window.viewport_size().width;
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -2419,7 +2509,9 @@ impl Render for Workspace {
                         .gap_2()
                         .child(icons::logo().size(px(16.)))
                         .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Capitaine"))
-                        .when_some(project, |this, p| this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name))),
+                        .when_some(project, |this, p| this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name)))
+                        // Linux and Windows have no menu bar: the app's menus are behind ⋯.
+                        .when(!cfg!(target_os = "macos"), |this| this.child(self.render_app_menu())),
                 ),
             )
             .child(

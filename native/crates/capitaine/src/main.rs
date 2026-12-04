@@ -1,4 +1,4 @@
-use capitaine::{icons, theme, workspace};
+use capitaine::{icons, theme, ui_state::UiState, workspace};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -9,9 +9,16 @@ fn main() {
         // Closing the window quits: the shells can't outlive it anyway.
         cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-        let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
+        // Where the window was last time, at least its minimum size.
+        let window_bounds = match UiState::load().window.filter(|w| w.width >= 720. && w.height >= 480.) {
+            Some(place) => {
+                let bounds = Bounds::new(point(px(place.x), px(place.y)), size(px(place.width), px(place.height)));
+                if place.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }
+            }
+            None => WindowBounds::Windowed(Bounds::centered(None, size(px(1400.), px(900.)), cx)),
+        };
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(window_bounds),
             window_min_size: Some(size(px(720.), px(480.))),
             app_id: Some("capitaine-native".into()),
             ..TitleBar::window_options()
