@@ -18,6 +18,8 @@ pub enum ExplorerEvent {
     OpenFile(PathBuf),
     /// A file or folder was renamed or trashed: editor tabs on it follow.
     Moved { from: PathBuf, to: Option<PathBuf> },
+    /// "Insérer le chemin dans le terminal": typed into the active terminal (or chat).
+    InsertPath(PathBuf),
 }
 
 /// Paths dragged out of the explorer, dropped on a terminal or a chat.
@@ -259,6 +261,17 @@ impl FileExplorer {
         self.refresh(cx);
     }
 
+    fn duplicate(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        match super::duplicate(&path) {
+            Ok(copy) => {
+                self.selected = Some(copy);
+                self.error = None;
+            }
+            Err(error) => self.error = Some(format!("Duplication impossible : {error}")),
+        }
+        self.refresh(cx);
+    }
+
     fn trash(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         match super::trash(&path) {
             Ok(()) => cx.emit(ExplorerEvent::Moved { from: path, to: None }),
@@ -314,18 +327,27 @@ impl FileExplorer {
         let rel = entry.rel_path.clone();
         row_el
             .context_menu(move |menu, _, _| {
-                let (e1, e2, e3, e4) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
-                let (d1, d2, p1, p2, p3) = (menu_dir.clone(), menu_dir.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone());
+                let (e1, e2, e3, e4, e5, e6, e7) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
+                let (d1, d2, p1, p2, p3, p4, p5, p6, p7) =
+                    (menu_dir.clone(), menu_dir.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone(), menu_path.clone());
                 let (abs, rel) = (menu_path.to_string_lossy().into_owned(), rel.clone());
-                menu.item(PopupMenuItem::new("Nouveau fichier").on_click(move |_, window, cx| e1.update(cx, |this, cx| this.start_create(d1.clone(), false, window, cx))))
-                    .item(PopupMenuItem::new("Nouveau dossier").on_click(move |_, window, cx| e2.update(cx, |this, cx| this.start_create(d2.clone(), true, window, cx))))
-                    .separator()
-                    .item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| e3.update(cx, |this, cx| this.start_rename(p1.clone(), window, cx))))
-                    .item(PopupMenuItem::new("Copier le chemin").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(abs.clone()))))
-                    .item(PopupMenuItem::new("Copier le chemin relatif").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone()))))
-                    .item(PopupMenuItem::new(if cfg!(target_os = "macos") { "Afficher dans le Finder" } else { "Ouvrir l'emplacement" }).on_click(move |_, _, cx| cx.reveal_path(&p2)))
-                    .separator()
-                    .item(PopupMenuItem::new("Mettre à la corbeille").on_click(move |_, _, cx| e4.update(cx, |this, cx| this.trash(p3.clone(), cx))))
+                menu.when(!is_dir, |menu| {
+                    menu.item(PopupMenuItem::new("Ouvrir dans l’éditeur").on_click(move |_, _, cx| e5.update(cx, |_, cx| cx.emit(ExplorerEvent::OpenFile(p5.clone())))))
+                        .item(PopupMenuItem::new("Ouvrir avec l’application par défaut").on_click(move |_, _, cx| cx.open_with_system(&p6)))
+                        .separator()
+                })
+                .item(PopupMenuItem::new("Nouveau fichier").on_click(move |_, window, cx| e1.update(cx, |this, cx| this.start_create(d1.clone(), false, window, cx))))
+                .item(PopupMenuItem::new("Nouveau dossier").on_click(move |_, window, cx| e2.update(cx, |this, cx| this.start_create(d2.clone(), true, window, cx))))
+                .separator()
+                .item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| e3.update(cx, |this, cx| this.start_rename(p1.clone(), window, cx))))
+                .item(PopupMenuItem::new("Dupliquer").on_click(move |_, _, cx| e6.update(cx, |this, cx| this.duplicate(p4.clone(), cx))))
+                .item(PopupMenuItem::new("Mettre à la corbeille").on_click(move |_, _, cx| e4.update(cx, |this, cx| this.trash(p3.clone(), cx))))
+                .separator()
+                .item(PopupMenuItem::new("Insérer le chemin dans le terminal").on_click(move |_, _, cx| e7.update(cx, |_, cx| cx.emit(ExplorerEvent::InsertPath(p7.clone())))))
+                .item(PopupMenuItem::new("Copier le chemin").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(abs.clone()))))
+                .item(PopupMenuItem::new("Copier le chemin relatif").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone()))))
+                .separator()
+                .item(PopupMenuItem::new(if cfg!(target_os = "macos") { "Afficher dans le Finder" } else { "Afficher dans le gestionnaire de fichiers" }).on_click(move |_, _, cx| cx.reveal_path(&p2)))
             })
             .into_any_element()
     }

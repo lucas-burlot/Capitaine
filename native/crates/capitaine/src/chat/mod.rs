@@ -278,6 +278,13 @@ impl ChatView {
         self.focus(window, cx);
     }
 
+    /// A path dropped or inserted from the explorer, as an `@` mention.
+    pub fn mention(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+        let short = tools::short_path(&path.to_string_lossy(), &self.cwd);
+        let quoted = if short.contains(char::is_whitespace) { format!("\"{short}\"") } else { short };
+        self.insert(&format!("@{quoted} "), window, cx);
+    }
+
     fn load_history(&mut self, session_id: String, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |this, cx| {
             let history = cx.background_executor().spawn(async move { history::read(&session_id) }).await;

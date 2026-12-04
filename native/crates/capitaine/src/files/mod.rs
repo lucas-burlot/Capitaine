@@ -264,6 +264,47 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// Copies a file or folder next to itself (`name copie.ext`, `name copie 2.ext`…); returns the copy.
+pub fn duplicate(path: &Path) -> Result<PathBuf, String> {
+    let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // A folder keeps its dots (`v1.2`): only a file's extension goes after "copie".
+    let (stem, ext) = match name.rfind('.').filter(|at| *at > 0 && !meta.is_dir()) {
+        Some(at) => (name[..at].to_string(), name[at..].to_string()),
+        None => (name.clone(), String::new()),
+    };
+    for n in 1..1000 {
+        let target = path.with_file_name(format!("{stem} copie{}{ext}", if n > 1 { format!(" {n}") } else { String::new() }));
+        if target.symlink_metadata().is_ok() {
+            continue;
+        }
+        copy_entry(path, &target).map_err(|e| e.to_string())?;
+        return Ok(target);
+    }
+    Err("Trop de copies existent déjà".into())
+}
+
+/// Copies a file, a folder (recursively) or a link (as a link).
+fn copy_entry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let meta = from.symlink_metadata()?;
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(from)?;
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, to);
+        #[cfg(windows)]
+        return if from.is_dir() { std::os::windows::fs::symlink_dir(target, to) } else { std::os::windows::fs::symlink_file(target, to) };
+    }
+    if meta.is_dir() {
+        std::fs::create_dir(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_entry(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    std::fs::copy(from, to).map(|_| ())
+}
+
 /// To the system trash, so a mistake can be undone.
 pub fn trash(path: &Path) -> Result<(), String> {
     trash::delete(path).map_err(|e| e.to_string())
@@ -318,6 +359,20 @@ pub fn fuzzy_score(path: &str, query: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn duplicates_files_and_folders() {
+        let dir = std::env::temp_dir().join(format!("capitaine-dup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("v1.2/sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        std::fs::write(dir.join("v1.2/sub/b.txt"), "b").unwrap();
+        assert_eq!(super::duplicate(&dir.join("a.txt")).unwrap(), dir.join("a copie.txt"));
+        assert_eq!(super::duplicate(&dir.join("a.txt")).unwrap(), dir.join("a copie 2.txt"));
+        let copy = super::duplicate(&dir.join("v1.2")).unwrap();
+        assert_eq!(copy, dir.join("v1.2 copie"));
+        assert_eq!(std::fs::read_to_string(copy.join("sub/b.txt")).unwrap(), "b");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     use super::*;
 
     #[test]

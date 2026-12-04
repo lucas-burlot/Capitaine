@@ -84,6 +84,28 @@ struct Rename {
     _subscription: Subscription,
 }
 
+/// A project being dragged in the sidebar, to reorder the list.
+#[derive(Clone)]
+struct DraggedProject {
+    id: String,
+    name: String,
+}
+
+impl Render for DraggedProject {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px_2().py_1().rounded_md().bg(theme::panel_2()).border_1().border_color(theme::accent().opacity(0.5)).text_size(px(13.)).text_color(theme::fg()).child(self.name.clone())
+    }
+}
+
+/// Which tabs a bulk close from a tab's menu takes.
+#[derive(Clone, Copy)]
+pub enum CloseGroup {
+    Others,
+    Right,
+    Files,
+    All,
+}
+
 fn is_double_click(event: &ClickEvent) -> bool {
     matches!(event, ClickEvent::Mouse(m) if m.down.click_count == 2)
 }
@@ -340,6 +362,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A project dropped on another one takes its place in the list.
+    pub fn drop_project(&mut self, dragged: &str, onto: &str, cx: &mut Context<Self>) {
+        if dragged == onto {
+            return;
+        }
+        let Some(target) = self.projects.list().iter().position(|p| p.id == onto) else { return };
+        if let Err(error) = self.projects.move_to(dragged, target) {
+            log::error!("ordre des projets : {error:#}");
+        }
+        cx.notify();
+    }
+
     // ---- Renaming ---------------------------------------------------------------------------
 
     fn start_rename(&mut self, target: RenameTarget, initial: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -511,6 +545,68 @@ impl Workspace {
                 }
                 1 => this.close_tab(&id, window, cx),
                 _ => {}
+            });
+        })
+        .detach();
+    }
+
+    /// A tab where Claude works or waits on you: bulk closes leave it open.
+    fn tab_busy(&self, tab_id: &str) -> bool {
+        self.tabs.get(tab_id).is_some_and(|t| t.layout.pane_ids().iter().any(|id| self.panes.get(id).and_then(|p| p.agent.as_ref()).is_some_and(|a| matches!(a.state, AgentState::Working | AgentState::Blocked))))
+    }
+
+    /// The tabs a bulk close from `tab_id`'s menu would close (busy agents left out), and how many stay.
+    pub fn close_group(&self, tab_id: &str, group: CloseGroup) -> (Vec<String>, usize) {
+        let Some(project) = self.tabs.get(tab_id).map(|t| t.project_id.clone()) else { return (Vec::new(), 0) };
+        let order = self.tab_order.get(&project).cloned().unwrap_or_default();
+        let index = order.iter().position(|t| t == tab_id);
+        let ids: Vec<String> = match group {
+            CloseGroup::Others => order.iter().filter(|t| *t != tab_id).cloned().collect(),
+            CloseGroup::Right => index.map(|i| order[i + 1..].to_vec()).unwrap_or_default(),
+            CloseGroup::Files => order.iter().filter(|t| self.tabs.get(*t).is_some_and(|t| t.editor.is_some() || t.diff.is_some())).cloned().collect(),
+            CloseGroup::All => order,
+        };
+        let closing: Vec<String> = ids.iter().filter(|t| !self.tab_busy(t)).cloned().collect();
+        let kept = ids.len() - closing.len();
+        (closing, kept)
+    }
+
+    /// Closes several tabs; files with unsaved changes are asked about together.
+    pub fn close_tabs(&mut self, ids: Vec<String>, keep: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The tab that was right-clicked comes forward when it stays, as in a browser.
+        if !ids.iter().any(|t| t == keep) {
+            self.select_tab(keep, window, cx);
+        }
+        let dirty: Vec<Entity<EditorView>> = ids.iter().filter_map(|t| self.tabs.get(t).and_then(|t| t.editor.clone())).filter(|e| e.read(cx).dirty).collect();
+        if dirty.is_empty() {
+            for id in ids {
+                self.close_tab(&id, window, cx);
+            }
+            return;
+        }
+        let names: Vec<String> = dirty.iter().map(|e| format!("« {} »", e.read(cx).name())).collect();
+        let question = if names.len() == 1 { format!("Enregistrer les modifications de {} ?", names[0]) } else { format!("Enregistrer les modifications de {} fichiers ?", names.len()) };
+        let detail = if names.len() > 1 { names.join(", ") } else { "Sinon, elles seront perdues.".into() };
+        let answer = window.prompt(PromptLevel::Warning, &question, Some(&detail), &["Tout enregistrer", "Ne pas enregistrer", "Annuler"], cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(choice) = answer.await else { return };
+            if choice == 2 {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                for id in ids {
+                    let editor = this.tabs.get(&id).and_then(|t| t.editor.clone());
+                    if choice == 0
+                        && let Some(editor) = editor
+                    {
+                        editor.update(cx, |e, cx| e.save(cx));
+                        // A save that failed keeps its tab, with the error shown.
+                        if editor.read(cx).dirty {
+                            continue;
+                        }
+                    }
+                    this.close_tab(&id, window, cx);
+                }
             });
         })
         .detach();
@@ -1200,6 +1296,7 @@ impl Workspace {
         let subscription = cx.subscribe_in(&explorer, window, move |this, _, event: &ExplorerEvent, window, cx| match event {
             ExplorerEvent::OpenFile(path) => this.open_file(&id, path.clone(), window, cx),
             ExplorerEvent::Moved { from, to } => this.files_moved(from, to.as_deref(), window, cx),
+            ExplorerEvent::InsertPath(path) => this.insert_path(path, window, cx),
         });
         self.explorers.insert(project_id.to_string(), (explorer.clone(), subscription));
         Some(explorer)
@@ -1240,6 +1337,22 @@ impl Workspace {
         }
         self.schedule_save(cx);
         tab_id
+    }
+
+    /// Types a path into the active pane: quoted in a terminal, as an `@` mention in a chat.
+    pub fn insert_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.current_tab().filter(|t| t.editor.is_none() && t.diff.is_none()).and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone());
+        match pane {
+            Some(PaneView::Terminal(view)) => {
+                let text = crate::shell::quote_paths(&[path.to_string_lossy().into_owned()]);
+                view.update(cx, |view, cx| {
+                    view.paste(&text);
+                    view.focus(window, cx);
+                });
+            }
+            Some(PaneView::Chat(view)) => view.update(cx, |view, cx| view.mention(path, window, cx)),
+            None => self.toast("Aucun terminal actif : ouvre ou sélectionne un onglet de terminal.", window, cx),
+        }
     }
 
     /// A file or folder was renamed or trashed: its editor tabs (and those of files inside) follow.
@@ -1631,6 +1744,13 @@ impl Workspace {
                 let path = project.path.clone();
                 move |window, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
             })
+            // Dragged onto another project: takes its place.
+            .on_drag(DraggedProject { id: project.id.clone(), name: project.name.clone() }, |drag, _, _, cx| cx.new(|_| drag.clone()))
+            .drag_over::<DraggedProject>(|style, _, _, _| style.bg(theme::accent().opacity(0.12)))
+            .on_drop(cx.listener({
+                let id = id.clone();
+                move |this, dragged: &DraggedProject, _, cx| this.drop_project(&dragged.id, &id, cx)
+            }))
             .on_click(cx.listener({
                 let id = id.clone();
                 let name = project.name.clone();
@@ -1875,6 +1995,50 @@ impl Workspace {
                 }
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.request_close_tab(&close_id, window, cx)))
+            .context_menu({
+                let entity = cx.entity();
+                let tab_id = tab.id.clone();
+                let is_terminal = tab.editor.is_none() && tab.diff.is_none();
+                let file = tab.editor.as_ref().map(|e| e.read(cx).path.clone());
+                let project_root = self.projects.get(&tab.project_id).map(|p| std::path::PathBuf::from(&p.path));
+                let groups: Vec<(CloseGroup, &'static str, Vec<String>, usize)> = [
+                    (CloseGroup::Others, "Fermer les autres"),
+                    (CloseGroup::Right, "Fermer les onglets à droite"),
+                    (CloseGroup::Files, "Fermer tous les fichiers"),
+                    (CloseGroup::All, "Tout fermer"),
+                ]
+                .into_iter()
+                .map(|(group, label)| {
+                    let (ids, kept) = self.close_group(&tab.id, group);
+                    (group, label, ids, kept)
+                })
+                .collect();
+                let title = title.clone();
+                move |menu, _, _| {
+                    let (e1, id1) = (entity.clone(), tab_id.clone());
+                    let mut menu = menu.item(PopupMenuItem::new("Fermer").on_click(move |_, window, cx| e1.update(cx, |this, cx| this.request_close_tab(&id1, window, cx))));
+                    for (_, label, ids, kept) in &groups {
+                        let (e, ids, keep) = (entity.clone(), ids.clone(), tab_id.clone());
+                        let label = if *kept > 0 { format!("{label} (garde {kept} agent{s} actif{s})", s = if *kept > 1 { "s" } else { "" }) } else { label.to_string() };
+                        menu = menu.item(PopupMenuItem::new(label).disabled(ids.is_empty()).on_click(move |_, window, cx| e.update(cx, |this, cx| this.close_tabs(ids.clone(), &keep, window, cx))));
+                    }
+                    if is_terminal || file.is_some() {
+                        menu = menu.separator();
+                    }
+                    if is_terminal {
+                        let (e, id, title) = (entity.clone(), tab_id.clone(), title.clone());
+                        menu = menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| e.update(cx, |this, cx| this.start_rename(RenameTarget::Tab(id.clone()), title.clone(), window, cx))));
+                    }
+                    if let Some(file) = &file {
+                        let absolute = file.to_string_lossy().into_owned();
+                        menu = menu.item(PopupMenuItem::new("Copier le chemin").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(absolute.clone()))));
+                        if let Some(relative) = project_root.as_ref().and_then(|root| file.strip_prefix(root).ok()).map(|r| r.to_string_lossy().into_owned()) {
+                            menu = menu.item(PopupMenuItem::new("Copier le chemin relatif").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(relative.clone()))));
+                        }
+                    }
+                    menu
+                }
+            })
             .child(match (agent, editor_name) {
                 (_, Some(name)) => crate::files::icons::file_icon(&name, false, false).size(px(13.)).into_any_element(),
                 (Some(agent), None) => status_dot(agent.state, agent.kind).into_any_element(),
