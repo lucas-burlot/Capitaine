@@ -34,6 +34,10 @@ notify-rust = "4"
 similar = "2"
 trash = "5"
 rust-embed = "8"
+ureq = { version = "2", features = ["json"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

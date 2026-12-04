@@ -121,6 +121,17 @@ fn main() {
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.find_file(window, cx))).unwrap();
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));
 
+    // The pages over the tabs.
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(false, cx)));
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_page(true, window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(2000));
+    shot(&mut cx, window, &out, "16-skills");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_page(false, window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(4000));
+    shot(&mut cx, window, &out, "17-docker");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_page(false, window, cx))).unwrap();
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));
+
     // A merge stopped on a conflict, in a throwaway repository.
     let repo = std::env::temp_dir().join(format!("capitaine-conflit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);

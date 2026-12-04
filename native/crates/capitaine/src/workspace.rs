@@ -18,6 +18,7 @@ use crate::editor::{EditorEvent, EditorView};
 use crate::files::explorer::{ExplorerEvent, FileExplorer};
 use crate::files::search::{FileSearch, SearchEvent};
 use crate::git::BranchInfo;
+use crate::pages::{ClaudeConfigPage, DockerPage, PageEvent, UsageFooter};
 use crate::git::diff_view::{DiffRequest, DiffView, DiffViewEvent};
 use crate::git::panel::{GitPanel, GitPanelEvent};
 use crate::layout::{self, LayoutNode, SplitDirection};
@@ -56,6 +57,13 @@ pub struct Tab {
     pub diff: Option<Entity<DiffView>>,
     /// An editor tab: one file.
     pub editor: Option<Entity<EditorView>>,
+}
+
+/// What covers the tabs, from the sidebar's bottom buttons.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    ClaudeConfig,
+    Docker,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,6 +120,10 @@ pub struct Workspace {
     explorers: HashMap<String, (Entity<FileExplorer>, Subscription)>,
     search: Option<(String, Entity<FileSearch>, Subscription)>,
     search_open: bool,
+    page: Option<Page>,
+    config_pages: HashMap<String, (Entity<ClaudeConfigPage>, Subscription)>,
+    docker_page: Option<(Entity<DockerPage>, Subscription)>,
+    usage: Entity<UsageFooter>,
     editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
     /// Bounds of each split container from its last paint, keyed by tab id and path.
@@ -214,6 +226,10 @@ impl Workspace {
             explorers: HashMap::new(),
             search: None,
             search_open: false,
+            page: None,
+            config_pages: HashMap::new(),
+            docker_page: None,
+            usage: cx.new(UsageFooter::new),
             editor_subscriptions: HashMap::new(),
             divider_drag: None,
             split_bounds: Default::default(),
@@ -451,6 +467,7 @@ impl Workspace {
 
     /// New tab with one terminal; `startup` is typed into its shell once ready.
     fn new_tab(&mut self, project_id: &str, start: PaneStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = None;
         let tab_id = new_id();
         let pane_id = self.create_pane(project_id, &tab_id, None, start, window, cx);
         self.tabs.insert(
@@ -466,6 +483,7 @@ impl Workspace {
 
     fn select_tab(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(tab_id) else { return };
+        self.page = None;
         self.active_project = Some(tab.project_id.clone());
         self.active_tab.insert(tab.project_id.clone(), Some(tab_id.to_string()));
         self.focus_active_pane(window, cx);
@@ -911,6 +929,11 @@ impl Workspace {
         }
     }
 
+    /// Shows the Skills et agents page (`true`) or the Docker page (the screenshot tool).
+    pub fn show_page(&mut self, claude: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
+    }
+
     /// Shows the file explorer in the right panel.
     pub fn show_files(&mut self, cx: &mut Context<Self>) {
         self.right_open = true;
@@ -1219,6 +1242,13 @@ impl Workspace {
     }
 
     fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {
+        // Pressed again: closes it.
+        if self.search_open {
+            self.search_open = false;
+            self.focus_active_pane(window, cx);
+            cx.notify();
+            return;
+        }
         let Some(project) = self.active_project().cloned() else { return };
         if self.search.as_ref().is_some_and(|(id, _, _)| *id == project.id) {
             let (_, search, _) = self.search.as_ref().unwrap();
@@ -1417,6 +1447,7 @@ impl Workspace {
                         this.child(div().px_2().py_3().text_size(px(12.)).text_color(theme::faint()).child("Aucun projet. Ajoute un dossier pour commencer."))
                     }),
             )
+            .child(self.render_page_nav(cx))
             .when(waiting + working > 0, |this| {
                 this.child(
                     div()
@@ -1446,6 +1477,98 @@ impl Workspace {
                         cx.stop_propagation();
                     })),
             )
+    }
+
+    fn render_page_nav(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(project) = self.active_project() else { return div().into_any_element() };
+        let running = self.docker_page.as_ref().map(|(p, _)| p.read(cx).running_for(&project.path)).unwrap_or(0);
+        let item = |id: &'static str, icon: &'static str, label: &'static str, page: Page, badge: Option<String>, cx: &mut Context<Self>| {
+            let open = self.page == Some(page);
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1p5()
+                .rounded_md()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .when(open, |d| d.bg(theme::panel_2()).text_color(theme::fg()))
+                .when(!open, |d| d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg())))
+                .child(icons::icon(icon).size(px(14.)).text_color(if open { theme::accent() } else { theme::muted() }))
+                .child(div().flex_1().child(label))
+                .when_some(badge, |d, b| d.child(div().rounded_full().px_1p5().bg(theme::done().opacity(0.15)).text_size(px(11.)).text_color(theme::done()).child(b)))
+                .on_click(cx.listener(move |this, _, window, cx| this.toggle_page(page, window, cx)))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px_2()
+            .py_1p5()
+            .border_t_1()
+            .border_color(theme::line())
+            .child(item("page-claude", "sparkles", "Skills et agents", Page::ClaudeConfig, None, cx))
+            .child(item("page-docker", "container", "Docker", Page::Docker, (running > 0).then(|| running.to_string()), cx))
+            .into_any_element()
+    }
+
+    fn toggle_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Some(page) {
+            self.page = None;
+            self.focus_active_pane(window, cx);
+        } else {
+            self.page = Some(page);
+            if page == Page::ClaudeConfig
+                && let Some(project) = self.active_project.clone()
+                && let Some((p, _)) = self.config_pages.get(&project)
+            {
+                // Read again each time it's shown.
+                p.update(cx, |p, cx| p.reload(cx));
+            }
+        }
+        cx.notify();
+    }
+
+    fn on_page_event(&mut self, event: &PageEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project.clone() else { return };
+        match event {
+            PageEvent::OpenFile(path) => self.open_file(&project, path.clone(), window, cx),
+            PageEvent::ContainerShell { command, title } => {
+                self.new_tab(&project, PaneStart::Shell(Some(command.clone())), window, cx);
+                if let Some(tab) = self.current_tab().map(|t| t.id.clone())
+                    && let Some(tab) = self.tabs.get_mut(&tab)
+                {
+                    tab.custom_title = Some(title.clone());
+                }
+            }
+        }
+    }
+
+    /// The page covering the tabs, made the first time it's shown.
+    fn render_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let project = self.active_project().cloned()?;
+        Some(match page {
+            Page::ClaudeConfig => {
+                if !self.config_pages.contains_key(&project.id) {
+                    let view = cx.new(|cx| ClaudeConfigPage::new(project.path.clone(), window, cx));
+                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| this.on_page_event(event, window, cx));
+                    self.config_pages.insert(project.id.clone(), (view, sub));
+                }
+                self.config_pages[&project.id].0.clone().into_any_element()
+            }
+            Page::Docker => {
+                if self.docker_page.is_none() {
+                    let view = cx.new(|cx| DockerPage::new(project.path.clone(), cx));
+                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| this.on_page_event(event, window, cx));
+                    self.docker_page = Some((view, sub));
+                }
+                let view = self.docker_page.as_ref().unwrap().0.clone();
+                view.update(cx, |v, cx| v.set_project(project.path.clone(), cx));
+                view.into_any_element()
+            }
+        })
     }
 
     fn render_project(&self, project: &Project, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1992,7 +2115,13 @@ impl Render for Workspace {
         let tab = self.current_tab().map(|t| (t.id.clone(), t.layout.clone()));
         let _ = cx.theme();
 
+        if let Some((docker, _)) = &self.docker_page {
+            let visible = self.page == Some(Page::Docker);
+            docker.update(cx, |d, cx| d.set_visible(visible, cx));
+        }
+        let page = self.page.and_then(|page| self.render_page(page, window, cx));
         let content = match (&project, tab) {
+            (Some(_), _) if page.is_some() => div().flex().flex_col().flex_1().min_w_0().h_full().children(page).into_any_element(),
             (Some(project), Some((tab_id, layout))) => {
                 let tab = self.tabs.get(&tab_id).expect("current tab");
                 let body = match (&tab.diff, &tab.editor) {
@@ -2112,6 +2241,7 @@ impl Render for Workspace {
                     .child(content)
                     .children(right),
             )
+            .child(self.usage.clone())
             .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
     }
 }
