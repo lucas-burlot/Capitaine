@@ -3,6 +3,7 @@ name = "git_ui"
 description = "Le panneau Git et les onglets de diff"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

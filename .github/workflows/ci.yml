@@ -1,5 +1,6 @@
-# Tests on every pull request and push to main: the unit tests, and the app driven headlessly
-# through its critical paths against stand-ins for Claude (crates/capitaine/tests).
+# On every pull request and push to main: formatting, dependencies (cargo-deny), clippy, the unit
+# tests, and the app driven headlessly through its critical paths against stand-ins for Claude
+# (crates/capitaine/tests).
 name: CI
 
 on:
@@ -13,6 +14,18 @@ env:
   LINUX_DEPS: clang cmake pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev libvulkan-dev libssl-dev libzstd-dev mesa-vulkan-drivers
 
 jobs:
+  # Quick checks, without building the app.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+      # Known vulnerabilities, licenses and sources of the dependencies (deny.toml).
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
   test:
     runs-on: ubuntu-22.04
     steps:

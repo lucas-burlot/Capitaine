@@ -3,6 +3,7 @@ name = "ui"
 description = "Palette, icônes (de l'app et des fichiers), glisser-déposer et utilitaires partagés par les vues"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

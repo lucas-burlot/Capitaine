@@ -3,6 +3,7 @@ name = "capitaine"
 description = "L'espace de travail pour piloter tes sessions Claude Code, projet par projet"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true

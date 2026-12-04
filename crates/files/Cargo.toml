@@ -3,6 +3,7 @@ name = "files"
 description = "L'explorateur de fichiers, la recherche de fichiers et l'éditeur"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

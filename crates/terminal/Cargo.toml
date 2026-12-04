@@ -3,6 +3,7 @@ name = "terminal"
 description = "Un shell dans un pty, émulé par alacritty, et son rendu"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

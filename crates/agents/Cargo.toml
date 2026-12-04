@@ -3,6 +3,7 @@ name = "agents"
 description = "Claude Code et les autres agents hors du chat : statut OSC 7501, sessions, configuration, quota, CLI claude"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

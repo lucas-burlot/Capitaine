@@ -254,7 +254,7 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 
 **Publier une version** : change `version` dans le `Cargo.toml` racine (`[workspace.package]`), commite, puis `git tag vX.Y.Z && git push --tags`. [GitHub Actions](.github/workflows/release.yml) construit alors les installeurs des trois plateformes et publie la release, que les apps installées proposent ensuite en mise à jour.
 
-Les contributions sont les bienvenues : vérifie que `cargo clippy --workspace` et `cargo test-all` passent, puis ouvre une pull request. Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
+Les contributions sont les bienvenues : lance `cargo fmt --all`, vérifie que `cargo clippy --workspace` et `cargo test-all` passent, puis ouvre une pull request. La CI vérifie aussi les dépendances avec [cargo-deny](deny.toml) (failles connues, licences). Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
 
 <div align="center">
 
