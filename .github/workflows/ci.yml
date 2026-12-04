@@ -1,5 +1,5 @@
-# Tests on every pull request and push to main: unit tests, then the app driven headlessly against
-# stand-ins for Claude (tests/fixtures), which fails on its own when a feature breaks.
+# Tests on every pull request and push to main: the unit tests, and the app driven headlessly
+# through its critical paths against stand-ins for Claude (tests/e2e.rs, tests/fixtures).
 name: CI
 
 on:
@@ -20,12 +20,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: cargo test
-      # Software Vulkan (mesa) draws the headless window.
-      - run: cargo run --bin e2e --features screenshots -- e2e-shots
+      # Software Vulkan (mesa) draws the headless window; screenshots of the main steps on failure.
+      - run: cargo test --features headless
+        env:
+          E2E_SHOTS: e2e-shots
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

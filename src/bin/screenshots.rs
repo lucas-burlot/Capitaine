@@ -1,5 +1,7 @@
 //! Renders the app headlessly and saves PNGs of a few scenes, to check the interface without a
-//! display. `CAPITAINE_DATA_DIR=<dir with projects.json> cargo run --bin screenshots --features screenshots -- <out dir>`
+//! display. `cargo build --features headless --bins`, then
+//! `CAPITAINE_DATA_DIR=<dir with projects.json> cargo run --features headless --bin screenshots -- <out dir>`.
+//! Claude is played by the stand-ins of tests/fixtures (`fake-claude`, `fake-agent`), built next to it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,10 +35,20 @@ fn shot(cx: &mut HeadlessAppContext, window: AnyWindowHandle, dir: &std::path::P
     }
 }
 
+/// A stand-in for Claude built next to this tool (`cargo build --features headless --bins`).
+fn fixture(name: &str) -> std::path::PathBuf {
+    let path = std::env::current_exe().expect("exécutable").with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    assert!(path.exists(), "{} introuvable : lance d’abord `cargo build --features headless --bins`", path.display());
+    path
+}
+
 fn main() {
+    // SAFETY: set before the app starts any thread.
+    unsafe {
+        std::env::set_var("CAPITAINE_CLAUDE_BIN", fixture("fake-claude"));
+    }
     let out = std::path::PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "screenshots".into()));
     std::fs::create_dir_all(&out).unwrap();
-    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).canonicalize().unwrap();
 
     let text_system = gpui_kit::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), gpui_kit::platform::current_headless_renderer);
@@ -66,9 +78,9 @@ fn main() {
     shot(&mut cx, window, &out, "02-terminal");
 
     // An agent reporting its status (the fake one replays Claude Code's OSC 7501 sequence).
-    let fake = repo.join("tests/fixtures/fake-agent.mjs");
+    let fake = fixture("fake-agent");
     cx.update_window(window, |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.split_active(capitaine::app::layout::SplitDirection::Row, Some(format!("FAKE_AGENT_STEP_MS=1200 node {}", fake.display())), window, cx));
+        workspace.update(cx, |ws, cx| ws.split_active(capitaine::app::layout::SplitDirection::Row, Some(format!("FAKE_AGENT_STEP_MS=1200 '{}'", fake.display())), window, cx));
     })
     .unwrap();
     settle(&mut cx, Duration::from_millis(5200));
@@ -76,7 +88,7 @@ fn main() {
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "04-agent-question");
 
-    // Claude in a chat (a stand-in that replays Claude Code's stream-json, see tests/fixtures/fake-claude-chat.mjs).
+    // Claude in a chat (a stand-in that replays Claude Code's stream-json, see tests/fixtures/fake_claude.rs).
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.new_agent(true, window, cx))).unwrap();
     settle(&mut cx, Duration::from_millis(1500));
     let chat = cx.update(|cx| workspace.read(cx).active_chat()).expect("chat");

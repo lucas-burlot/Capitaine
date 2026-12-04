@@ -1,6 +1,9 @@
 //! Claude Code as a chat: transcript, pending prompts and composer, in a pane of the workspace.
 
 mod find;
+// What the end-to-end test and the screenshots tool drive a chat with.
+#[cfg(feature = "headless")]
+mod hooks;
 pub mod fold;
 pub mod history;
 pub mod images;
@@ -536,7 +539,7 @@ impl ChatView {
     }
 
     /// Sends what the composer holds (Enter), with its images.
-    pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A suggestion is open: Enter completes it rather than sending.
         if self.accept_suggestion(window, cx) {
             return;
@@ -551,12 +554,8 @@ impl ChatView {
         self.send_with(&text, images, cx);
     }
 
-    pub fn send(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.send_with(text, Vec::new(), cx);
-    }
-
     /// Adds images to the next message; returns how many were taken.
-    pub fn attach(&mut self, images: Vec<(ChatImage, Arc<Image>)>, cx: &mut Context<Self>) -> usize {
+    fn attach(&mut self, images: Vec<(ChatImage, Arc<Image>)>, cx: &mut Context<Self>) -> usize {
         let count = images.len();
         self.attachments.extend(images);
         cx.notify();
@@ -713,13 +712,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Answers the first pending prompt: allow it as is, or refuse it.
-    pub fn answer_first(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let Some(first) = self.permissions.first().cloned() else { return };
-        let response = if allow { json!({"behavior": "allow", "updatedInput": first.input}) } else { json!({"behavior": "deny", "message": "L’utilisateur a refusé cette action."}) };
-        self.answer_permission(&first.request_id, response, cx);
-    }
-
     fn set_model(&mut self, model: Option<String>, cx: &mut Context<Self>) {
         AgentSettings::update(|s| s.model = model.clone());
         self.model = model.clone();
@@ -799,36 +791,6 @@ impl ChatView {
             return Some("Claude attend ta réponse : réponds-lui avant de basculer.");
         }
         None
-    }
-
-    /// The conversation as plain text, one row per line (the end-to-end test reads it).
-    pub fn transcript(&self) -> String {
-        self.fold
-            .items
-            .iter()
-            .filter_map(|item| match &item.kind {
-                ItemKind::User { text, .. } => Some(format!("> {text}")),
-                ItemKind::Text { text, .. } | ItemKind::Notice { text, .. } => Some(text.clone()),
-                ItemKind::Tool { name, .. } => Some(format!("[{name}]")),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    pub fn pending_permissions(&self) -> usize {
-        self.permissions.len()
-    }
-
-    /// How many images each of your messages carries.
-    pub fn sent_images(&self) -> Vec<usize> {
-        self.fold.items.iter().filter_map(|i| if let ItemKind::User { images, .. } = &i.kind { Some(images.len()) } else { None }).collect()
-    }
-
-    /// Ctrl+F with `query` typed.
-    pub fn search(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_find(window, cx);
-        self.set_find_query(query, window, cx);
     }
 
     /// What a terminal needs to carry on this conversation (also what the session file keeps).

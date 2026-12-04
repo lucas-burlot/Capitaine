@@ -200,6 +200,7 @@ impl UpdateCard {
         Self { state: State::Idle, dismissed: None, _poll: poll }
     }
 
+    #[cfg(feature = "headless")]
     /// The screenshot tool: checks now, without waiting.
     pub fn check_now(&mut self, cx: &mut Context<Self>) {
         if let Ok(Some(release)) = check() {
@@ -238,6 +239,7 @@ impl UpdateCard {
         .detach();
     }
 
+    #[cfg(feature = "headless")]
     /// The version a card offers, if one does.
     pub fn offered_version(&self) -> Option<String> {
         match &self.state {

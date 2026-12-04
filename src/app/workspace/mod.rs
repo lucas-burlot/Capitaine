@@ -32,6 +32,10 @@ use crate::terminal::{GridSize, StartOptions};
 use crate::app::{actions::*, notifications};
 use crate::ui::{icons, theme};
 
+// What the end-to-end test and the screenshots tool drive the window with.
+#[cfg(feature = "headless")]
+mod hooks;
+
 /// One shell (later also a Claude chat), in a pane of a tab's layout.
 pub struct Pane {
     pub id: String,
@@ -103,7 +107,7 @@ impl Render for DraggedProject {
 
 /// Which tabs a bulk close from a tab's menu takes.
 #[derive(Clone, Copy)]
-pub enum CloseGroup {
+enum CloseGroup {
     Others,
     Right,
     Files,
@@ -406,7 +410,7 @@ impl Workspace {
     }
 
     /// A project dropped on another one takes its place in the list.
-    pub fn drop_project(&mut self, dragged: &str, onto: &str, cx: &mut Context<Self>) {
+    fn drop_project(&mut self, dragged: &str, onto: &str, cx: &mut Context<Self>) {
         if dragged == onto {
             return;
         }
@@ -633,7 +637,7 @@ impl Workspace {
     }
 
     /// The tabs a bulk close from `tab_id`'s menu would close (busy agents left out), and how many stay.
-    pub fn close_group(&self, tab_id: &str, group: CloseGroup) -> (Vec<String>, usize) {
+    fn close_group(&self, tab_id: &str, group: CloseGroup) -> (Vec<String>, usize) {
         let Some(project) = self.tabs.get(tab_id).map(|t| t.project_id.clone()) else { return (Vec::new(), 0) };
         let order = self.tab_order.get(&project).cloned().unwrap_or_default();
         let index = order.iter().position(|t| t == tab_id);
@@ -649,7 +653,7 @@ impl Workspace {
     }
 
     /// Closes several tabs; files with unsaved changes are asked about together.
-    pub fn close_tabs(&mut self, ids: Vec<String>, keep: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_tabs(&mut self, ids: Vec<String>, keep: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The tab that was right-clicked comes forward when it stays, as in a browser.
         if !ids.iter().any(|t| t == keep) {
             self.select_tab(keep, window, cx);
@@ -1080,7 +1084,7 @@ impl Workspace {
     }
 
     /// The layout (panels, widths, window) for next launch.
-    pub fn save_ui(&self) {
+    fn save_ui(&self) {
         let (sidebar_open, sidebar_width, right_open, right_width) = (self.sidebar_open, f32::from(self.sidebar_width), self.right_open, f32::from(self.right_width));
         let right_view = if self.right_view == RightView::Git { "git" } else { "files" };
         let window = self.window_place;
@@ -1114,160 +1118,9 @@ impl Workspace {
         session::save(&Self::finish_session(ws, screens, cwds));
     }
 
-    /// Opens a terminal tab in the active project; `startup` is typed into its shell once ready.
-    pub fn open_tab(&mut self, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(project) = self.active_project.clone() {
-            self.new_tab(&project, PaneStart::Shell(startup), window, cx);
-        }
-    }
-
-    /// Adds a project by path and selects it (the screenshot tool; the app goes through the folder picker).
-    pub fn add_project_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
-        if let Ok(project) = self.projects.add(path) {
-            self.select_project(&project.id, window, cx);
-        }
-    }
-
-    /// Shows the Skills et agents page (`true`) or the Docker page (the screenshot tool).
-    pub fn show_page(&mut self, claude: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
-    }
-
-    /// Checks for an update now (the screenshot tool, with a fixture).
-    pub fn check_update(&mut self, cx: &mut Context<Self>) {
-        self.update_card.update(cx, |card, cx| card.check_now(cx));
-    }
-
-    /// Shows the file explorer in the right panel.
-    pub fn show_files(&mut self, cx: &mut Context<Self>) {
-        self.right_open = true;
-        self.right_view = RightView::Files;
-        self.schedule_save(cx);
-        cx.notify();
-    }
-
-    /// Opens a file of the active project, by project-relative path (the screenshot tool).
-    pub fn open_project_file(&mut self, rel: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.active_project().cloned() else { return };
-        let path = std::path::Path::new(&project.path).join(rel);
-        self.open_file(&project.id, path.clone(), window, cx);
-        if let Some((explorer, _)) = self.explorers.get(&project.id) {
-            explorer.update(cx, |e, cx| e.reveal(&path, cx));
-        }
-    }
-
-    /// Opens the file search, with `query` typed (the screenshot tool).
-    pub fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.on_find_file(&FindFile, window, cx);
-    }
-
     /// The editor in the active tab, if it is one.
     pub fn active_editor(&self) -> Option<Entity<EditorView>> {
         self.current_tab().and_then(|t| t.editor.clone())
-    }
-
-    /// Shows or hides the right panel, on its Git view.
-    pub fn set_right_panel(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.right_open = open;
-        self.right_view = RightView::Git;
-        self.schedule_save(cx);
-        cx.notify();
-    }
-
-    /// The active project's Git panel, if it was shown.
-    pub fn active_git_panel(&self) -> Option<Entity<GitPanel>> {
-        self.git_panels.get(self.active_project.as_ref()?).map(|(p, _)| p.clone())
-    }
-
-    /// The chat in the active pane, if it is one.
-    pub fn active_chat(&self) -> Option<Entity<ChatView>> {
-        match self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| &p.view) {
-            Some(PaneView::Chat(chat)) => Some(chat.clone()),
-            _ => None,
-        }
-    }
-
-    /// Splits the active pane; `startup` is typed into the new shell once ready.
-    pub fn split_active(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.split_with(direction, startup, window, cx);
-    }
-
-    // ---- For the end-to-end test (bin/e2e.rs) -------------------------------------------------
-
-    /// The terminal in the active pane, if it is one.
-    pub fn active_terminal(&self) -> Option<Entity<TerminalView>> {
-        match self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| &p.view) {
-            Some(PaneView::Terminal(view)) => Some(view.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn active_pane_id(&self) -> Option<String> {
-        self.current_tab().map(|t| t.active_pane.clone())
-    }
-
-    /// How many panes the active tab is split into.
-    pub fn tab_pane_count(&self) -> usize {
-        self.current_tab().map(|t| t.layout.pane_ids().len()).unwrap_or(0)
-    }
-
-    /// The active project's tabs, in order.
-    pub fn tab_ids(&self) -> Vec<String> {
-        self.active_project.as_ref().and_then(|p| self.tab_order.get(p)).cloned().unwrap_or_default()
-    }
-
-    /// What the agents of the active project are doing.
-    pub fn agent_states(&self) -> Vec<AgentState> {
-        let Some(project) = &self.active_project else { return Vec::new() };
-        self.pane_order.get(project).into_iter().flatten().filter_map(|id| self.panes.get(id)?.agent.as_ref().map(|a| a.state)).collect()
-    }
-
-    /// Renames as the field does once Enter is pressed: the agent of `pane_id` in the sidebar, or
-    /// (`tab`) the tab holding it.
-    pub fn rename_for_test(&mut self, pane_id: &str, tab: bool, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab_id) = self.panes.get(pane_id).map(|p| p.tab_id.clone()) else { return };
-        let target = if tab { RenameTarget::Tab(tab_id) } else { RenameTarget::Agent(pane_id.to_string()) };
-        self.start_rename(target, String::new(), window, cx);
-        if let Some(rename) = &self.renaming {
-            rename.input.update(cx, |state, cx| state.set_value(name.to_string(), window, cx));
-        }
-        self.finish_rename(true, window, cx);
-    }
-
-    /// The pane's name, as the sidebar and its tab show it.
-    pub fn pane_label(&self, pane_id: &str) -> Option<String> {
-        self.panes.get(pane_id).map(|p| p.label())
-    }
-
-    /// A tab's own name, when it has one.
-    pub fn tab_custom_title(&self, tab_id: &str) -> Option<String> {
-        self.tabs.get(tab_id).and_then(|t| t.custom_title.clone())
-    }
-
-    pub fn project_ids(&self) -> Vec<String> {
-        self.projects.list().iter().map(|p| p.id.clone()).collect()
-    }
-
-    pub fn select_project_id(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_project(id, window, cx);
-    }
-
-    /// The number on the Git tab: files changed in the active project.
-    pub fn git_change_count(&self) -> u32 {
-        self.active_project.as_ref().and_then(|p| self.branches.get(p)).map(|b| b.changes).unwrap_or(0)
-    }
-
-    /// As if the notification about `pane_id` had been clicked.
-    pub fn notification_clicked(&self, pane_id: &str) {
-        let _ = self.notification_clicks.try_send(pane_id.to_string());
-    }
-
-    pub fn update_card(&self) -> Entity<crate::app::updater::UpdateCard> {
-        self.update_card.clone()
-    }
-
-    pub fn right_panel(&self) -> (bool, bool) {
-        (self.right_open, self.right_view == RightView::Git)
     }
 
     // ---- Actions --------------------------------------------------------------------------
@@ -1493,7 +1346,7 @@ impl Workspace {
     }
 
     /// Opens a file in an editor tab, the cursor on a 1-based line when given.
-    pub fn open_file_at(&mut self, project_id: &str, path: std::path::PathBuf, line: Option<u32>, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_file_at(&mut self, project_id: &str, path: std::path::PathBuf, line: Option<u32>, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_file(project_id, path, window, cx);
         if let Some(line) = line
             && let Some(editor) = self.active_editor()
@@ -1520,7 +1373,7 @@ impl Workspace {
     }
 
     /// Types a path into the active pane: quoted in a terminal, as an `@` mention in a chat.
-    pub fn insert_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+    fn insert_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.current_tab().filter(|t| t.editor.is_none() && t.diff.is_none()).and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone());
         match pane {
             Some(PaneView::Terminal(view)) => {

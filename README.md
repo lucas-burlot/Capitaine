@@ -201,14 +201,14 @@ cd Capitaine
 cargo run                 # l'app
 cargo run --release       # optimisée
 cargo test                # tests unitaires
-# Test de bout en bout, sans écran : pilote l'app sur un dépôt jetable et échoue tout seul
-# quand une fonctionnalité casse (il faut Node.js pour les faux Claude de tests/fixtures).
-cargo run --bin e2e --features screenshots -- /tmp/e2e
+cargo test --features headless   # + le test de bout en bout, sans écran (E2E_SHOTS=<dossier> pour des captures)
 # Captures de l'interface, sans écran (pour les images du README) :
-CAPITAINE_CLAUDE_BIN=$PWD/tests/fixtures/fake-claude-chat.mjs cargo run --bin screenshots --features screenshots -- /tmp/shots
+cargo build --features headless --bins && cargo run --features headless --bin screenshots -- /tmp/shots
 ```
 
-`CAPITAINE_DATA_DIR=<dossier>` remplace le dossier de données, pour essayer l'app sans toucher à tes projets. `node tests/fixtures/fake-agent.mjs`, lancé dans un terminal de Capitaine, rejoue les statuts de Claude Code sans consommer de tokens.
+Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat, fichiers et Git, puis la session reprise au lancement suivant. Claude y est joué par deux faux, dans `tests/fixtures` : `fake-claude` (le chat) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
+
+`CAPITAINE_DATA_DIR=<dossier>` remplace le dossier de données, pour essayer l'app sans toucher à tes projets. Le code qui sert aux tests (la feature `headless`) n'est jamais compilé dans l'app livrée.
 
 <details>
 <summary><b>Architecture</b></summary>
@@ -230,9 +230,9 @@ Rust et [GPUI](https://gpui.rs) avec les composants de [gpui-kit](https://gpui-k
 │   ├── files/            Explorateur, recherche de fichiers, éditeur, icônes
 │   ├── pages/            Pages Skills et agents, et Docker
 │   ├── ui/               Palette et icônes
-│   └── bin/              Outils : captures d'écran (screenshots) et test de bout en bout (e2e)
+│   └── bin/              L'outil de captures d'écran (screenshots)
 ├── assets/               Icônes de l'app (installeurs) et icônes de fichiers (Material Icon Theme)
-├── tests/fixtures/       Faux Claude pour les tests : le chat (stream-json) et les statuts en terminal
+├── tests/                Le test de bout en bout (e2e.rs) et les faux Claude qu'il utilise (fixtures/)
 ├── docs/images/          Images du README
 └── .github/workflows/    CI (tests à chaque pull request) et Release (installeurs sur un tag vX.Y.Z)
 ```
@@ -250,7 +250,7 @@ Rust et [GPUI](https://gpui.rs) avec les composants de [gpui-kit](https://gpui-k
 
 **Publier une version** : change `version` dans `Cargo.toml`, commite, puis `git tag vX.Y.Z && git push --tags`. [GitHub Actions](.github/workflows/release.yml) construit alors les installeurs des trois plateformes et publie la release, que les apps installées proposent ensuite en mise à jour.
 
-Les contributions sont les bienvenues : vérifie que `cargo test` et le test de bout en bout passent, puis ouvre une pull request. Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
+Les contributions sont les bienvenues : vérifie que `cargo test --features headless` passe, puis ouvre une pull request. Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
 
 <div align="center">
 

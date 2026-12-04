@@ -442,29 +442,53 @@ impl GitPanel {
         cx.emit(GitPanelEvent::OpenDiff(DiffRequest { key, title: format!("{name} ({area_label})"), repo_root: root, path, original, modified, resolution: None }));
     }
 
+    /// "Merger source dans target ?", as the branch picker opens it (the end-to-end test).
+    #[cfg(feature = "headless")]
+    pub fn start_merge(&mut self, source: &str, target: &str, cx: &mut Context<Self>) {
+        self.open_merge(source.to_string(), target.to_string(), cx);
+    }
+
+    /// The confirmation's Merger button.
+    #[cfg(feature = "headless")]
+    pub fn confirm_merge(&mut self, cx: &mut Context<Self>) {
+        self.run_merge(cx);
+    }
+
+    /// The follow-up's "Supprimer <branche>" button.
+    #[cfg(feature = "headless")]
+    pub fn delete_merged_branch(&mut self, cx: &mut Context<Self>) {
+        self.delete_merged(cx);
+    }
+
+    #[cfg(feature = "headless")]
     /// The merge being confirmed: (commits it brings, can fast-forward), once read.
     pub fn merge_preview(&self) -> Option<Result<MergePreview, String>> {
         self.merge.as_ref()?.preview.clone()
     }
 
+    #[cfg(feature = "headless")]
     /// The last merge, while its follow-up is offered.
     pub fn merged(&self) -> Option<MergeDone> {
         self.merged.clone()
     }
 
+    #[cfg(feature = "headless")]
     pub fn status(&self) -> Option<RepoStatus> {
         self.status.clone()
     }
 
+    #[cfg(feature = "headless")]
     /// The outcome last shown (ok, text).
     pub fn last_message(&self) -> Option<(bool, String)> {
         self.message.clone()
     }
 
+    #[cfg(feature = "headless")]
     pub fn is_busy(&self) -> bool {
         self.busy.is_some()
     }
 
+    #[cfg(feature = "headless")]
     /// Opens the diff of the first change listed (the screenshot tool).
     pub fn open_first_change(&mut self, cx: &mut Context<Self>) {
         let Some(status) = self.status.clone() else { return };
@@ -573,7 +597,7 @@ impl GitPanel {
     }
 
     /// Asks before merging `source` into `target`, with what it would bring.
-    pub fn open_merge(&mut self, source: String, target: String, cx: &mut Context<Self>) {
+    fn open_merge(&mut self, source: String, target: String, cx: &mut Context<Self>) {
         self.branch_picker = None;
         self.merge_into = false;
         self.merge = Some(MergeDialog { source: source.clone(), target: target.clone(), preview: None, fast_forward: UiState::load().merge_fast_forward });
@@ -595,7 +619,7 @@ impl GitPanel {
         .detach();
     }
 
-    pub fn run_merge(&mut self, cx: &mut Context<Self>) {
+    fn run_merge(&mut self, cx: &mut Context<Self>) {
         let Some(dialog) = self.merge.take() else { return };
         let Some(root) = self.root() else { return };
         let fast_forward = dialog.fast_forward;
@@ -624,7 +648,7 @@ impl GitPanel {
     }
 
     /// After a merge: deletes the merged branch, and the remote branch it tracked.
-    pub fn delete_merged(&mut self, cx: &mut Context<Self>) {
+    fn delete_merged(&mut self, cx: &mut Context<Self>) {
         let Some(done) = self.merged.clone() else { return };
         let Some(root) = self.root() else { return };
         if self.busy.is_some() {

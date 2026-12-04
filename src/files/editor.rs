@@ -211,11 +211,13 @@ impl EditorView {
         cx.notify();
     }
 
+    #[cfg(feature = "headless")]
     /// The cursor's 0-based line.
     pub fn cursor_line(&self, cx: &App) -> usize {
         self.state.read(cx).cursor_position().line as usize
     }
 
+    #[cfg(feature = "headless")]
     /// What the header says about the cursor's line (who changed it, when).
     pub fn blame_label(&self) -> Option<String> {
         let commit = self.blame.as_ref()?.at(self.cursor_line)?;

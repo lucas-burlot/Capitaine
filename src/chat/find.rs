@@ -78,6 +78,7 @@ impl ChatView {
         self.refresh_find(cx);
     }
 
+    #[cfg(feature = "headless")]
     pub(super) fn set_find_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(find) = &self.find {
             let input = find.input.clone();
@@ -86,6 +87,7 @@ impl ChatView {
         self.refresh_find(cx);
     }
 
+    #[cfg(feature = "headless")]
     /// Matches found by the open find bar (the end-to-end test).
     pub fn search_matches(&self) -> usize {
         self.find.as_ref().map(|f| f.matches.len()).unwrap_or(0)
