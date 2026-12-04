@@ -104,8 +104,10 @@ impl DiffView {
         };
         let patch =
             whole_file_patch(&self.path, &before, &after, matches!(a, Blob::Missing), matches!(b, Blob::Missing));
+        // The editor's grammars, which include the ones the app adds (XML…).
+        let language = ui::languages::language_for(std::path::Path::new(&self.path));
         let files = match DiffFile::parse(&patch) {
-            Ok(files) => files,
+            Ok(files) => files.into_iter().map(|file| file.with_language(language)).collect(),
             Err(error) => {
                 log::warn!("diff of {}: {error}", self.path);
                 self.notice = Some("Impossible d’afficher ce diff.".into());
