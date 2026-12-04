@@ -18,6 +18,7 @@ gpui_kit::actions!(
         PrevTab,
         AddProject,
         ToggleSidebar,
+        ToggleRightPanel,
         Copy,
         Paste,
         Quit
@@ -39,6 +40,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-shift-[", PrevTab, None),
             KeyBinding::new("cmd-o", AddProject, None),
             KeyBinding::new("cmd-shift-s", ToggleSidebar, None),
+            KeyBinding::new("cmd-b", ToggleRightPanel, None),
             KeyBinding::new("cmd-c", Copy, Some("Terminal")),
             KeyBinding::new("cmd-v", Paste, Some("Terminal")),
             KeyBinding::new("cmd-q", Quit, None),
@@ -57,6 +59,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-shift-tab", PrevTab, None),
             KeyBinding::new("ctrl-shift-o", AddProject, None),
             KeyBinding::new("ctrl-shift-s", ToggleSidebar, None),
+            KeyBinding::new("ctrl-shift-b", ToggleRightPanel, None),
             KeyBinding::new("ctrl-shift-c", Copy, Some("Terminal")),
             KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),
             KeyBinding::new("ctrl-q", Quit, None),

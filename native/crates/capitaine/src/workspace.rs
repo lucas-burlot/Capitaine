@@ -15,6 +15,8 @@ use gpui_kit::*;
 use crate::agent_status::{self, AgentMessage, AgentSession, AgentState, BlockKind};
 use crate::claude_sessions::{self, SavedAgent};
 use crate::git::BranchInfo;
+use crate::git::diff_view::{DiffRequest, DiffView, DiffViewEvent};
+use crate::git::panel::{GitPanel, GitPanelEvent};
 use crate::layout::{self, LayoutNode, SplitDirection};
 use crate::projects::{Project, ProjectStore};
 use crate::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
@@ -47,6 +49,8 @@ pub struct Tab {
     pub layout: LayoutNode,
     pub active_pane: String,
     pub custom_title: Option<String>,
+    /// A diff tab shows this instead of terminals (its layout holds one placeholder pane).
+    pub diff: Option<Entity<DiffView>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -88,6 +92,11 @@ pub struct Workspace {
     sidebar_open: bool,
     sidebar_width: Pixels,
     resizing_sidebar: bool,
+    right_open: bool,
+    right_width: Pixels,
+    resizing_right: bool,
+    /// One Git panel per project, made the first time it's shown.
+    git_panels: HashMap<String, (Entity<GitPanel>, Subscription)>,
     divider_drag: Option<DividerDrag>,
     /// Bounds of each split container from its last paint, keyed by tab id and path.
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<(String, Vec<usize>), Bounds<Pixels>>>>,
@@ -96,6 +105,7 @@ pub struct Workspace {
     restored_meta: HashMap<String, SavedPane>,
     save_scheduled: bool,
     renaming: Option<Rename>,
+    diff_subscriptions: HashMap<String, Subscription>,
     focus: FocusHandle,
     _tasks: Vec<Task<()>>,
 }
@@ -180,12 +190,17 @@ impl Workspace {
             sidebar_open: true,
             sidebar_width: px(240.),
             resizing_sidebar: false,
+            right_open: false,
+            right_width: px(320.),
+            resizing_right: false,
+            git_panels: HashMap::new(),
             divider_drag: None,
             split_bounds: Default::default(),
             restored: HashMap::new(),
             restored_meta: HashMap::new(),
             save_scheduled: false,
             renaming: None,
+            diff_subscriptions: HashMap::new(),
             focus: cx.focus_handle(),
             _tasks: Vec::new(),
         };
@@ -419,7 +434,7 @@ impl Workspace {
         let pane_id = self.create_pane(project_id, &tab_id, None, start, window, cx);
         self.tabs.insert(
             tab_id.clone(),
-            Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&pane_id), active_pane: pane_id, custom_title: None },
+            Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&pane_id), active_pane: pane_id, custom_title: None, diff: None },
         );
         self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
         self.active_tab.insert(project_id.to_string(), Some(tab_id));
@@ -439,6 +454,7 @@ impl Workspace {
 
     fn close_tab(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.remove(tab_id) else { return };
+        self.diff_subscriptions.remove(tab_id);
         for pane_id in tab.layout.pane_ids() {
             self.drop_pane(&pane_id);
         }
@@ -519,7 +535,7 @@ impl Workspace {
     }
 
     fn split_with(&mut self, direction: SplitDirection, startup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.current_tab() else { return };
+        let Some(tab) = self.current_tab().filter(|t| t.diff.is_none()) else { return };
         let (tab_id, project_id, target) = (tab.id.clone(), tab.project_id.clone(), tab.active_pane.clone());
         let pane_id = self.create_pane(&project_id, &tab_id, None, PaneStart::Shell(startup), window, cx);
         if let Some(tab) = self.tabs.get_mut(&tab_id) {
@@ -691,7 +707,7 @@ impl Workspace {
                     self.create_pane(&tab.project_id, &tab_id, Some(id.clone()), PaneStart::Shell(None), window, cx);
                 }
                 let active_pane = if ids.contains(&tab.active_pane_id) { tab.active_pane_id.clone() } else { ids[0].clone() };
-                self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: tab.project_id.clone(), layout, active_pane, custom_title: tab.custom_title.clone() });
+                self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: tab.project_id.clone(), layout, active_pane, custom_title: tab.custom_title.clone(), diff: None });
                 self.tab_order.entry(tab.project_id.clone()).or_default().push(tab_id.clone());
             }
             let active = ws.active_tab_by_project.get(&project_id).cloned().flatten().filter(|t| self.tabs.contains_key(t));
@@ -730,13 +746,14 @@ impl Workspace {
     fn capture(&mut self, cx: &mut Context<Self>) -> (SavedWorkspace, HashMap<String, (String, Option<u32>, Option<SavedAgent>)>) {
         let mut ws = SavedWorkspace {
             terminal_order: self.pane_order.clone(),
-            tab_order: self.tab_order.clone(),
-            active_tab_by_project: self.active_tab.clone(),
+            // Diff tabs point at changes that may be gone next time; they aren't kept.
+            tab_order: self.tab_order.iter().map(|(p, ids)| (p.clone(), ids.iter().filter(|id| self.tabs.get(*id).is_some_and(|t| t.diff.is_none())).cloned().collect())).collect(),
+            active_tab_by_project: self.active_tab.iter().map(|(p, t)| (p.clone(), t.clone().filter(|id| self.tabs.get(id).is_some_and(|t| t.diff.is_none())))).collect(),
             next_terminal_number: self.next_number.clone(),
             active_project_id: self.active_project.clone(),
             ..Default::default()
         };
-        for tab in self.tabs.values() {
+        for tab in self.tabs.values().filter(|t| t.diff.is_none()) {
             ws.tabs.insert(
                 tab.id.clone(),
                 SavedTab {
@@ -827,6 +844,24 @@ impl Workspace {
         if let Some(project) = self.active_project.clone() {
             self.new_tab(&project, PaneStart::Shell(startup), window, cx);
         }
+    }
+
+    /// Adds a project by path and selects it (the screenshot tool; the app goes through the folder picker).
+    pub fn add_project_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(project) = self.projects.add(path) {
+            self.select_project(&project.id, window, cx);
+        }
+    }
+
+    /// Shows or hides the right panel.
+    pub fn set_right_panel(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.right_open = open;
+        cx.notify();
+    }
+
+    /// The active project's Git panel, if it was shown.
+    pub fn active_git_panel(&self) -> Option<Entity<GitPanel>> {
+        self.git_panels.get(self.active_project.as_ref()?).map(|(p, _)| p.clone())
     }
 
     /// The chat in the active pane, if it is one.
@@ -950,6 +985,158 @@ impl Workspace {
 
     fn on_prev_tab(&mut self, _: &PrevTab, window: &mut Window, cx: &mut Context<Self>) {
         self.cycle_tab(-1, window, cx);
+    }
+
+    fn on_toggle_right_panel(&mut self, _: &ToggleRightPanel, _: &mut Window, cx: &mut Context<Self>) {
+        self.right_open = !self.right_open;
+        cx.notify();
+    }
+
+    /// The project's Git panel, made the first time.
+    fn git_panel(&mut self, project_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<GitPanel>> {
+        if let Some((panel, _)) = self.git_panels.get(project_id) {
+            return Some(panel.clone());
+        }
+        let path = self.projects.get(project_id)?.path.clone();
+        let panel = cx.new(|cx| GitPanel::new(path, window, cx));
+        let id = project_id.to_string();
+        let subscription = cx.subscribe_in(&panel, window, move |this, _, event: &GitPanelEvent, window, cx| match event {
+            GitPanelEvent::OpenDiff(request) => this.open_diff(&id, request, window, cx),
+            GitPanelEvent::Changed => this.refresh_branch(&id, cx),
+        });
+        self.git_panels.insert(project_id.to_string(), (panel.clone(), subscription));
+        Some(panel)
+    }
+
+    fn refresh_branch(&mut self, project_id: &str, cx: &mut Context<Self>) {
+        let Some(path) = self.projects.get(project_id).map(|p| p.path.clone()) else { return };
+        let id = project_id.to_string();
+        cx.spawn(async move |this, cx| {
+            let info = cx.background_executor().spawn(async move { crate::git::branch_info(&path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                match info {
+                    Some(info) => this.branches.insert(id, info),
+                    None => this.branches.remove(&id),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Opens a diff tab, or brings the one showing the same change forward (reloaded).
+    fn open_diff(&mut self, project_id: &str, request: &DiffRequest, window: &mut Window, cx: &mut Context<Self>) {
+        let existing = self.tab_order.get(project_id).into_iter().flatten().find(|id| self.tabs.get(*id).and_then(|t| t.diff.as_ref()).is_some_and(|d| d.read(cx).key == request.key)).cloned();
+        if let Some(tab_id) = existing {
+            // A fresh proposal or a changed file: show the current one.
+            self.close_tab(&tab_id, window, cx);
+        }
+        let request = DiffRequest {
+            key: request.key.clone(),
+            title: request.title.clone(),
+            repo_root: request.repo_root.clone(),
+            path: request.path.clone(),
+            original: request.original.clone(),
+            modified: request.modified.clone(),
+            resolution: request.resolution.clone(),
+        };
+        let view = cx.new(|cx| DiffView::new(request, cx));
+        let tab_id = new_id();
+        let project = project_id.to_string();
+        let tab = tab_id.clone();
+        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &DiffViewEvent, window, cx| {
+            let panel = this.git_panels.get(&project).map(|(p, _)| p.clone());
+            match event {
+                DiffViewEvent::AcceptResolution { path, content } => {
+                    if let Some(panel) = panel {
+                        panel.update(cx, |panel, cx| panel.accept_resolution(path.clone(), content.clone(), cx));
+                    }
+                }
+                DiffViewEvent::RejectResolution { path } => {
+                    if let Some(panel) = panel {
+                        panel.update(cx, |panel, cx| panel.reject_resolution(path.clone(), cx));
+                    }
+                }
+            }
+            this.close_tab(&tab, window, cx);
+        });
+        self.diff_subscriptions.insert(tab_id.clone(), subscription);
+        self.tabs.insert(tab_id.clone(), Tab { id: tab_id.clone(), project_id: project_id.to_string(), layout: layout::pane(&tab_id), active_pane: tab_id.clone(), custom_title: None, diff: Some(view) });
+        self.tab_order.entry(project_id.to_string()).or_default().push(tab_id.clone());
+        self.select_tab(&tab_id, window, cx);
+    }
+
+    fn render_right_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = self.right_open;
+        let project = self.active_project.clone();
+        // Panels not shown stop polling git.
+        for (id, (panel, _)) in &self.git_panels {
+            let visible = open && project.as_deref() == Some(id.as_str());
+            panel.update(cx, |panel, cx| panel.set_visible(visible, cx));
+        }
+        if !open {
+            return None;
+        }
+        let panel = self.git_panel(&project?, window, cx)?;
+        panel.update(cx, |panel, cx| panel.set_visible(true, cx));
+        Some(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .h_full()
+                .w(self.right_width)
+                .bg(theme::panel())
+                .border_l_1()
+                .border_color(theme::line())
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1()
+                        .h(px(34.))
+                        .px_2()
+                        .border_b_1()
+                        .border_color(theme::line())
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_1p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(theme::panel_2())
+                                .text_size(px(12.))
+                                .text_color(theme::accent())
+                                .child(icons::icon("git-branch").size(px(13.)).text_color(theme::accent()))
+                                .child("Git"),
+                        )
+                        .child(div().flex_1())
+                        .child(icon_button("close-right", "close", "Fermer le panneau").on_click(cx.listener(|this, _, _, cx| {
+                            this.right_open = false;
+                            cx.notify();
+                        }))),
+                )
+                .child(div().flex_1().min_h_0().child(panel))
+                .child(
+                    div()
+                        .id("right-resize")
+                        .absolute()
+                        .top_0()
+                        .left(px(-3.))
+                        .w(px(6.))
+                        .h_full()
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.resizing_right = true;
+                            cx.stop_propagation();
+                        })),
+                )
+                .into_any_element(),
+        )
     }
 
     fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
@@ -1114,7 +1301,20 @@ impl Workspace {
                         Some(field) => field,
                         None => div().truncate().text_size(px(13.)).child(project.name.clone()).into_any_element(),
                     })
-                    .when_some(branch, |this, info| this.child(render_branch(&info))),
+                    .when_some(branch, |this, info| {
+                        let id = id.clone();
+                        this.child(
+                            div()
+                                .id(SharedString::from(format!("branch-line-{id}")))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.select_project(&id, window, cx);
+                                    this.right_open = true;
+                                    cx.notify();
+                                }))
+                                .child(render_branch(&info)),
+                        )
+                    }),
             )
             .when_some(urgent, |this, state| this.child(status_dot(state, None)))
             .when(unread, |this| this.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(theme::accent())))
@@ -1267,9 +1467,11 @@ impl Workspace {
     fn render_tab(&self, tab: &Tab, active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ids = tab.layout.pane_ids();
         let panes: Vec<&Pane> = ids.iter().filter_map(|id| self.panes.get(id)).collect();
-        let title = tab.custom_title.clone().unwrap_or_else(|| {
-            panes.iter().find(|p| p.id == tab.active_pane).or(panes.first()).map(|p| p.label()).unwrap_or_default()
+        let title = tab.custom_title.clone().unwrap_or_else(|| match &tab.diff {
+            Some(diff) => diff.read(cx).title.clone(),
+            None => panes.iter().find(|p| p.id == tab.active_pane).or(panes.first()).map(|p| p.label()).unwrap_or_default(),
         });
+        let is_diff = tab.diff.is_some();
         let unread = !active && panes.iter().any(|p| p.unread);
         let agent = panes.iter().filter_map(|p| p.agent.as_ref()).min_by_key(|a| match a.state {
             AgentState::Blocked => 0,
@@ -1308,7 +1510,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(&close_id, window, cx)))
             .child(match agent {
                 Some(agent) => status_dot(agent.state, agent.kind).into_any_element(),
-                None => icons::icon(if panes.iter().any(|p| p.view.is_chat()) { "message-square" } else { "square-terminal" })
+                None => icons::icon(if is_diff { "file-pen" } else if panes.iter().any(|p| p.view.is_chat()) { "message-square" } else { "square-terminal" })
                     .size(px(12.))
                     .text_color(if active { theme::accent() } else { theme::faint() })
                     .into_any_element(),
@@ -1574,7 +1776,10 @@ impl Render for Workspace {
         let content = match (&project, tab) {
             (Some(project), Some((tab_id, layout))) => {
                 let tab = self.tabs.get(&tab_id).expect("current tab");
-                let body = self.render_layout(tab, &layout, Vec::new(), cx);
+                let body = match &tab.diff {
+                    Some(diff) => diff.clone().into_any_element(),
+                    None => self.render_layout(tab, &layout, Vec::new(), cx),
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -1597,6 +1802,7 @@ impl Render for Workspace {
             (None, _) => div().flex_1().h_full().child(self.render_empty(cx)).into_any_element(),
         };
 
+        let right = self.render_right_panel(window, cx);
         let title = project.as_ref().map(|p| format!("{} — {}", p.name, crate::paths::tildify(&p.path))).unwrap_or_default();
         window.set_window_title(&if title.is_empty() { "Capitaine".to_string() } else { format!("{title} · Capitaine") });
 
@@ -1618,14 +1824,22 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_copy))
             .on_action(cx.listener(Self::on_paste))
             .on_action(cx.listener(Self::on_toggle_agent_view))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            .on_action(cx.listener(Self::on_toggle_right_panel))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                let window_width = |_: &MouseMoveEvent| window.viewport_size().width;
                 if event.pressed_button != Some(MouseButton::Left) {
+                    this.resizing_right = false;
                     this.resizing_sidebar = false;
                     this.divider_drag = None;
                     return;
                 }
                 if this.resizing_sidebar {
                     this.sidebar_width = event.position.x.clamp(px(180.), px(560.));
+                    cx.notify();
+                }
+                if this.resizing_right {
+                    let width = window_width(event) - event.position.x;
+                    this.right_width = width.clamp(px(240.), px(720.));
                     cx.notify();
                 }
                 if let Some(drag) = &this.divider_drag {
@@ -1644,7 +1858,8 @@ impl Render for Workspace {
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                if this.resizing_sidebar || this.divider_drag.is_some() {
+                if this.resizing_sidebar || this.resizing_right || this.divider_drag.is_some() {
+                    this.resizing_right = false;
                     this.resizing_sidebar = false;
                     this.divider_drag = None;
                     this.schedule_save(cx);
@@ -1672,7 +1887,8 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .when(self.sidebar_open, |this| this.child(self.render_sidebar(cx)))
-                    .child(content),
+                    .child(content)
+                    .children(right),
             )
     }
 }

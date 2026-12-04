@@ -92,5 +92,48 @@ fn main() {
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "08-chat-allowed");
 
+    // Git: the panel on this repository, then a diff.
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));
+    settle(&mut cx, Duration::from_millis(2500));
+    shot(&mut cx, window, &out, "09-git-panel");
+    if let Some(panel) = cx.update(|cx| workspace.read(cx).active_git_panel()) {
+        cx.update(|cx| panel.update(cx, |panel, cx| panel.open_first_change(cx)));
+        settle(&mut cx, Duration::from_millis(1500));
+        shot(&mut cx, window, &out, "10-git-diff");
+    }
+
+    // A merge stopped on a conflict, in a throwaway repository.
+    let repo = std::env::temp_dir().join(format!("capitaine-conflit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(&repo).unwrap();
+    let r = repo.to_string_lossy().into_owned();
+    let sh = |args: &[&str]| {
+        std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap();
+    };
+    sh(&["init", "-q", "-b", "main"]);
+    sh(&["config", "user.email", "demo@example.com"]);
+    sh(&["config", "user.name", "Demo"]);
+    std::fs::write(repo.join("config.toml"), "[server]\nport = 8080\nhost = \"localhost\"\n").unwrap();
+    sh(&["add", "."]);
+    sh(&["commit", "-qm", "init"]);
+    sh(&["switch", "-qc", "feat/port"]);
+    std::fs::write(repo.join("config.toml"), "[server]\nport = 9090\nhost = \"localhost\"\n").unwrap();
+    sh(&["commit", "-qam", "port 9090"]);
+    sh(&["switch", "-q", "main"]);
+    std::fs::write(repo.join("config.toml"), "[server]\nport = 3000\nhost = \"localhost\"\n").unwrap();
+    std::fs::write(repo.join("README.md"), "# Démo\n").unwrap();
+    sh(&["add", "."]);
+    sh(&["commit", "-qm", "port 3000"]);
+    sh(&["merge", "feat/port"]);
+    std::fs::write(repo.join("notes.txt"), "à faire\n").unwrap();
+    let _ = r;
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.add_project_path(&repo, window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(2500));
+    shot(&mut cx, window, &out, "11-git-conflict");
+    if let Some(panel) = cx.update(|cx| workspace.read(cx).active_git_panel()) {
+        cx.update(|cx| panel.update(cx, |panel, cx| panel.open_first_change(cx)));
+        settle(&mut cx, Duration::from_millis(1500));
+        shot(&mut cx, window, &out, "12-git-conflict-diff");
+    }
     cx.update(|cx| cx.quit());
 }
