@@ -68,53 +68,7 @@ impl Focusable for EditorView {
 const POLL: Duration = Duration::from_secs(1);
 const BLAME_POLL_TICKS: u32 = 5;
 
-/// Tree-sitter grammar for a file name (gpui-component's names).
-pub fn language_for(path: &std::path::Path) -> &'static str {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    match name.as_str() {
-        "makefile" | "gnumakefile" => return "make",
-        "cmakelists.txt" => return "cmake",
-        "dockerfile" => return "bash",
-        _ if name.starts_with(".env") => return "bash",
-        _ => {}
-    }
-    match name.rsplit('.').next().unwrap_or_default() {
-        "rs" => "rust",
-        "js" | "mjs" | "cjs" | "jsx" => "javascript",
-        "ts" | "mts" | "cts" => "typescript",
-        "tsx" => "tsx",
-        "json" | "jsonc" | "json5" => "json",
-        "toml" => "toml",
-        "md" | "markdown" | "mdx" => "markdown",
-        "py" | "pyi" => "python",
-        "go" => "go",
-        "rb" | "rake" | "gemspec" => "ruby",
-        "java" => "java",
-        "kt" | "kts" => "kotlin",
-        "c" | "h" => "c",
-        "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
-        "cs" => "csharp",
-        "css" | "scss" | "less" => "css",
-        "html" | "htm" | "xhtml" | "vue" => "html",
-        "svelte" => "svelte",
-        "astro" => "astro",
-        "sh" | "bash" | "zsh" | "fish" => "bash",
-        "yml" | "yaml" => "yaml",
-        "sql" => "sql",
-        "php" => "php",
-        "lua" => "lua",
-        "swift" => "swift",
-        "zig" => "zig",
-        "scala" => "scala",
-        "ex" | "exs" => "elixir",
-        "graphql" | "gql" => "graphql",
-        "proto" => "proto",
-        "diff" | "patch" => "diff",
-        "erb" => "erb",
-        "ejs" => "ejs",
-        _ => "text",
-    }
-}
+pub use ui::languages::language_for;
 
 impl EditorView {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {

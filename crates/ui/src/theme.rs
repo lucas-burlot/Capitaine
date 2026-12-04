@@ -180,5 +180,6 @@ pub fn install(window: &mut Window, cx: &mut App) {
     c.scrollbar_thumb = hex(0x2a2e37);
     c.scrollbar_thumb_hover = hex(0x3a3f4f);
     c.danger = danger();
+    c.success = done();
     c.window_border = line();
 }

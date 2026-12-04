@@ -307,6 +307,14 @@ impl Render for TerminalView {
             .bg(theme::terminal_bg())
             .cursor(if self.hovered_link.is_some() { CursorStyle::PointingHand } else { CursorStyle::IBeam })
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(|this, _: &super::SendTab, _, cx| {
+                this.write(b"\t");
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &super::SendBackTab, _, cx| {
+                this.write(b"\x1b[Z");
+                cx.notify();
+            }))
             // Files dropped from the system: their paths, quoted, as if typed.
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(theme::accent().opacity(0.08)))
             // …and files dragged from the explorer.

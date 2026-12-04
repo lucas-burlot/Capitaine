@@ -59,6 +59,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The active project's file explorer, if it was shown.
+    pub fn active_explorer(&self) -> Option<Entity<FileExplorer>> {
+        self.explorers.get(self.active_project.as_ref()?).map(|(e, _)| e.clone())
+    }
+
     /// The active project's Git panel, if it was shown.
     pub fn active_git_panel(&self) -> Option<Entity<GitPanel>> {
         self.git_panels.get(self.active_project.as_ref()?).map(|(p, _)| p.clone())

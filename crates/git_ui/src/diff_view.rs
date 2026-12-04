@@ -1,6 +1,8 @@
 //! A diff tab: one side of a file against another (index → disk, HEAD → index, a stash, an AI
-//! conflict resolution under review), side by side or unified, with line numbers.
+//! conflict resolution under review), side by side or unified, highlighted with Tree-sitter, the
+//! changed words emphasised and the unchanged stretches folded (click to unfold).
 
+use gpui_kit::component::diff::{Diff, DiffFile, DiffHoverHighlight, DiffHunkSeparator, DiffMode, DiffState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -24,14 +26,6 @@ pub enum DiffViewEvent {
     RejectResolution { path: String },
 }
 
-#[derive(Clone)]
-struct Row {
-    old: Option<(usize, String)>,
-    new: Option<(usize, String)>,
-    /// '-', '+', ' ', or '~' for a modified pair shown side by side.
-    tag: char,
-}
-
 pub struct DiffView {
     pub key: String,
     pub title: String,
@@ -40,25 +34,24 @@ pub struct DiffView {
     original: Side,
     modified: Side,
     resolution: Option<String>,
-    rows: Vec<Row>,
+    state: Entity<DiffState>,
     added: usize,
     removed: usize,
     notice: Option<String>,
     side_by_side: bool,
-    scroll: UniformListScrollHandle,
-    focus: FocusHandle,
 }
 
 impl EventEmitter<DiffViewEvent> for DiffView {}
 
 impl Focusable for DiffView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.state.focus_handle(cx)
     }
 }
 
 impl DiffView {
     pub fn new(request: DiffRequest, cx: &mut Context<Self>) -> Self {
+        let state = cx.new(|cx| DiffState::new([], cx).with_mode(DiffMode::Split));
         let mut view = Self {
             key: request.key,
             title: request.title,
@@ -67,13 +60,11 @@ impl DiffView {
             original: request.original,
             modified: request.modified,
             resolution: request.resolution,
-            rows: Vec::new(),
+            state,
             added: 0,
             removed: 0,
             notice: Some("Chargement…".into()),
             side_by_side: true,
-            scroll: UniformListScrollHandle::new(),
-            focus: cx.focus_handle(),
         };
         view.reload(cx);
         view
@@ -88,21 +79,21 @@ impl DiffView {
                 .spawn(async move { (read_side(&root, &original), read_side(&root, &modified)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.set_blobs(a, b);
+                this.set_blobs(a, b, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn set_blobs(&mut self, a: Blob, b: Blob) {
+    fn set_blobs(&mut self, a: Blob, b: Blob, cx: &mut Context<Self>) {
         let text = |blob: &Blob| match blob {
             Blob::Text(t) => Some(t.clone()),
             Blob::Missing => Some(String::new()),
             Blob::Binary => None,
         };
         let (Some(before), Some(after)) = (text(&a), text(&b)) else {
-            self.rows.clear();
+            self.state.update(cx, |state, cx| state.set_files([], cx));
             self.notice = Some("Fichier binaire : pas de diff à montrer.".into());
             return;
         };
@@ -111,140 +102,48 @@ impl DiffView {
             _ if before == after => Some("Aucune différence.".into()),
             _ => None,
         };
-        let (rows, added, removed) = compute_rows(&before, &after);
-        // Open on the first change, with a few lines of context above it.
-        let paired = if self.side_by_side { pair_rows(&rows) } else { rows.clone() };
-        if let Some(first) = paired.iter().position(|r| r.tag != ' ') {
-            self.scroll.scroll_to_item(first.saturating_sub(3), ScrollStrategy::Top);
-        }
-        self.rows = rows;
-        self.added = added;
-        self.removed = removed;
-    }
-
-    fn render_row(&self, row: &Row, side_by_side: bool) -> AnyElement {
-        let number = |n: Option<usize>| {
-            div()
-                .w(px(44.))
-                .flex_shrink_0()
-                .pr_2()
-                .text_right()
-                .text_color(theme::faint())
-                .child(n.map(|n| n.to_string()).unwrap_or_default())
-        };
-        let line_bg = |tag: char, old: bool| match (tag, old) {
-            ('-', _) | ('~', true) => theme::danger().opacity(0.13),
-            ('+', _) | ('~', false) => theme::done().opacity(0.13),
-            _ => transparent_black(),
-        };
-        let text_of =
-            |cell: &Option<(usize, String)>| cell.as_ref().map(|(_, t)| t.replace('\t', "    ")).unwrap_or_default();
-        if side_by_side {
-            let half = |cell: &Option<(usize, String)>, old: bool| {
-                let present = cell.is_some();
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .when(present, |d| d.bg(line_bg(row.tag, old)))
-                    .when(!present && row.tag != ' ', |d| d.bg(theme::panel()))
-                    .child(number(cell.as_ref().map(|(n, _)| *n)))
-                    .child(div().flex_1().min_w_0().whitespace_nowrap().child(text_of(cell)))
-            };
-            div()
-                .flex()
-                .w_full()
-                .h(px(18.))
-                .child(half(&row.old, true))
-                .child(div().w(px(1.)).h_full().bg(theme::line()))
-                .child(half(&row.new, false))
-                .into_any_element()
-        } else {
-            let (bg, sign, text) = match row.tag {
-                '-' => (line_bg('-', true), "-", text_of(&row.old)),
-                '+' => (line_bg('+', false), "+", text_of(&row.new)),
-                _ => (transparent_black(), " ", text_of(&row.new)),
-            };
-            div()
-                .flex()
-                .w_full()
-                .h(px(18.))
-                .bg(bg)
-                .child(number(row.old.as_ref().map(|(n, _)| *n)))
-                .child(number(row.new.as_ref().map(|(n, _)| *n)))
-                .child(div().w(px(14.)).flex_shrink_0().text_color(theme::faint()).child(sign))
-                .child(div().flex_1().whitespace_nowrap().child(text))
-                .into_any_element()
-        }
-    }
-}
-
-/// Line pairs for display. Side by side, a run of deletions facing a run of insertions shares rows.
-fn compute_rows(before: &str, after: &str) -> (Vec<Row>, usize, usize) {
-    let diff = similar::TextDiff::from_lines(before, after);
-    let mut rows = Vec::new();
-    let (mut added, mut removed) = (0, 0);
-    for op in diff.ops() {
-        for change in diff.iter_changes(op) {
-            let text = change.value().trim_end_matches(['\n', '\r']).to_string();
-            let old = change.old_index().map(|i| (i + 1, text.clone()));
-            let new = change.new_index().map(|i| (i + 1, text));
-            match change.tag() {
-                similar::ChangeTag::Equal => rows.push(Row { old, new, tag: ' ' }),
-                similar::ChangeTag::Delete => {
-                    removed += 1;
-                    rows.push(Row { old, new: None, tag: '-' });
-                }
-                similar::ChangeTag::Insert => {
-                    added += 1;
-                    rows.push(Row { old: None, new, tag: '+' });
-                }
+        let patch =
+            whole_file_patch(&self.path, &before, &after, matches!(a, Blob::Missing), matches!(b, Blob::Missing));
+        // The editor's grammars, which include the ones the app adds (XML…).
+        let language = ui::languages::language_for(std::path::Path::new(&self.path));
+        let files = match DiffFile::parse(&patch) {
+            Ok(files) => files.into_iter().map(|file| file.with_language(language)).collect(),
+            Err(error) => {
+                log::warn!("diff of {}: {error}", self.path);
+                self.notice = Some("Impossible d’afficher ce diff.".into());
+                Vec::new()
             }
-        }
+        };
+        self.added = files.iter().map(|f| f.additions()).sum();
+        self.removed = files.iter().map(|f| f.deletions()).sum();
+        self.state.update(cx, |state, cx| state.set_files(files, cx));
     }
-    (rows, added, removed)
+
+    fn toggle_layout(&mut self, cx: &mut Context<Self>) {
+        self.side_by_side = !self.side_by_side;
+        let mode = if self.side_by_side { DiffMode::Split } else { DiffMode::Unified };
+        self.state.update(cx, |state, cx| state.set_mode(mode, cx));
+        cx.notify();
+    }
 }
 
-/// Side by side: each deletion faces the insertion at the same rank of its block.
-fn pair_rows(rows: &[Row]) -> Vec<Row> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < rows.len() {
-        if rows[i].tag != '-' {
-            out.push(rows[i].clone());
-            i += 1;
-            continue;
-        }
-        let dels: Vec<&Row> = rows[i..].iter().take_while(|r| r.tag == '-').collect();
-        let ins: Vec<&Row> = rows[i + dels.len()..].iter().take_while(|r| r.tag == '+').collect();
-        for k in 0..dels.len().max(ins.len()) {
-            let old = dels.get(k).and_then(|r| r.old.clone());
-            let new = ins.get(k).and_then(|r| r.new.clone());
-            let tag = match (&old, &new) {
-                (Some(_), Some(_)) => '~',
-                (Some(_), None) => '-',
-                _ => '+',
-            };
-            out.push(Row { old, new, tag });
-        }
-        i += dels.len() + ins.len();
-    }
-    out
+/// A unified patch carrying the whole file as context: the viewer folds the unchanged stretches
+/// itself and can unfold them, which it can't do with lines a patch leaves out.
+fn whole_file_patch(path: &str, before: &str, after: &str, created: bool, deleted: bool) -> String {
+    let context = before.lines().count().max(after.lines().count()) + 1;
+    let old = if created { "/dev/null".to_string() } else { format!("a/{path}") };
+    let new = if deleted { "/dev/null".to_string() } else { format!("b/{path}") };
+    similar::TextDiff::from_lines(before, after).unified_diff().context_radius(context).header(&old, &new).to_string()
 }
 
 impl Render for DiffView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = if self.side_by_side { pair_rows(&self.rows) } else { self.rows.clone() };
-        let count = rows.len();
         let side_by_side = self.side_by_side;
         let resolution = self.resolution.clone();
         let path = self.path.clone();
-        let entity = cx.entity();
 
         div()
             .id("diff")
-            .track_focus(&self.focus)
             .flex()
             .flex_col()
             .size_full()
@@ -310,14 +209,11 @@ impl Render for DiffView {
                             .text_color(theme::muted())
                             .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
                             .child(if side_by_side { "Vue unifiée" } else { "Côte à côte" })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.side_by_side = !this.side_by_side;
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_layout(cx))),
                     ),
             )
             .child(match &self.notice {
-                Some(notice) if count == 0 || notice == "Chargement…" => div()
+                Some(notice) => div()
                     .flex_1()
                     .flex()
                     .items_center()
@@ -326,28 +222,40 @@ impl Render for DiffView {
                     .text_color(theme::muted())
                     .child(notice.clone())
                     .into_any_element(),
-                _ => uniform_list("diff-lines", count, move |range, _, cx| {
-                    let view = entity.read(cx);
-                    range.map(|i| view.render_row(&rows[i], side_by_side)).collect()
-                })
-                .track_scroll(&self.scroll)
-                .flex_1()
-                .font_family(theme::mono_family())
-                .text_size(px(12.))
-                .into_any_element(),
+                None => Diff::new(&self.state)
+                    .header_visible(false)
+                    .hunk_separator(DiffHunkSeparator::LineInfo)
+                    .hover_highlight(DiffHoverHighlight::Line)
+                    .flex_1()
+                    .min_h_0()
+                    .into_any_element(),
             })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_rows, pair_rows};
+    use super::whole_file_patch;
+    use gpui_kit::component::diff::DiffFile;
 
     #[test]
-    fn pairs_changed_lines() {
-        let (rows, added, removed) = compute_rows("a\nb\nc\n", "a\nB\nc\nd\n");
-        assert_eq!((added, removed), (2, 1));
-        let paired = pair_rows(&rows);
-        assert_eq!(paired.iter().map(|r| r.tag).collect::<String>(), " ~ +");
+    fn keeps_the_whole_file_as_context() {
+        let before = (1..=40).map(|i| format!("line {i}\n")).collect::<String>();
+        let after = before.replace("line 20\n", "line twenty\n") + "line 41";
+        let files = DiffFile::parse(&whole_file_patch("src/a.rs", &before, &after, false, false)).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].additions(), files[0].deletions()), (2, 1));
+        assert_eq!(files[0].language().as_ref(), "rust");
+        // Every line of the new side is in the patch, not just the hunk around the change.
+        assert_eq!(
+            files[0].source_lines().filter(|(p, _)| p.side() == gpui_kit::component::diff::DiffSide::Modified).count(),
+            41
+        );
+    }
+
+    #[test]
+    fn marks_created_files() {
+        let files = DiffFile::parse(&whole_file_patch("new.txt", "", "a\nb\n", true, false)).unwrap();
+        assert_eq!((files[0].additions(), files[0].deletions()), (2, 0));
     }
 }

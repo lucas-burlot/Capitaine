@@ -3,6 +3,7 @@
 pub mod drag;
 pub mod file_icons;
 pub mod icons;
+pub mod languages;
 pub mod text;
 pub mod theme;
 pub mod widgets;

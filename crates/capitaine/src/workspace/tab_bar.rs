@@ -15,12 +15,30 @@ impl Workspace {
             .bg(theme::panel())
             .border_b_1()
             .border_color(theme::line())
-            .child(div().id("tabs").flex().flex_1().min_w_0().h_full().items_end().overflow_x_scroll().children(
-                order.iter().filter_map(|tab_id| {
-                    let tab = self.tabs.get(tab_id)?;
-                    Some(self.render_tab(tab, active.as_deref() == Some(tab_id.as_str()), cx))
-                }),
-            ))
+            .child(
+                div()
+                    .id("tabs")
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .items_end()
+                    .overflow_x_scroll()
+                    .children(order.iter().filter_map(|tab_id| {
+                        let tab = self.tabs.get(tab_id)?;
+                        Some(self.render_tab(tab, active.as_deref() == Some(tab_id.as_str()), cx))
+                    }))
+                    // Right after the last tab, centred on the tabs' height (30 px).
+                    .child(
+                        icon_button("new-terminal", "plus", "Nouveau terminal")
+                            .flex_shrink_0()
+                            .ml_1()
+                            .mb(px(3.))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx)),
+                            ),
+                    ),
+            )
             .child(
                 div()
                     .flex()
@@ -58,11 +76,6 @@ impl Workspace {
                                 )
                             })
                     })
-                    .child(
-                        icon_button("new-terminal", "plus", "Nouveau terminal").on_click(
-                            cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx)),
-                        ),
-                    )
                     .child(
                         icon_button("split-right", "columns-2", "Diviser à droite")
                             .on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Row, window, cx))),

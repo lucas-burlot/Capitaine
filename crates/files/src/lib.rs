@@ -3,6 +3,7 @@
 
 pub mod editor;
 pub mod explorer;
+pub mod fuzzy;
 pub mod search;
 
 use std::collections::{HashMap, HashSet, VecDeque};

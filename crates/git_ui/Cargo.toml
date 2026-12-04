@@ -17,6 +17,7 @@ store.workspace = true
 ui.workspace = true
 gpui-kit.workspace = true
 similar.workspace = true
+log.workspace = true
 
 [lints]
 workspace = true
