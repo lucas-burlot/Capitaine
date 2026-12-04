@@ -137,11 +137,11 @@ impl Workspace {
                     .flex()
                     .gap_2()
                     .when(has_project, |this| {
-                        this.child(text_button("empty-agent", "bot", "Nouvel agent", true).on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))))
-                            .child(text_button("empty-terminal", "square-terminal", "Nouveau terminal", false).on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
+                        this.child(large_button("empty-agent", "bot", "Nouvel agent", true).on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))))
+                            .child(large_button("empty-terminal", "square-terminal", "Nouveau terminal", false).on_click(cx.listener(|this, _, window, cx| this.on_new_terminal(&NewTerminal, window, cx))))
                     })
                     .when(!has_project, |this| {
-                        this.child(text_button("empty-project", "folder-plus", "Ajouter un projet", true).on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))))
+                        this.child(large_button("empty-project", "folder-plus", "Ajouter un projet", true).on_click(cx.listener(|this, _, window, cx| this.add_project(&AddProject, window, cx))))
                     }),
             )
     }

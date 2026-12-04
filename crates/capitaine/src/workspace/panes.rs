@@ -43,7 +43,7 @@ impl Workspace {
                 exit_code: None,
                 agent,
                 view,
-                quiet_until: Some(Instant::now() + RESTORED_QUIET).filter(|_| saved_restored),
+                quiet_until: saved_restored.then(|| Instant::now() + RESTORED_QUIET),
                 _subscription: subscription,
             },
         );

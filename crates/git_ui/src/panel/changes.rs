@@ -23,7 +23,7 @@ impl GitPanel {
         };
         let key = format!("{area_label}::{path}");
         let (name, _) = split_path(&path);
-        cx.emit(GitPanelEvent::OpenDiff(DiffRequest { key, title: format!("{name} ({area_label})"), repo_root: root, path, original, modified, resolution: None }));
+        cx.emit(GitPanelEvent::OpenDiff(Box::new(DiffRequest { key, title: format!("{name} ({area_label})"), repo_root: root, path, original, modified, resolution: None })));
     }
 
     pub(super) fn render_section(&mut self, key: &'static str, title: &'static str, changes: Vec<Change>, area: Area, cx: &mut Context<Self>) -> Option<Div> {
@@ -59,13 +59,13 @@ impl GitPanel {
             .child(div().rounded_full().bg(theme::line()).px_1p5().text_size(px(10.)).child(count.to_string()))
             .child(div().flex_1())
             .child(div().flex().invisible().group_hover("section", |d| d.visible()).when(!folders.is_empty(), |d| {
-                d.child(hover_action(SharedString::from(format!("collapse-{key}")), "chevrons-up-down", "Replier tous les dossiers").on_click(cx.listener(move |this, _, _, cx| {
+                d.child(small_icon_button(SharedString::from(format!("collapse-{key}")), "chevrons-up-down", "Replier tous les dossiers").on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.collapsed.extend(folders.clone());
                     cx.notify();
                 })))
             })
-            .child(hover_action(SharedString::from(format!("view-{key}")), if is_tree { "list" } else { "list-tree" }, if is_tree { "Afficher en liste" } else { "Afficher par dossiers" }).on_click(cx.listener(|this, _, _, cx| {
+            .child(small_icon_button(SharedString::from(format!("view-{key}")), if is_tree { "list" } else { "list-tree" }, if is_tree { "Afficher en liste" } else { "Afficher par dossiers" }).on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.tree = !this.tree;
                 let tree = this.tree;
@@ -73,16 +73,16 @@ impl GitPanel {
                 cx.notify();
             })))
             .map(|d| match area {
-                Area::Staged => d.child(hover_action("unstage-all", "minus", "Tout désindexer").on_click(cx.listener(move |this, _, _, cx| {
+                Area::Staged => d.child(small_icon_button("unstage-all", "minus", "Tout désindexer").on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.unstage(paths.clone(), cx);
                 }))),
                 Area::Unstaged => d
-                    .child(hover_action("stash-all", "archive", "Mettre les modifications de côté (stash)…").on_click(cx.listener(|this, _, window, cx| {
+                    .child(small_icon_button("stash-all", "archive", "Mettre les modifications de côté (stash)…").on_click(cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
                         this.open_stash_form(window, cx);
                     })))
-                    .child(hover_action("stage-all", "plus", "Tout indexer").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(small_icon_button("stage-all", "plus", "Tout indexer").on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.stage(paths.clone(), cx);
                     }))),
@@ -155,12 +155,12 @@ impl GitPanel {
                         let (p1, p2) = (paths.clone(), paths.clone());
                         let id = |what: &str| SharedString::from(format!("{what}-{}-{folder}", area_key(area)));
                         match area {
-                            Area::Staged => d.child(hover_action(id("unstage-dir"), "minus", "Désindexer le dossier").on_click(cx.listener(move |this, _, _, cx| {
+                            Area::Staged => d.child(small_icon_button(id("unstage-dir"), "minus", "Désindexer le dossier").on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.unstage(p1.clone(), cx);
                             }))),
                             Area::Unstaged => d
-                                .child(hover_action(id("stash-dir"), "archive", "Stasher ce dossier seul (le reste ne bouge pas)").on_click(cx.listener({
+                                .child(small_icon_button(id("stash-dir"), "archive", "Stasher ce dossier seul (le reste ne bouge pas)").on_click(cx.listener({
                                     let folder = folder.clone();
                                     move |this, _, _, cx| {
                                         cx.stop_propagation();
@@ -168,11 +168,11 @@ impl GitPanel {
                                         this.save_stash_named(p2.clone(), folder.clone(), cx);
                                     }
                                 })))
-                                .child(hover_action(id("stage-dir"), "plus", "Indexer le dossier").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(small_icon_button(id("stage-dir"), "plus", "Indexer le dossier").on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.stage(p1.clone(), cx);
                                 }))),
-                            Area::Conflict => d.child(hover_action(id("resolved-dir"), "check", "Marquer tout le dossier comme résolu (indexer les fichiers tels quels)").on_click(cx.listener(move |this, _, _, cx| {
+                            Area::Conflict => d.child(small_icon_button(id("resolved-dir"), "check", "Marquer tout le dossier comme résolu (indexer les fichiers tels quels)").on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.stage(p1.clone(), cx);
                             }))),
@@ -263,28 +263,28 @@ impl GitPanel {
                     .map(|d| {
                         let (p1, p2, p3) = (path.clone(), path.clone(), path.clone());
                         match area {
-                            Area::Staged => d.child(hover_action(SharedString::from(format!("unstage-{path}")), "minus", "Désindexer").on_click(cx.listener(move |this, _, _, cx| {
+                            Area::Staged => d.child(small_icon_button(SharedString::from(format!("unstage-{path}")), "minus", "Désindexer").on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.unstage(vec![p1.clone()], cx);
                             }))),
                             Area::Unstaged => d
-                                .child(hover_action(SharedString::from(format!("stash-{path}")), "archive", "Stasher ce fichier seul (le reste ne bouge pas)").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(small_icon_button(SharedString::from(format!("stash-{path}")), "archive", "Stasher ce fichier seul (le reste ne bouge pas)").on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.stash_form = None;
                                     this.save_stash_named(vec![p2.clone()], p2.clone(), cx);
                                 })))
-                                .child(hover_action(SharedString::from(format!("stage-{path}")), "plus", "Indexer").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(small_icon_button(SharedString::from(format!("stage-{path}")), "plus", "Indexer").on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.stage(vec![p1.clone()], cx);
                                 }))),
                             Area::Conflict => d
                                 .when(markers, |d| {
-                                    d.child(hover_action(SharedString::from(format!("ai-{path}")), "sparkles", "Résoudre avec l’IA (tu valides la proposition avant qu’elle soit appliquée)").on_click(cx.listener(move |this, _, _, cx| {
+                                    d.child(small_icon_button(SharedString::from(format!("ai-{path}")), "sparkles", "Résoudre avec l’IA (tu valides la proposition avant qu’elle soit appliquée)").on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         this.resolve_with_ai(p3.clone(), cx);
                                     })))
                                 })
-                                .child(hover_action(SharedString::from(format!("ours-{path}")), "arrow-left", "Garder ma version (HEAD)").on_click(cx.listener({
+                                .child(small_icon_button(SharedString::from(format!("ours-{path}")), "arrow-left", "Garder ma version (HEAD)").on_click(cx.listener({
                                     let p = path.clone();
                                     move |this, _, _, cx| {
                                         cx.stop_propagation();
@@ -292,7 +292,7 @@ impl GitPanel {
                                         this.act("Résolution…", cx, move |root| git::take_side(root, &p, false).map(|_| format!("Ta version gardée : {p}")));
                                     }
                                 })))
-                                .child(hover_action(SharedString::from(format!("theirs-{path}")), "arrow-right", "Garder la version entrante").on_click(cx.listener({
+                                .child(small_icon_button(SharedString::from(format!("theirs-{path}")), "arrow-right", "Garder la version entrante").on_click(cx.listener({
                                     let p = path.clone();
                                     move |this, _, _, cx| {
                                         cx.stop_propagation();
@@ -300,7 +300,7 @@ impl GitPanel {
                                         this.act("Résolution…", cx, move |root| git::take_side(root, &p, true).map(|_| format!("Version entrante gardée : {p}")));
                                     }
                                 })))
-                                .child(hover_action(SharedString::from(format!("resolved-{path}")), "check", "Marquer comme résolu (indexer le fichier tel quel)").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(small_icon_button(SharedString::from(format!("resolved-{path}")), "check", "Marquer comme résolu (indexer le fichier tel quel)").on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.stage(vec![p2.clone()], cx);
                                 }))),

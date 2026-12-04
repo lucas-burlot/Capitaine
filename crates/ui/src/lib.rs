@@ -5,3 +5,4 @@ pub mod file_icons;
 pub mod icons;
 pub mod text;
 pub mod theme;
+pub mod widgets;

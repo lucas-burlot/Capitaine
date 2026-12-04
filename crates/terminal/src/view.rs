@@ -479,6 +479,9 @@ fn resolve(color: Color, colors: &Colors, bold: bool, dim: bool) -> Hsla {
     hsla
 }
 
+/// A cell as painted: column, character (and the combining ones), colors, style flags.
+type PaintedCell = (usize, char, Option<Vec<char>>, Hsla, Hsla, Flags);
+
 #[allow(clippy::too_many_arguments)]
 fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, font_size: Pixels, cell: Size<Pixels>, focused: bool, window: &mut Window, cx: &mut App) {
     let term = session.term.lock();
@@ -493,7 +496,7 @@ fn paint_grid(session: &TerminalSession, bounds: Bounds<Pixels>, font: &Font, fo
     let lines = term.screen_lines();
 
     // One row at a time: backgrounds merged, text in runs of the same style.
-    let mut rows: Vec<Vec<(usize, char, Option<Vec<char>>, Hsla, Hsla, Flags)>> = vec![Vec::new(); lines];
+    let mut rows: Vec<Vec<PaintedCell>> = vec![Vec::new(); lines];
     for indexed in content.display_iter {
         let Some(row) = usize::try_from(indexed.point.line.0 + offset as i32).ok().filter(|r| *r < lines) else { continue };
         let c = indexed.cell;

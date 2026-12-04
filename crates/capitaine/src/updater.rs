@@ -320,7 +320,7 @@ impl Render for UpdateCard {
                 .shadow_lg()
                 .cursor_pointer()
                 .text_size(px(12.))
-                .text_color(if error { theme::hex(0xfca5a5) } else { theme::muted() })
+                .text_color(if error { theme::danger_text() } else { theme::muted() })
                 .child(text)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !matches!(this.state, State::Checking) {
@@ -374,7 +374,7 @@ impl Render for UpdateCard {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_size(px(12.)).text_color(theme::hex(0xfca5a5)).child(format!("Échec du téléchargement : {error}")))
+                    .child(div().text_size(px(12.)).text_color(theme::danger_text()).child(format!("Échec du téléchargement : {error}")))
                     .child(button("update-page", "Ouvrir la page de la version".into(), false).on_click(move |_, _, cx| cx.open_url(&url)))
             }
             _ => div(),

@@ -102,7 +102,7 @@ impl GitPanel {
                             .child(if self.generating {
                                 Spinner::new().xsmall().color(theme::accent()).into_any_element()
                             } else {
-                                hover_action("generate", "sparkles", "Générer le message avec Claude").on_click(cx.listener(|this, _, window, cx| this.generate_message(window, cx))).into_any_element()
+                                small_icon_button("generate", "sparkles", "Générer le message avec Claude").on_click(cx.listener(|this, _, window, cx| this.generate_message(window, cx))).into_any_element()
                             }),
                     ),
             )
@@ -124,7 +124,7 @@ impl GitPanel {
                             .font_weight(FontWeight::MEDIUM)
                             .bg(theme::accent())
                             .text_color(theme::bg())
-                            .map(|d| if disabled { d.opacity(0.4) } else { d.cursor_pointer().hover(|d| d.bg(theme::hex(0xe9cea4))) })
+                            .map(|d| if disabled { d.opacity(0.4) } else { d.cursor_pointer().hover(|d| d.bg(theme::accent_hover())) })
                             .child(label)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if !disabled {

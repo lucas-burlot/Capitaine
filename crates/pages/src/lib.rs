@@ -477,7 +477,7 @@ impl Render for DockerPage {
                     .child(div().flex().items_center().gap_2().child(icons::icon("container").size(px(16.)).text_color(theme::accent())).child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Docker")))
                     .child(div().text_size(px(12.)).text_color(theme::muted()).child("Les conteneurs de la machine, ceux du projet en premier.")),
             )
-            .when_some(self.error.clone(), |d, e| d.child(div().mx_6().mt_3().px_3().py_2().rounded_md().bg(theme::danger().opacity(0.08)).text_size(px(12.)).text_color(theme::hex(0xfca5a5)).child(e)))
+            .when_some(self.error.clone(), |d, e| d.child(div().mx_6().mt_3().px_3().py_2().rounded_md().bg(theme::danger().opacity(0.08)).text_size(px(12.)).text_color(theme::danger_text()).child(e)))
             .child(
                 div()
                     .flex()

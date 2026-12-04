@@ -74,7 +74,7 @@ impl ChatView {
                 ),
             });
         let body = open.then(|| {
-            let children: Vec<AnyElement> = items.to_vec().into_iter().map(|i| self.render_row(i, live, cx)).collect();
+            let children: Vec<AnyElement> = items.iter().map(|i| self.render_row(*i, live, cx)).collect();
             div().mt_1().ml(px(9.)).pl_3().border_l_1().border_color(theme::line()).flex().flex_col().gap_1().children(children)
         });
         div().flex().flex_col().child(header).children(body).into_any_element()
@@ -177,7 +177,7 @@ impl ChatView {
                 let color = match tone {
                     Tone::Info => theme::muted(),
                     Tone::Warning => theme::hex(0xe5c07b),
-                    Tone::Error => theme::hex(0xfca5a5),
+                    Tone::Error => theme::danger_text(),
                 };
                 div()
                     .flex()
@@ -191,7 +191,7 @@ impl ChatView {
                     .when(*terminal_action, |d| {
                         d.child(
                             div().child(
-                                small_button(SharedString::from(format!("{}:terminal", item.id)), "Ouvrir dans un terminal", None)
+                                button(SharedString::from(format!("{}:terminal", item.id)), "Ouvrir dans un terminal", ButtonTone::Secondary)
                                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatViewEvent::OpenInTerminal))),
                             ),
                         )
@@ -207,7 +207,7 @@ impl ChatView {
                     .px_3()
                     .py_2()
                     .text_size(px(13.))
-                    .text_color(theme::hex(0xfca5a5))
+                    .text_color(theme::danger_text())
                     .child(error.clone().unwrap_or_default())
                     .into_any_element(),
                 _ => match duration_ms {
@@ -426,7 +426,7 @@ pub(crate) fn pre(text: impl Into<SharedString>, error: bool) -> Div {
         .py_2()
         .font_family(ui::theme::mono_family())
         .text_size(px(12.))
-        .text_color(if error { theme::hex(0xfca5a5) } else { theme::fg() })
+        .text_color(if error { theme::danger_text() } else { theme::fg() })
         .child(text.into())
 }
 

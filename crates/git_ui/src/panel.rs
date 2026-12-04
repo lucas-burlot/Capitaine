@@ -13,10 +13,11 @@ use gpui_kit::*;
 use crate::diff_view::DiffRequest;
 use git::{Branch, Change, ChangeKind, GitResult, MergeDone, MergePreview, RepoStatus, Side, Stash, StashPart};
 use store::ui_state::UiState;
+use ui::widgets::{pill, small_icon_button};
 use ui::{icons, theme};
 
 pub enum GitPanelEvent {
-    OpenDiff(DiffRequest),
+    OpenDiff(Box<DiffRequest>),
     /// The repository moved (commit, switch…): the sidebar's branch line should follow.
     Changed,
 }
@@ -120,36 +121,6 @@ fn kind_color(kind: ChangeKind) -> Hsla {
         ChangeKind::Renamed | ChangeKind::Copied => theme::working(),
         _ => theme::hex(0xe5c07b),
     }
-}
-
-fn hover_action(id: impl Into<ElementId>, icon: &'static str, tooltip: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(20.))
-        .rounded_sm()
-        .cursor_pointer()
-        .text_color(theme::muted())
-        .hover(|d| d.bg(theme::line()).text_color(theme::fg()))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx))
-        .child(icons::icon(icon).size(px(13.)))
-}
-
-fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, accent: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py(px(3.))
-        .rounded_md()
-        .cursor_pointer()
-        .text_size(px(12.))
-        .map(|d| if accent { d.bg(theme::accent().opacity(0.15)).text_color(theme::accent()).hover(|d| d.bg(theme::accent().opacity(0.25))) } else { d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg())) })
-        .child(label.into())
 }
 
 impl GitPanel {
@@ -387,7 +358,7 @@ impl Render for GitPanel {
                         .rounded_md()
                         .cursor_pointer()
                         .text_size(px(12.))
-                        .map(|d| if ok { d.text_color(theme::done()).bg(theme::done().opacity(0.08)) } else { d.text_color(theme::hex(0xfca5a5)).bg(theme::danger().opacity(0.08)) })
+                        .map(|d| if ok { d.text_color(theme::done()).bg(theme::done().opacity(0.08)) } else { d.text_color(theme::danger_text()).bg(theme::danger().opacity(0.08)) })
                         .child(text)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.message = None;

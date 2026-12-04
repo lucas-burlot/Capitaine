@@ -9,7 +9,7 @@ impl GitPanel {
         let original = if untracked { Side::Empty } else { Side::Stash { reference: reference.clone(), part: StashPart::Base, path: path.clone() } };
         let modified = Side::Stash { reference, part: if untracked { StashPart::Untracked } else { StashPart::Changes }, path: path.clone() };
         let (name, _) = split_path(&path);
-        cx.emit(GitPanelEvent::OpenDiff(DiffRequest { key: format!("stash:{}:{path}", stash.hash), title: format!("{name} (stash)"), repo_root: root, path, original, modified, resolution: None }));
+        cx.emit(GitPanelEvent::OpenDiff(Box::new(DiffRequest { key: format!("stash:{}:{path}", stash.hash), title: format!("{name} (stash)"), repo_root: root, path, original, modified, resolution: None })));
     }
 
     pub(super) fn open_stash_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -108,17 +108,17 @@ impl GitPanel {
                                             .flex()
                                             .invisible()
                                             .group_hover("stash", |d| d.visible())
-                                            .child(hover_action(SharedString::from(format!("apply-{}", stash.hash)), "check", "Appliquer (le stash reste dans la liste)").on_click(cx.listener(move |this, _, _, cx| {
+                                            .child(small_icon_button(SharedString::from(format!("apply-{}", stash.hash)), "check", "Appliquer (le stash reste dans la liste)").on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 let s = s1.clone();
                                                 this.act("Application du stash…", cx, move |root| git::stash_apply(root, &s, false).map(|(m, _)| m));
                                             })))
-                                            .child(hover_action(SharedString::from(format!("pop-{}", stash.hash)), "arrow-down", "Appliquer et supprimer (pop)").on_click(cx.listener(move |this, _, _, cx| {
+                                            .child(small_icon_button(SharedString::from(format!("pop-{}", stash.hash)), "arrow-down", "Appliquer et supprimer (pop)").on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 let s = s2.clone();
                                                 this.act("Application du stash…", cx, move |root| git::stash_apply(root, &s, true).map(|(m, _)| m));
                                             })))
-                                            .child(hover_action(SharedString::from(format!("drop-{}", stash.hash)), "delete", "Supprimer ce stash").on_click(cx.listener(move |this, _, _, cx| {
+                                            .child(small_icon_button(SharedString::from(format!("drop-{}", stash.hash)), "delete", "Supprimer ce stash").on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 let s = s3.clone();
                                                 this.act("Suppression du stash…", cx, move |root| git::stash_drop(root, &s));

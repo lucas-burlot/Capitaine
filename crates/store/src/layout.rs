@@ -111,7 +111,7 @@ impl LayoutNode {
         match self {
             LayoutNode::Pane { .. } => Some(self),
             LayoutNode::Split { direction, children, sizes } => {
-                if children.len() < 2 || children.len() != sizes.len() || sizes.iter().any(|s| !(*s > 0.0)) {
+                if children.len() < 2 || children.len() != sizes.len() || sizes.iter().any(|s| s.is_nan() || *s <= 0.0) {
                     return None;
                 }
                 let children: Option<Vec<_>> = children.into_iter().map(|c| c.sanitized()).collect();

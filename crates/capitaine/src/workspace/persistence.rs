@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Each pane's screen (scrollback), shell pid and the Claude it relaunched, by pane id: what a
+/// save reads from the panes before the slow part (folders, agents) runs in the background.
+pub(super) type Screens = HashMap<String, (String, Option<u32>, Option<SavedAgent>)>;
+
 impl Workspace {
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut saved) = session::load() else { return };
@@ -86,7 +90,7 @@ impl Workspace {
     }
 
     /// Workspace layout, screens and shell pids; the slow part (directories, agents) is done after.
-    pub(super) fn capture(&mut self, cx: &mut Context<Self>) -> (SavedWorkspace, HashMap<String, (String, Option<u32>, Option<SavedAgent>)>) {
+    pub(super) fn capture(&mut self, cx: &mut Context<Self>) -> (SavedWorkspace, Screens) {
         let mut ws = SavedWorkspace {
             terminal_order: self.pane_order.clone(),
             // Diff tabs point at changes that may be gone next time; they aren't kept.
@@ -151,7 +155,7 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn finish_session(ws: SavedWorkspace, screens: HashMap<String, (String, Option<u32>, Option<SavedAgent>)>, cwds: HashMap<String, Option<String>>) -> SavedSession {
+    pub(super) fn finish_session(ws: SavedWorkspace, screens: Screens, cwds: HashMap<String, Option<String>>) -> SavedSession {
         let shells: HashMap<String, u32> = screens.iter().filter_map(|(id, (_, pid, _))| pid.map(|p| (id.clone(), p))).collect();
         let agents = claude_sessions::find_agents(&shells);
         let terminals = screens

@@ -336,7 +336,7 @@ impl ChatFold {
             signals.auth_failed = true;
         }
         if body["model"] == "<synthetic>" {
-            let text = content.iter().filter_map(|b| (b["type"] == "text").then(|| s(&b["text"]).unwrap_or_default())).collect::<Vec<_>>().join("\n");
+            let text = content.iter().filter(|b| b["type"] == "text").map(|b| s(&b["text"]).unwrap_or_default()).collect::<Vec<_>>().join("\n");
             let text = text.trim();
             if text.is_empty() || text == "No response requested." {
                 return;
@@ -820,7 +820,7 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
 fn text_of(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
-        Value::Array(blocks) => blocks.iter().filter_map(|b| (b["type"] == "text").then(|| s(&b["text"]).unwrap_or_default())).collect::<Vec<_>>().join("\n"),
+        Value::Array(blocks) => blocks.iter().filter(|b| b["type"] == "text").map(|b| s(&b["text"]).unwrap_or_default()).collect::<Vec<_>>().join("\n"),
         _ => String::new(),
     }
 }

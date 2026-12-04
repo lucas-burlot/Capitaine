@@ -72,7 +72,7 @@ impl ChatView {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&feedback)))
-                    .child(small_button(SharedString::from(format!("{id}:deny")), "Refuser", Some("danger")).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(button(SharedString::from(format!("{id}:deny")), "Refuser", ButtonTone::Danger).on_click(cx.listener(move |this, _, window, cx| {
                         let text = f2.read(cx).value().trim().to_string();
                         let message = if text.is_empty() { DENIED.to_string() } else { format!("{DENIED} Sa remarque : {text}") };
                         this.answer_permission(&deny_id, json!({"behavior": "deny", "message": message}), cx);
@@ -89,7 +89,7 @@ impl ChatView {
                     .items_center()
                     .gap_2()
                     .child(
-                        small_button(SharedString::from(format!("{id}:allow")), "Autoriser", Some("primary"))
+                        button(SharedString::from(format!("{id}:allow")), "Autoriser", ButtonTone::Primary)
                             .when(active, |d| d.child(kbd("Entrée", true)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.answer_permission(&allow_id, json!({"behavior": "allow", "updatedInput": allow_input}), cx);
@@ -106,13 +106,13 @@ impl ChatView {
                                 r
                             })
                             .collect();
-                        d.child(small_button(SharedString::from(format!("{id}:always")), always.clone(), None).on_click(cx.listener(move |this, _, window, cx| {
+                        d.child(button(SharedString::from(format!("{id}:always")), always.clone(), ButtonTone::Secondary).on_click(cx.listener(move |this, _, window, cx| {
                             this.answer_permission(&always_id, json!({"behavior": "allow", "updatedInput": always_input, "updatedPermissions": rules}), cx);
                             this.focus(window, cx);
                         })))
                     })
                     .child(
-                        small_button(SharedString::from(format!("{id}:refuse")), "Refuser…", Some("danger"))
+                        button(SharedString::from(format!("{id}:refuse")), "Refuser…", ButtonTone::Danger)
                             .when(active, |d| d.child(kbd("Échap", false)))
                             .on_click(cx.listener(move |this, _, window, cx| this.start_refusing(&refuse_id, window, cx))),
                     )
@@ -226,7 +226,7 @@ impl ChatView {
                 .items_center()
                 .gap_2()
                 .child(
-                    small_button(SharedString::from(format!("{request}:answer")), "Répondre", Some("primary"))
+                    button(SharedString::from(format!("{request}:answer")), "Répondre", ButtonTone::Primary)
                         .when(!complete, |d| d.opacity(0.4))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if !complete {
@@ -238,7 +238,7 @@ impl ChatView {
                             this.focus(window, cx);
                         })),
                 )
-                .child(small_button(SharedString::from(format!("{request}:dismiss")), "Ignorer", None).on_click(cx.listener(move |this, _, window, cx| {
+                .child(button(SharedString::from(format!("{request}:dismiss")), "Ignorer", ButtonTone::Secondary).on_click(cx.listener(move |this, _, window, cx| {
                     this.answer_permission(&dismiss_id, json!({"behavior": "deny", "message": "L’utilisateur a ignoré ces questions. Termine ton tour et attends sa prochaine instruction."}), cx);
                     this.focus(window, cx);
                 }))),
@@ -290,12 +290,12 @@ impl ChatView {
                     .items_center()
                     .gap_2()
                     .child(
-                        small_button(SharedString::from(format!("{request}:approve")), "Approuver", Some("primary"))
+                        button(SharedString::from(format!("{request}:approve")), "Approuver", ButtonTone::Primary)
                             .when(active, |d| d.child(kbd("Entrée", true)))
                             .on_click(cx.listener(approve("default", request.clone(), input.clone()))),
                     )
-                    .child(small_button(SharedString::from(format!("{request}:approve-edits")), "Approuver et accepter les modifs", None).on_click(cx.listener(approve("acceptEdits", request.clone(), input))))
-                    .child(small_button(SharedString::from(format!("{request}:keep")), "Continuer à planifier", None).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(button(SharedString::from(format!("{request}:approve-edits")), "Approuver et accepter les modifs", ButtonTone::Secondary).on_click(cx.listener(approve("acceptEdits", request.clone(), input))))
+                    .child(button(SharedString::from(format!("{request}:keep")), "Continuer à planifier", ButtonTone::Secondary).on_click(cx.listener(move |this, _, window, cx| {
                         let text = f2.read(cx).value().trim().to_string();
                         let remark = if text.is_empty() { String::new() } else { format!(" Sa remarque : {text}") };
                         this.answer_permission(
@@ -328,11 +328,11 @@ impl ChatView {
                 div()
                     .flex()
                     .gap_2()
-                    .child(small_button("bypass-yes", "Tout autoriser", Some("danger")).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button("bypass-yes", "Tout autoriser", ButtonTone::Danger).on_click(cx.listener(|this, _, _, cx| {
                         this.confirming_bypass = false;
                         this.set_permission_mode("bypassPermissions", cx);
                     })))
-                    .child(small_button("bypass-no", "Annuler", None).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button("bypass-no", "Annuler", ButtonTone::Secondary).on_click(cx.listener(|this, _, _, cx| {
                         this.confirming_bypass = false;
                         cx.notify();
                     }))),

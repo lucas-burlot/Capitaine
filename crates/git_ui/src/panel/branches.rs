@@ -118,7 +118,7 @@ impl GitPanel {
                         })))
                         .child(pill("push", format!("↑{}", status.ahead), status.ahead > 0).on_click(cx.listener(|this, _, _, cx| this.act("Envoi…", cx, git::push))))
                     })
-                    .child(hover_action("refresh", "refresh-cw", "Rafraîchir et récupérer les branches distantes (fetch)").on_click(cx.listener(|this, _, _, cx| {
+                    .child(small_icon_button("refresh", "refresh-cw", "Rafraîchir et récupérer les branches distantes (fetch)").on_click(cx.listener(|this, _, _, cx| {
                         if this.status.as_ref().is_some_and(|s| s.has_remote) {
                             this.act("Fetch…", cx, git::fetch);
                         } else {

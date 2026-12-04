@@ -233,7 +233,7 @@ impl GitPanel {
                         .text_color(theme::done())
                         .child(icons::icon("git-merge").size(px(13.)).text_color(theme::done()))
                         .child(div().flex_1().min_w_0().child(format!("{} mergée dans {}{}", merged.source, merged.target, if merged.deleted { " · branche supprimée" } else { "" })))
-                        .child(hover_action("merge-dismiss", "close", "Fermer").on_click(cx.listener(|this, _, _, cx| {
+                        .child(small_icon_button("merge-dismiss", "close", "Fermer").on_click(cx.listener(|this, _, _, cx| {
                             this.merged = None;
                             cx.notify();
                         }))),

@@ -34,7 +34,7 @@ impl GitPanel {
             self.message = Some((true, explanation));
         }
         let (name, _) = split_path(path);
-        cx.emit(GitPanelEvent::OpenDiff(DiffRequest {
+        cx.emit(GitPanelEvent::OpenDiff(Box::new(DiffRequest {
             key: format!("resolution::{path}"),
             title: format!("{name} (proposition de Claude)"),
             repo_root: root,
@@ -42,7 +42,7 @@ impl GitPanel {
             original: Side::Worktree(path.to_string()),
             modified: Side::Text(content.clone()),
             resolution: Some(content),
-        }));
+        })));
     }
 
     /// The resolution was accepted in its diff tab: write it and stage the file.

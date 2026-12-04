@@ -200,13 +200,13 @@ git clone https://github.com/lucas-burlot/Capitaine.git
 cd Capitaine
 cargo run                 # l'app
 cargo run --release       # optimisée
-cargo test                # tests unitaires
-cargo test --features headless   # + le test de bout en bout, sans écran (E2E_SHOTS=<dossier> pour des captures)
+cargo test --workspace    # tests unitaires de tous les paquets
+cargo test-all            # + le test de bout en bout, sans écran (E2E_SHOTS=<dossier> pour des captures)
 # Captures de l'interface, sans écran (pour les images du README) :
-cargo build --features headless --bins && cargo run --features headless --bin screenshots -- /tmp/shots
+cargo build -p capitaine --features headless --bins && cargo run -p capitaine --features headless --bin screenshots -- /tmp/shots
 ```
 
-Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat, fichiers et Git, puis la session reprise au lancement suivant. Claude y est joué par deux faux, dans `tests/fixtures` : `fake-claude` (le chat) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
+Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat, fichiers et Git, puis la session reprise au lancement suivant. Claude y est joué par deux faux, dans `crates/capitaine/tests/fixtures` : `fake-claude` (le chat) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
 
 `CAPITAINE_DATA_DIR=<dossier>` remplace le dossier de données, pour essayer l'app sans toucher à tes projets. Le code qui sert aux tests (la feature `headless`) n'est jamais compilé dans l'app livrée.
 
@@ -217,40 +217,44 @@ Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par
 
 Rust et [GPUI](https://gpui.rs) avec les composants de [gpui-kit](https://gpui-kit.com). Les terminaux sont émulés par `alacritty_terminal` sur un `portable-pty`, Claude en chat est un `claude -p` en stream-json par conversation, et git passe par sa CLI.
 
+Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme rust-analyzer et Zed). Les dépendances vont dans un seul sens : `store` → `agents` → `git` en bas, sans interface ; `ui` à côté ; les fonctionnalités au-dessus ; `capitaine` assemble le tout.
+
 ```
 .
-├── src/
-│   ├── main.rs, lib.rs   Démarrage : la fenêtre, puis le workspace
-│   ├── app/              La fenêtre : workspace (projets, onglets, divisions, panneaux), actions et menus,
-│   │                     session et disposition gardées entre deux lancements, notifications, mises à jour
-│   ├── chat/             Claude en chat : processus, flux → messages (fold.rs), rendu, images, recherche, liens
-│   ├── terminal/         Shells dans un pty, rendu de la grille, clavier, liens, statuts OSC 7501
-│   ├── agents/           Statut des agents (OSC 7501), sessions Claude à reprendre, configuration, quota
-│   ├── git/              Git en CLI, panneau, diffs, blame, fonctions IA
-│   ├── files/            Explorateur, recherche de fichiers, éditeur, icônes
-│   ├── pages/            Pages Skills et agents, et Docker
-│   ├── ui/               Palette et icônes
-│   └── bin/              L'outil de captures d'écran (screenshots)
-├── assets/               Icônes de l'app (installeurs) et icônes de fichiers (Material Icon Theme)
-├── tests/                Le test de bout en bout (e2e.rs) et les faux Claude qu'il utilise (fixtures/)
-├── docs/images/          Images du README
-└── .github/workflows/    CI (tests à chaque pull request) et Release (installeurs sur un tag vX.Y.Z)
+├── Cargo.toml              Le workspace : version, dépendances et lints communs, profils
+├── crates/
+│   ├── capitaine/          L'app : démarrage, la fenêtre (workspace/), actions et menus,
+│   │   │                   notifications, mises à jour
+│   │   ├── src/bin/        L'outil de captures d'écran
+│   │   └── tests/          Le test de bout en bout (e2e.rs) et les faux Claude (fixtures/)
+│   ├── chat/               Claude en chat : processus, flux → messages (fold.rs), rendu (view/), recherche
+│   ├── terminal/           Shell dans un pty, grille alacritty, clavier, liens
+│   ├── files/              Explorateur, recherche de fichiers, éditeur
+│   ├── git_ui/             Panneau Git (panel/) et onglets de diff
+│   ├── pages/              Pages Skills et agents, Docker, ligne du quota
+│   ├── ui/                 Palette, icônes (app et fichiers), boutons partagés (widgets.rs)
+│   ├── git/                Git en CLI : statut, branches, merge, stash, conflits, blame, IA   (sans GPUI)
+│   ├── agents/             Statut OSC 7501, sessions Claude, configuration, quota, CLI claude (sans GPUI)
+│   └── store/              Dossier de données : projets, session, disposition, préférences    (sans GPUI)
+├── assets/                 Icônes de l'app (installeurs) et icônes de fichiers (Material Icon Theme)
+├── docs/images/            Images du README
+└── .github/workflows/      CI (clippy et tests à chaque pull request) et Release (installeurs sur un tag)
 ```
 
 | Fichier | Rôle |
 | :--- | :--- |
-| [`src/app/workspace.rs`](src/app/workspace.rs) | La fenêtre : projets, onglets, divisions, panneaux, sauvegarde de la session |
-| [`src/chat/fold.rs`](src/chat/fold.rs) | Le flux de Claude transformé en messages, outils et tours |
-| [`src/chat/process.rs`](src/chat/process.rs) | Un `claude -p` en stream-json par conversation |
-| [`src/agents/status.rs`](src/agents/status.rs) | Le protocole OSC 7501 et le modèle session / sous-agents |
-| [`src/terminal/mod.rs`](src/terminal/mod.rs) | Un shell dans un pty, émulé par alacritty |
-| [`src/git/mod.rs`](src/git/mod.rs) | Statut, actions git, merge, stash, conflits |
+| [`crates/capitaine/src/workspace.rs`](crates/capitaine/src/workspace.rs) | La fenêtre, et dans `workspace/` chacun de ses rôles (barre latérale, onglets, panneaux, session…) |
+| [`crates/chat/src/fold.rs`](crates/chat/src/fold.rs) | Le flux de Claude transformé en messages, outils et tours |
+| [`crates/chat/src/process.rs`](crates/chat/src/process.rs) | Un `claude -p` en stream-json par conversation |
+| [`crates/agents/src/status.rs`](crates/agents/src/status.rs) | Le protocole OSC 7501 et le modèle session / sous-agents |
+| [`crates/terminal/src/lib.rs`](crates/terminal/src/lib.rs) | Un shell dans un pty, émulé par alacritty |
+| [`crates/git/src/lib.rs`](crates/git/src/lib.rs) | Git en CLI, un fichier par sujet (statut, merge, stash…) |
 
 </details>
 
-**Publier une version** : change `version` dans `Cargo.toml`, commite, puis `git tag vX.Y.Z && git push --tags`. [GitHub Actions](.github/workflows/release.yml) construit alors les installeurs des trois plateformes et publie la release, que les apps installées proposent ensuite en mise à jour.
+**Publier une version** : change `version` dans le `Cargo.toml` racine (`[workspace.package]`), commite, puis `git tag vX.Y.Z && git push --tags`. [GitHub Actions](.github/workflows/release.yml) construit alors les installeurs des trois plateformes et publie la release, que les apps installées proposent ensuite en mise à jour.
 
-Les contributions sont les bienvenues : vérifie que `cargo test --features headless` passe, puis ouvre une pull request. Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
+Les contributions sont les bienvenues : vérifie que `cargo clippy --workspace` et `cargo test-all` passent, puis ouvre une pull request. Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
 
 <div align="center">
 

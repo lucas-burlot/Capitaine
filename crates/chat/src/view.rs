@@ -18,6 +18,7 @@ use super::images;
 use store::settings::{PERMISSION_MODES, mode_label};
 use super::tools;
 use super::{ChatView, ChatViewEvent, Permission, Status};
+use ui::widgets::{ButtonTone, button, kbd};
 use ui::{icons, theme};
 
 mod attachments;
@@ -59,37 +60,6 @@ impl Block {
         key
     }
 }
-
-fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Option<&'static str>) -> Stateful<Div> {
-    let label = label.into();
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1()
-        .rounded_md()
-        .cursor_pointer()
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .map(|d| match tone {
-            Some("primary") => d.bg(theme::accent()).text_color(theme::bg()).hover(|d| d.bg(theme::hex(0xe9cea4))),
-            Some("danger") => d.border_1().border_color(theme::line()).text_color(theme::hex(0xfca5a5)).hover(|d| d.bg(theme::danger().opacity(0.1))),
-            _ => d.border_1().border_color(theme::line()).text_color(theme::fg()).hover(|d| d.bg(theme::panel_2())),
-        })
-        .child(label)
-}
-
-fn kbd(text: &'static str, on_accent: bool) -> Div {
-    div()
-        .rounded_sm()
-        .px_1()
-        .text_size(px(11.))
-        .map(|d| if on_accent { d.bg(theme::bg().opacity(0.15)) } else { d.bg(theme::panel_2()).text_color(theme::faint()) })
-        .child(text)
-}
-
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -224,15 +194,14 @@ impl Render for ChatView {
                         .px_3()
                         .py_2()
                         .text_size(px(12.))
-                        .child(div().flex_1().text_color(theme::hex(0xfca5a5)).child(error))
-                        .child(small_button("restart", "Relancer", None).on_click(cx.listener(|this, _, _, cx| this.restart(cx)))),
+                        .child(div().flex_1().text_color(theme::danger_text()).child(error))
+                        .child(button("restart", "Relancer", ButtonTone::Secondary).on_click(cx.listener(|this, _, _, cx| this.restart(cx)))),
                 )
             })
             .child(composer)
             .when_some(self.lightbox.clone(), |d, image| d.child(self.render_lightbox(image, cx)))
     }
 }
-
 
 #[cfg(test)]
 mod tests {

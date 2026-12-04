@@ -32,6 +32,10 @@ pub fn faint() -> Hsla {
 pub fn accent() -> Hsla {
     hex(0xe2c08d)
 }
+/// A filled accent button under the mouse.
+pub fn accent_hover() -> Hsla {
+    hex(0xe9cea4)
+}
 /// An agent waiting for you (a question, a permission).
 pub fn waiting() -> Hsla {
     hex(0xf08a5d)
@@ -44,6 +48,10 @@ pub fn done() -> Hsla {
 }
 pub fn danger() -> Hsla {
     hex(0xe06c75)
+}
+/// Errors and destructive actions, as text on a dark background.
+pub fn danger_text() -> Hsla {
+    hex(0xfca5a5)
 }
 
 pub fn terminal_bg() -> Hsla {

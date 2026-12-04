@@ -526,7 +526,7 @@ impl Render for EditorView {
                         }))),
                 )
             })
-            .when_some(self.error.clone(), |d, error| d.child(div().px_3().py_1().bg(theme::danger().opacity(0.08)).text_size(px(12.)).text_color(theme::hex(0xfca5a5)).child(error)))
+            .when_some(self.error.clone(), |d, error| d.child(div().px_3().py_1().bg(theme::danger().opacity(0.08)).text_size(px(12.)).text_color(theme::danger_text()).child(error)))
             .child(body)
     }
 }

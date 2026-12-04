@@ -185,9 +185,9 @@ impl ChatView {
             .when_some(context, |d, c| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(c)))
             .when_some(self.cost_usd.filter(|c| *c > 0.), |d, c| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(format!("· {c:.2} $"))))
             .child(if working {
-                small_button("interrupt", "Arrêter", None).on_click(cx.listener(|this, _, _, cx| this.interrupt(cx))).into_any_element()
+                button("interrupt", "Arrêter", ButtonTone::Secondary).on_click(cx.listener(|this, _, _, cx| this.interrupt(cx))).into_any_element()
             } else {
-                small_button("send", "Envoyer", Some("primary")).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))).into_any_element()
+                button("send", "Envoyer", ButtonTone::Primary).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))).into_any_element()
             });
 
         div()

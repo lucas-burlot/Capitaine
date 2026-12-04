@@ -30,6 +30,7 @@ use store::ui_state::{UiState, WindowPlace};
 use terminal::view::{TerminalView, TerminalViewEvent};
 use terminal::{GridSize, StartOptions};
 use crate::{actions::*, notifications};
+use ui::widgets::{icon_button, large_button};
 use ui::{icons, theme};
 
 mod commands;
@@ -143,6 +144,9 @@ struct DividerDrag {
     split_bounds: Bounds<Pixels>,
 }
 
+/// Bounds of each split container from its last paint, keyed by tab id and path in the layout.
+type SplitBounds = std::rc::Rc<std::cell::RefCell<HashMap<(String, Vec<usize>), Bounds<Pixels>>>>;
+
 pub struct Workspace {
     projects: ProjectStore,
     active_project: Option<String>,
@@ -174,7 +178,7 @@ pub struct Workspace {
     editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
     /// Bounds of each split container from its last paint, keyed by tab id and path.
-    split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<(String, Vec<usize>), Bounds<Pixels>>>>,
+    split_bounds: SplitBounds,
     /// Restored screens and agents waiting for their pane to be created.
     restored: HashMap<String, SavedTerminal>,
     restored_meta: HashMap<String, SavedPane>,
@@ -370,39 +374,6 @@ impl Workspace {
         .detach();
         this
     }
-}
-
-
-fn icon_button(id: &'static str, icon: &'static str, tooltip: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(24.))
-        .rounded_md()
-        .cursor_pointer()
-        .text_color(theme::muted())
-        .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx))
-        .child(icons::icon(icon).size(px(15.)))
-}
-
-fn text_button(id: &'static str, icon: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_1p5()
-        .rounded_md()
-        .cursor_pointer()
-        .text_size(px(13.))
-        .when(primary, |d| d.bg(theme::accent()).text_color(theme::bg()).hover(|d| d.bg(theme::hex(0xe9cea4))))
-        .when(!primary, |d| d.bg(theme::panel_2()).text_color(theme::fg()).hover(|d| d.bg(theme::line())))
-        .child(icons::icon(icon).size(px(14.)))
-        .child(label)
 }
 
 impl Render for Workspace {

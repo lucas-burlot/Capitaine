@@ -215,7 +215,10 @@ pub fn status_of(statuses: &HashMap<String, FileStatus>, rel: &str, is_dir: bool
         if *status == FileStatus::Conflict {
             return Some(FileStatus::Conflict);
         }
-        found = Some(if *status == FileStatus::Untracked && found.is_some() { found.unwrap() } else { FileStatus::Modified });
+        found = Some(match found {
+            Some(kept) if *status == FileStatus::Untracked => kept,
+            _ => FileStatus::Modified,
+        });
     }
     found
 }

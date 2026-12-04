@@ -13,6 +13,7 @@ use gpui_kit::*;
 
 use super::{DirEntry, FileStatus, list_dir, status_of};
 use ui::file_icons::file_icon;
+use ui::widgets::small_icon_button;
 use ui::{icons, theme};
 
 pub enum ExplorerEvent {
@@ -22,7 +23,6 @@ pub enum ExplorerEvent {
     /// "Insérer le chemin dans le terminal": typed into the active terminal (or chat).
     InsertPath(PathBuf),
 }
-
 
 /// A name being typed: a new file or folder in `dir`, or a new name for `path`.
 enum Editing {
@@ -380,14 +380,14 @@ impl Render for FileExplorer {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::muted())
                     .child(div().flex_1().truncate().child(self.root.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default()))
-                    .child(explorer_action("new-file", "file-plus", "Nouveau fichier").on_click(cx.listener(move |this, _, window, cx| this.start_create(root.clone(), false, window, cx))))
-                    .child(explorer_action("new-folder", "folder-plus", "Nouveau dossier").on_click(cx.listener(move |this, _, window, cx| this.start_create(root2.clone(), true, window, cx))))
-                    .child(explorer_action("collapse", "chevrons-up-down", "Tout replier").on_click(cx.listener(|this, _, _, cx| {
+                    .child(small_icon_button("new-file", "file-plus", "Nouveau fichier").on_click(cx.listener(move |this, _, window, cx| this.start_create(root.clone(), false, window, cx))))
+                    .child(small_icon_button("new-folder", "folder-plus", "Nouveau dossier").on_click(cx.listener(move |this, _, window, cx| this.start_create(root2.clone(), true, window, cx))))
+                    .child(small_icon_button("collapse", "chevrons-up-down", "Tout replier").on_click(cx.listener(|this, _, _, cx| {
                         let root = this.root.clone();
                         this.expanded.retain(|d| *d == root);
                         cx.notify();
                     })))
-                    .child(explorer_action("refresh-files", "refresh-cw", "Rafraîchir").on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))),
+                    .child(small_icon_button("refresh-files", "refresh-cw", "Rafraîchir").on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))),
             )
             .when_some(self.error.clone(), |d, error| {
                 d.child(
@@ -401,7 +401,7 @@ impl Render for FileExplorer {
                         .cursor_pointer()
                         .bg(theme::danger().opacity(0.08))
                         .text_size(px(12.))
-                        .text_color(theme::hex(0xfca5a5))
+                        .text_color(theme::danger_text())
                         .child(error)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.error = None;
@@ -432,17 +432,3 @@ impl Render for FileExplorer {
     }
 }
 
-fn explorer_action(id: &'static str, icon: &'static str, tooltip: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(22.))
-        .rounded_sm()
-        .cursor_pointer()
-        .text_color(theme::muted())
-        .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx))
-        .child(icons::icon(icon).size(px(13.)))
-}
