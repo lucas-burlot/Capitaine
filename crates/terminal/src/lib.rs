@@ -27,6 +27,18 @@ use crate::osc::Osc7501Scanner;
 use agents::sessions::SavedAgent;
 use agents::status::{self as agent_status, AgentMessage};
 
+gpui_kit::actions!(terminal, [SendTab, SendBackTab]);
+
+/// Tab and Shift-Tab belong to the shell (completion), not to focus navigation: GPUI runs key
+/// bindings before key listeners, so the Root's own `tab` binding would otherwise win.
+pub fn init(cx: &mut gpui_kit::App) {
+    use gpui_kit::KeyBinding;
+    cx.bind_keys([
+        KeyBinding::new("tab", SendTab, Some("Terminal")),
+        KeyBinding::new("shift-tab", SendBackTab, Some("Terminal")),
+    ]);
+}
+
 /// What the reader thread tells the UI.
 pub enum TerminalEvent {
     /// New output was parsed into the grid.
