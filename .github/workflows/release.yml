@@ -1,6 +1,8 @@
-# Builds Capitaine for Linux, Windows and macOS and publishes a GitHub release when a v* tag is pushed.
-# Installed apps check these releases to update themselves (electron-updater, see electron-builder.yml).
-#   npm run release:patch   → bumps the version, tags vX.Y.Z and pushes: this workflow does the rest.
+# A vX.Y.Z tag builds the installers on the three platforms and publishes them as the latest
+# release, which installed apps check for updates (src/app/updater.rs).
+#   Release: bump `version` in Cargo.toml, commit, then `git tag vX.Y.Z && git push --tags`.
+# The installers keep the same names from one version to the next, so the README's download
+# links (releases/latest/download/…) always point at the newest one.
 name: Release
 
 on:
@@ -10,34 +12,37 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+  LINUX_DEPS: clang cmake pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev libvulkan-dev libssl-dev libzstd-dev
+
 jobs:
   create-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the whole history, to list the commits since the previous tag
-      # Release notes = commit subjects since the previous version. The app's update card shows them,
-      # and GitHub's generated notes only list pull requests (empty for direct pushes to main).
+          fetch-depth: 0
+      # The tag must match the version the app reports, or it would offer itself as an update forever.
+      - name: Check the version
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml says $version, tag is $GITHUB_REF_NAME"; exit 1; }
+      # Release notes = commit subjects since the previous version; the app's update card shows them.
       - name: Write the release notes
         run: |
-          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          prev=$(git tag --list 'v*' --sort=-v:refname | grep -v "^$GITHUB_REF_NAME$" | head -1)
           range="${prev:+$prev..}$GITHUB_REF_NAME"
           {
             echo "## Nouveautés"
             echo
             git log --no-merges --pretty='- %s' "$range" | grep -v 'chore(release)' || true
-            if [ -n "$prev" ]; then
-              echo
-              echo "**Toutes les modifications** : https://github.com/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_REF_NAME"
-            fi
           } > release-notes.md
           cat release-notes.md
-      # One release up front, so the three build jobs upload to it instead of racing to create it.
       - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" --title "Capitaine $GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" --title "Capitaine ${GITHUB_REF_NAME#v}" --notes-file release-notes.md --verify-tag
 
   build:
     needs: create-release
@@ -47,25 +52,53 @@ jobs:
         include:
           # 22.04: oldest supported glibc, so the Linux build runs on older distros too.
           - os: ubuntu-22.04
-            target: --linux
+            formats: deb,appimage
+          - os: macos-14
+            formats: dmg
+          - os: macos-13
+            formats: dmg
           - os: windows-latest
-            target: --win
-          - os: macos-latest
-            target: --mac --x64 --arm64
+            formats: nsis
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - name: Package and upload to the release
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS libfuse2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-packager --locked
+      # cargo-packager downloads its AppImage tools with mode 0764, which appimagetool then refuses
+      # for AppRun ("cannot execute"): fetch them first, executable by everyone.
+      - if: runner.os == 'Linux'
+        run: |
+          dir=~/.cache/.cargo-packager/AppImage
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          curl -fsSL -o "$dir/linuxdeploy-x86_64.AppImage" https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy/linuxdeploy-x86_64.AppImage
+          curl -fsSL -o "$dir/linuxdeploy-plugin-appimage.AppImage" https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
+          chmod 755 "$dir"/*
+      - name: Package
+        env:
+          # linuxdeploy is itself an AppImage: run it without FUSE.
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: cargo packager --release -f ${{ matrix.formats }}
+      # Stable names: Capitaine-mac-arm64.dmg, Capitaine-mac-x64.dmg, Capitaine-win-x64.exe,
+      # capitaine-linux-amd64.deb, Capitaine-linux-x86_64.AppImage.
+      - name: Upload to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # No signing certificate yet: macOS is signed ad hoc (identity '-' in electron-builder.yml), so the
-          # first launch needs "Open Anyway" in System Settings > Privacy & Security.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder ${{ matrix.target }} --publish always
+        run: |
+          shopt -s nullglob
+          mkdir -p upload
+          for f in target/dist/*.deb; do cp "$f" upload/capitaine-linux-amd64.deb; done
+          for f in target/dist/*.AppImage; do cp "$f" upload/Capitaine-linux-x86_64.AppImage; done
+          for f in target/dist/*.dmg; do
+            case "$f" in *aarch64*) cp "$f" upload/Capitaine-mac-arm64.dmg ;; *) cp "$f" upload/Capitaine-mac-x64.dmg ;; esac
+          done
+          for f in target/dist/*-setup.exe; do cp "$f" upload/Capitaine-win-x64.exe; done
+          files=(upload/*)
+          [ ${#files[@]} -gt 0 ] || { echo "no installer built"; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
