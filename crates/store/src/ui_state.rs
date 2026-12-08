@@ -1,6 +1,6 @@
 //! The window's layout and the view toggles, remembered across launches (`ui.json`): the
-//! sidebar and right panel (open, width, Fichiers or Git), the window's size, the editor's blame
-//! and how the Git panel lists changes.
+//! sidebar and right panel (open, width, Fichiers or Git), the window's size, the editor's blame,
+//! how the Git panel lists changes and the theme.
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,8 @@ pub struct UiState {
     pub git_tree: bool,
     /// Merges move the target forward when they can, without a merge commit.
     pub merge_fast_forward: bool,
+    /// The interface's theme, by id (`ui::theme::THEMES`).
+    pub theme: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,6 +47,7 @@ impl Default for UiState {
             blame: true,
             git_tree: true,
             merge_fast_forward: false,
+            theme: "capitaine".into(),
         }
     }
 }
@@ -85,5 +88,6 @@ mod tests {
         assert!(state.sidebar_open);
         assert_eq!(state.right_view, "files");
         assert!(state.blame);
+        assert_eq!(state.theme, "capitaine");
     }
 }

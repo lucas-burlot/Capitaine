@@ -196,30 +196,31 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // Paramètres is the app's; the other pages are the active project's.
+        if page == Page::Settings {
+            return Some(self.render_settings(window, cx));
+        }
         let project = self.active_project().cloned()?;
-        Some(match page {
-            Page::ClaudeConfig => {
-                if !self.config_pages.contains_key(&project.id) {
-                    let view = cx.new(|cx| ClaudeConfigPage::new(project.path.clone(), window, cx));
-                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| {
-                        this.on_page_event(event, window, cx)
-                    });
-                    self.config_pages.insert(project.id.clone(), (view, sub));
-                }
-                self.config_pages[&project.id].0.clone().into_any_element()
+        Some(if page == Page::ClaudeConfig {
+            if !self.config_pages.contains_key(&project.id) {
+                let view = cx.new(|cx| ClaudeConfigPage::new(project.path.clone(), window, cx));
+                let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| {
+                    this.on_page_event(event, window, cx)
+                });
+                self.config_pages.insert(project.id.clone(), (view, sub));
             }
-            Page::Docker => {
-                if self.docker_page.is_none() {
-                    let view = cx.new(|cx| DockerPage::new(project.path.clone(), cx));
-                    let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| {
-                        this.on_page_event(event, window, cx)
-                    });
-                    self.docker_page = Some((view, sub));
-                }
-                let view = self.docker_page.as_ref().unwrap().0.clone();
-                view.update(cx, |v, cx| v.set_project(project.path.clone(), cx));
-                view.into_any_element()
+            self.config_pages[&project.id].0.clone().into_any_element()
+        } else {
+            if self.docker_page.is_none() {
+                let view = cx.new(|cx| DockerPage::new(project.path.clone(), cx));
+                let sub = cx.subscribe_in(&view, window, |this, _, event: &PageEvent, window, cx| {
+                    this.on_page_event(event, window, cx)
+                });
+                self.docker_page = Some((view, sub));
             }
+            let view = self.docker_page.as_ref().unwrap().0.clone();
+            view.update(cx, |v, cx| v.set_project(project.path.clone(), cx));
+            view.into_any_element()
         })
     }
 

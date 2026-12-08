@@ -42,6 +42,7 @@ mod persistence;
 mod projects;
 mod rename;
 mod right_panel;
+mod settings;
 mod sidebar;
 mod tab_bar;
 mod title_bar;
@@ -82,11 +83,12 @@ pub struct Tab {
     pub editor: Option<Entity<EditorView>>,
 }
 
-/// What covers the tabs, from the sidebar's bottom buttons.
+/// What covers the tabs: from the sidebar's bottom buttons, or the title bar's for Paramètres.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     ClaudeConfig,
     Docker,
+    Settings,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,7 +338,6 @@ impl Workspace {
             while let Ok(pane_id) = clicked.recv().await {
                 let alive = this.update_in(cx, |this, window, cx| {
                     window.activate_window();
-                    this.page = None;
                     this.focus_pane(&pane_id, window, cx);
                 });
                 if alive.is_err() {
@@ -413,7 +414,7 @@ impl Render for Workspace {
         }
         let page = self.page.and_then(|page| self.render_page(page, window, cx));
         let content = match (&project, tab) {
-            (Some(_), _) if page.is_some() => {
+            _ if page.is_some() => {
                 div().flex().flex_col().flex_1().min_w_0().h_full().children(page).into_any_element()
             }
             (Some(project), Some((tab_id, layout))) => {
@@ -475,6 +476,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_right_panel))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_toggle_preview))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.toggle_page(Page::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| {
                 this.update_card.update(cx, |card, cx| card.check_on_demand(cx))
             }))
@@ -549,6 +551,11 @@ impl Render for Workspace {
                                 cx.listener(|this, _, window, cx| this.on_toggle_sidebar(&ToggleSidebar, window, cx)),
                             )
                         })
+                        .child(
+                            icon_button("open-settings", "settings", "Paramètres").on_click(
+                                cx.listener(|this, _, window, cx| this.toggle_page(Page::Settings, window, cx)),
+                            ),
+                        )
                         // Linux and Windows have no menu bar: the app's menus are behind ⋯.
                         .when(!cfg!(target_os = "macos"), |this| this.child(self.render_app_menu())),
                 ),

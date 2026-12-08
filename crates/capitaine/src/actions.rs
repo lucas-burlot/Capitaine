@@ -25,6 +25,7 @@ gpui_kit::actions!(
         Paste,
         CheckForUpdates,
         OpenReleases,
+        OpenSettings,
         Quit
     ]
 );
@@ -35,6 +36,7 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
     let mut menus = Vec::new();
     if cfg!(target_os = "macos") {
         menus.push(Menu::new("Capitaine").items([
+            MenuItem::action("Paramètres…", OpenSettings),
             MenuItem::action("Rechercher les mises à jour…", CheckForUpdates),
             MenuItem::separator(),
             MenuItem::action("Quitter Capitaine", Quit),
@@ -60,10 +62,15 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
         MenuItem::separator(),
         MenuItem::action("Basculer Chat ↔ Terminal", ToggleAgentView),
     ]));
-    menus.push(Menu::new("Affichage").items([
+    let mut view = vec![
         MenuItem::action("Barre latérale", ToggleSidebar),
         MenuItem::action("Panneau de droite", ToggleRightPanel),
-    ]));
+    ];
+    // On macOS, Paramètres… is in the Capitaine menu.
+    if !cfg!(target_os = "macos") {
+        view.extend([MenuItem::separator(), MenuItem::action("Paramètres…", OpenSettings)]);
+    }
+    menus.push(Menu::new("Affichage").items(view));
     menus.push(Menu::new("Aide").items([
         MenuItem::action("Rechercher les mises à jour…", CheckForUpdates),
         MenuItem::action("Toutes les versions (GitHub)", OpenReleases),
@@ -88,6 +95,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-shift-s", ToggleSidebar, None),
             KeyBinding::new("cmd-b", ToggleRightPanel, None),
             KeyBinding::new("cmd-p", FindFile, None),
+            KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-shift-v", TogglePreview, Some("FileEditor")),
             KeyBinding::new("cmd-c", Copy, Some("Terminal")),
             KeyBinding::new("cmd-v", Paste, Some("Terminal")),
@@ -109,6 +117,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-shift-s", ToggleSidebar, None),
             KeyBinding::new("ctrl-shift-b", ToggleRightPanel, None),
             KeyBinding::new("ctrl-shift-p", FindFile, None),
+            KeyBinding::new("ctrl-,", OpenSettings, None),
             KeyBinding::new("ctrl-shift-v", TogglePreview, Some("FileEditor")),
             KeyBinding::new("ctrl-shift-c", Copy, Some("Terminal")),
             KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),

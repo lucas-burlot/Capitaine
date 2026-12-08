@@ -325,8 +325,11 @@ impl Workspace {
         }
     }
 
+    /// Shows a pane and gives it the keyboard: its tab comes forward, over any page (Paramètres,
+    /// Skills et agents, Docker).
     pub(super) fn focus_pane(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get(pane_id) else { return };
+        self.page = None;
         let (project_id, tab_id) = (pane.project_id.clone(), pane.tab_id.clone());
         if let Some(tab) = self.tabs.get_mut(&tab_id) {
             tab.active_pane = pane_id.to_string();

@@ -25,6 +25,7 @@ fn main() {
             app_id: Some("capitaine".into()),
             ..TitleBar::window_options()
         };
+        theme::select(&UiState::load().theme);
         gpui_kit::open_window(options, cx, |window, cx| {
             theme::install(window, cx);
             cx.new(|cx| workspace::Workspace::new(window, cx))

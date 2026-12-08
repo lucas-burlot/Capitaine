@@ -23,6 +23,12 @@ impl Workspace {
         self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
     }
 
+    /// Shows or hides the Paramètres page (the screenshot tool).
+    pub fn show_settings(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.page = open.then_some(Page::Settings);
+        cx.notify();
+    }
+
     /// Checks for an update now (the screenshot tool, with a fixture).
     pub fn check_update(&mut self, cx: &mut Context<Self>) {
         self.update_card.update(cx, |card, cx| card.check_now(cx));
@@ -157,6 +163,16 @@ impl Workspace {
     /// The number on the Git tab: files changed in the active project.
     pub fn git_change_count(&self) -> u32 {
         self.active_project.as_ref().and_then(|p| self.branches.get(p)).map(|b| b.changes).unwrap_or(0)
+    }
+
+    /// As if the agent of `pane_id` had been clicked in the sidebar.
+    pub fn click_agent(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_pane(pane_id, window, cx);
+    }
+
+    /// A page (Paramètres, Skills et agents, Docker) covers the tabs.
+    pub fn page_open(&self) -> bool {
+        self.page.is_some()
     }
 
     /// As if the notification about `pane_id` had been clicked.
