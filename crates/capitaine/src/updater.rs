@@ -1,7 +1,9 @@
 //! Updates from this repository's GitHub releases (tagged `vX.Y.Z`): a card announces a new one with
-//! its notes, and you choose when to install it. On macOS and with an AppImage the new version
-//! replaces this one and Capitaine restarts; otherwise the downloaded installer opens.
+//! its notes, and you choose when to install it. On macOS, with an AppImage and with the .deb the
+//! new version replaces this one and Capitaine restarts; otherwise the downloaded installer opens.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -39,7 +41,10 @@ enum State {
     CheckFailed(String),
     Available(Release),
     Downloading(Release, u8),
-    Ready(Release, Prepared),
+    /// Ready to go in; the note says why the last try didn't (an install cancelled or refused).
+    Ready(Release, Prepared, Option<String>),
+    /// Linux: the package going in, behind the password dialog.
+    Installing(Release),
     Failed(Release, String),
 }
 
@@ -50,6 +55,9 @@ enum Prepared {
     Installer(PathBuf),
     /// The AppImage, already swapped in: restarting runs the new one.
     AppImage(PathBuf),
+    /// Linux: the package to install as root; `exe` then starts the new version.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Deb { deb: PathBuf, exe: PathBuf },
     /// macOS: the new bundle, copied beside the running one; restarting swaps them.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Bundle { staged: PathBuf, bundle: PathBuf, dmg: PathBuf },
@@ -199,6 +207,12 @@ fn download(name: &str, url: &str, progress: impl Fn(u8)) -> Result<Prepared, St
         std::fs::rename(&staged, &current).map_err(|e| e.to_string())?;
         return Ok(Prepared::AppImage(current));
     }
+    #[cfg(target_os = "linux")]
+    if name.ends_with(".deb")
+        && let Ok(exe) = std::env::current_exe()
+    {
+        return Ok(Prepared::Deb { deb: target, exe });
+    }
     #[cfg(target_os = "macos")]
     if name.ends_with(".dmg")
         && let Some(bundle) = macos::running_bundle()
@@ -294,9 +308,11 @@ impl UpdateCard {
     /// The version a card offers, if one does.
     pub fn offered_version(&self) -> Option<String> {
         match &self.state {
-            State::Available(r) | State::Downloading(r, _) | State::Ready(r, _) | State::Failed(r, _) => {
-                Some(r.version.clone())
-            }
+            State::Available(r)
+            | State::Downloading(r, _)
+            | State::Ready(r, _, _)
+            | State::Installing(r)
+            | State::Failed(r, _) => Some(r.version.clone()),
             _ => None,
         }
     }
@@ -336,7 +352,7 @@ impl UpdateCard {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.state = match result {
-                    Ok(prepared) => State::Ready(release, prepared),
+                    Ok(prepared) => State::Ready(release, prepared, None),
                     Err(e) => State::Failed(release, e),
                 };
                 cx.notify();
@@ -345,14 +361,24 @@ impl UpdateCard {
         .detach();
     }
 
-    /// Restarts into the new version, or opens the installer (deb, exe, a disk image as a fallback).
+    /// Restarts into the new version, or opens the installer (exe, a disk image or a package as a fallback).
     fn finish(&mut self, prepared: Prepared, cx: &mut Context<Self>) {
         match prepared {
             Prepared::Installer(path) => cx.open_url(&format!("file://{}", path.display())),
             Prepared::AppImage(path) => {
-                let _ = std::process::Command::new(&path).spawn();
-                cx.quit();
+                // Started once this process is gone, so it reads the session saved on quit.
+                #[cfg(target_os = "linux")]
+                let started = linux::relaunch_after_exit(std::process::id(), &path).is_ok();
+                #[cfg(not(target_os = "linux"))]
+                let started = std::process::Command::new(&path).spawn().is_ok();
+                if started {
+                    cx.quit();
+                }
             }
+            #[cfg(target_os = "linux")]
+            Prepared::Deb { deb, exe } => self.install_deb(deb, exe, cx),
+            #[cfg(not(target_os = "linux"))]
+            Prepared::Deb { .. } => {}
             #[cfg(target_os = "macos")]
             Prepared::Bundle { staged, bundle, dmg } => match macos::swap_after_exit(&staged, &bundle, &dmg) {
                 Ok(()) => cx.quit(),
@@ -364,6 +390,54 @@ impl UpdateCard {
             #[cfg(not(target_os = "macos"))]
             Prepared::Bundle { .. } => {}
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl UpdateCard {
+    /// Installs the package behind the password dialog, then restarts into it. Cancelled, the card
+    /// offers it again; failed, it falls back to opening the package (the software center).
+    fn install_deb(&mut self, deb: PathBuf, exe: PathBuf, cx: &mut Context<Self>) {
+        let release = match &self.state {
+            State::Ready(release, _, _) => release.clone(),
+            _ => return,
+        };
+        self.state = State::Installing(release.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let path = deb.clone();
+            let result = cx.background_executor().spawn(async move { linux::install_deb(&path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let prepared = Prepared::Deb { deb: deb.clone(), exe: exe.clone() };
+                match result {
+                    linux::DebInstall::Installed => match linux::relaunch_after_exit(std::process::id(), &exe) {
+                        Ok(()) => return cx.quit(),
+                        Err(error) => {
+                            this.state = State::Ready(
+                                release,
+                                prepared,
+                                Some(format!(
+                                    "Mise à jour installée, mais le redémarrage a échoué ({error}) : relance Capitaine."
+                                )),
+                            )
+                        }
+                    },
+                    linux::DebInstall::Cancelled => {
+                        this.state = State::Ready(release, prepared, Some("Installation annulée.".into()))
+                    }
+                    linux::DebInstall::Failed(error) => {
+                        log::warn!("the package didn't install, opening it instead: {error}");
+                        this.state = State::Ready(
+                            release,
+                            Prepared::Installer(deb),
+                            Some(format!("L'installation a échoué : {error}")),
+                        )
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -403,7 +477,11 @@ impl Render for UpdateCard {
         }
         let release = match &self.state {
             State::Idle | State::Checking | State::UpToDate | State::CheckFailed(_) => return div().into_any_element(),
-            State::Available(r) | State::Downloading(r, _) | State::Ready(r, _) | State::Failed(r, _) => r.clone(),
+            State::Available(r)
+            | State::Downloading(r, _)
+            | State::Ready(r, _, _)
+            | State::Installing(r)
+            | State::Failed(r, _) => r.clone(),
         };
         let button = |id: &'static str, label: String, primary: bool| {
             div()
@@ -459,18 +537,35 @@ impl Render for UpdateCard {
                         .bg(theme::line())
                         .child(div().h_full().rounded_full().bg(theme::accent()).w(relative(percent as f32 / 100.))),
                 ),
-            State::Ready(_, prepared) => div().flex().gap_2().child(
-                button(
-                    "update-finish",
-                    if prepared.restarts() {
-                        "Redémarrer pour mettre à jour".into()
-                    } else {
-                        "Ouvrir l’installeur".into()
-                    },
-                    true,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.finish(prepared.clone(), cx))),
-            ),
+            State::Ready(_, prepared, note) => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .when_some(note, |d, note| {
+                    d.child(div().text_size(px(12.)).text_color(theme::danger_text()).child(note))
+                })
+                .child(
+                    div().flex().gap_2().child(
+                        button(
+                            "update-finish",
+                            match prepared {
+                                Prepared::Deb { .. } => "Installer et redémarrer".into(),
+                                _ if prepared.restarts() => "Redémarrer pour mettre à jour".into(),
+                                _ => "Ouvrir l’installeur".into(),
+                            },
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.finish(prepared.clone(), cx))),
+                    ),
+                ),
+            State::Installing(_) => div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(12.))
+                .text_color(theme::muted())
+                .child(gpui_kit::component::spinner::Spinner::new())
+                .child("Installation… valide avec ton mot de passe."),
             State::Failed(r, error) => {
                 let url = r.url.clone();
                 div()
