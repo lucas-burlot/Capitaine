@@ -310,6 +310,14 @@ fn main() {
         })
     });
     run.check("l’agent finit et rend la main", ensure(ok, || "l’agent travaille encore".into()));
+    run.ws(|ws, window, cx| ws.show_page(true, window, cx));
+    let opened = run.read(|ws, _| ws.page_open());
+    run.ws(|ws, window, cx| ws.click_agent(&first_pane, window, cx));
+    let closed = !run.read(|ws, _| ws.page_open());
+    run.check(
+        "un clic sur un agent referme la page Skills et agents",
+        ensure(opened && closed, || format!("page ouverte : {opened}, refermée : {closed}")),
+    );
 
     // ---- 2. Claude in a chat ----------------------------------------------------------------------
     println!("2. Claude en chat");

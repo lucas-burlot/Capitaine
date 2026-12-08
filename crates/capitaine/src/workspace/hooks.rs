@@ -165,6 +165,16 @@ impl Workspace {
         self.active_project.as_ref().and_then(|p| self.branches.get(p)).map(|b| b.changes).unwrap_or(0)
     }
 
+    /// As if the agent of `pane_id` had been clicked in the sidebar.
+    pub fn click_agent(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_pane(pane_id, window, cx);
+    }
+
+    /// A page (Paramètres, Skills et agents, Docker) covers the tabs.
+    pub fn page_open(&self) -> bool {
+        self.page.is_some()
+    }
+
     /// As if the notification about `pane_id` had been clicked.
     pub fn notification_clicked(&self, pane_id: &str) {
         let _ = self.notification_clicks.try_send(pane_id.to_string());

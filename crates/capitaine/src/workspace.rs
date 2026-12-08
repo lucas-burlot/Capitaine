@@ -338,7 +338,6 @@ impl Workspace {
             while let Ok(pane_id) = clicked.recv().await {
                 let alive = this.update_in(cx, |this, window, cx| {
                     window.activate_window();
-                    this.page = None;
                     this.focus_pane(&pane_id, window, cx);
                 });
                 if alive.is_err() {
