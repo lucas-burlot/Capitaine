@@ -23,6 +23,12 @@ impl Workspace {
         self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
     }
 
+    /// Shows or hides the Paramètres page (the screenshot tool).
+    pub fn show_settings(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.page = open.then_some(Page::Settings);
+        cx.notify();
+    }
+
     /// Checks for an update now (the screenshot tool, with a fixture).
     pub fn check_update(&mut self, cx: &mut Context<Self>) {
         self.update_card.update(cx, |card, cx| card.check_now(cx));

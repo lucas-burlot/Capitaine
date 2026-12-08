@@ -1,5 +1,6 @@
 //! The app's buttons, the same everywhere: in bars (icon buttons), on cards (buttons), in panels
-//! (pills and small icon buttons), and keyboard hints.
+//! (pills and small icon buttons), keyboard hints; and what the pages over the tabs are made of
+//! (header, icon tiles, section labels, badges, empty states).
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -135,4 +136,91 @@ pub fn kbd(text: &'static str, on_accent: bool) -> Div {
             if on_accent { d.bg(theme::bg().opacity(0.15)) } else { d.bg(theme::panel_2()).text_color(theme::faint()) }
         })
         .child(text)
+}
+
+/// An icon on a tinted square: a page's header, a card's kind, an empty state.
+pub fn icon_tile(icon: &'static str, color: Hsla, size: f32) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(size * 0.28))
+        .bg(color.opacity(0.12))
+        .border_1()
+        .border_color(color.opacity(0.22))
+        .child(icons::icon(icon).size(px((size * 0.46).round())).text_color(color))
+}
+
+/// The top of a page over the tabs (Paramètres, Skills et agents, Docker): its icon, title and what it
+/// shows. Children added to it go on the right.
+pub fn page_header(icon: &'static str, title: &'static str, subtitle: impl Into<SharedString>) -> Div {
+    div().flex().flex_shrink_0().items_center().gap_4().child(icon_tile(icon, theme::accent(), 40.)).child(
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(2.))
+            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::fg()).child(title))
+            .child(div().text_size(px(13.)).text_color(theme::muted()).child(subtitle.into())),
+    )
+}
+
+/// A page's content: centered, no wider than reads well.
+pub fn page_column(max_width: f32) -> Div {
+    div().flex().flex_col().w_full().max_w(px(max_width)).mx_auto()
+}
+
+/// The small capitals above a group of rows or cards, with how many there are.
+pub fn section_label(label: &str, count: Option<usize>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::muted())
+        .child(label.to_uppercase())
+        .when_some(count, |d, n| {
+            d.child(
+                div()
+                    .px_1p5()
+                    .rounded_full()
+                    .bg(theme::panel_2())
+                    .text_size(px(10.))
+                    .text_color(theme::faint())
+                    .child(n.to_string()),
+            )
+        })
+}
+
+/// A short tinted label: a scope, a state, a health.
+pub fn badge(text: impl Into<SharedString>, color: Hsla) -> Div {
+    div()
+        .flex_shrink_0()
+        .px_1p5()
+        .py(px(1.))
+        .rounded_sm()
+        .bg(color.opacity(0.13))
+        .text_size(px(10.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .child(text.into())
+}
+
+/// What a page shows when it has nothing to list, or can't.
+pub fn empty_state(icon: &'static str, title: impl Into<SharedString>, body: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .py_16()
+        .child(icon_tile(icon, theme::muted(), 44.))
+        .child(
+            div().mt_1().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(theme::fg()).child(title.into()),
+        )
+        .child(div().max_w(px(440.)).text_center().text_size(px(12.)).text_color(theme::muted()).child(body.into()))
 }

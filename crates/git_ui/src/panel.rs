@@ -119,7 +119,7 @@ fn kind_color(kind: ChangeKind) -> Hsla {
         ChangeKind::Deleted => theme::danger(),
         ChangeKind::Conflict => theme::waiting(),
         ChangeKind::Renamed | ChangeKind::Copied => theme::working(),
-        _ => theme::hex(0xe5c07b),
+        _ => theme::warning(),
     }
 }
 

@@ -87,7 +87,7 @@ const FILES_MAX_AGE: Duration = Duration::from_secs(5);
 
 fn status_color(status: Option<FileStatus>) -> Hsla {
     match status {
-        Some(FileStatus::Modified | FileStatus::Renamed) => theme::hex(0xe5c07b),
+        Some(FileStatus::Modified | FileStatus::Renamed) => theme::warning(),
         Some(FileStatus::Added | FileStatus::Untracked) => theme::done(),
         Some(FileStatus::Deleted) => theme::danger(),
         Some(FileStatus::Conflict) => theme::waiting(),

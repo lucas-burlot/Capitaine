@@ -204,6 +204,65 @@ pub fn shell_command(name: &str) -> Option<String> {
     Some(format!("{cli} exec -it {name} sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'"))
 }
 
+/// A container's state, in words: `running` → `En marche`.
+pub fn state_label(state: &str) -> &'static str {
+    match state {
+        "running" => "En marche",
+        "exited" => "Arrêté",
+        "paused" => "En pause",
+        "restarting" => "Redémarre",
+        "created" => "Créé",
+        "removing" => "Suppression",
+        "dead" => "Hors service",
+        _ => "Inconnu",
+    }
+}
+
+/// Docker's English duration (`3 days`, `About an hour`) in French.
+fn duration_fr(text: &str) -> String {
+    match text.trim() {
+        "Less than a second" => return "moins d'une seconde".into(),
+        "About a minute" => return "environ une minute".into(),
+        "About an hour" => return "environ une heure".into(),
+        _ => {}
+    }
+    let Some((count, unit)) = text.trim().split_once(' ') else { return text.to_string() };
+    let unit = match unit.trim_end_matches('s') {
+        "second" => "seconde",
+        "minute" => "minute",
+        "hour" => "heure",
+        "day" => "jour",
+        "week" => "semaine",
+        "month" => return format!("{count} mois"),
+        "year" => "an",
+        _ => return text.to_string(),
+    };
+    let plural = if count == "1" { "" } else { "s" };
+    format!("{count} {unit}{plural}")
+}
+
+/// Since when the container is in its state, from Docker's status: `Up 3 days (healthy)` → `depuis
+/// 3 jours`, `Exited (0) 2 hours ago` → `il y a 2 heures`. Docker's own words otherwise.
+pub fn since(status: &str) -> String {
+    if let Some(rest) = status.strip_prefix("Up ") {
+        // The health, `(healthy)`, is shown on its own.
+        return format!("depuis {}", duration_fr(rest.split(" (").next().unwrap_or(rest)));
+    }
+    // `Exited (0) 2 hours ago`, `Restarting (1) 5 seconds ago`: the code is shown on its own.
+    if let Some((_, rest)) = status.split_once(") ")
+        && let Some(ago) = rest.strip_suffix(" ago")
+    {
+        return format!("il y a {}", duration_fr(ago));
+    }
+    status.to_string()
+}
+
+/// The exit code in `Exited (137) 2 hours ago`.
+pub fn exit_code(status: &str) -> Option<i32> {
+    let rest = status.strip_prefix("Exited (")?;
+    rest.split(')').next()?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +278,17 @@ mod tests {
             ]
         );
         assert!(shell_command("bad name").is_none());
+    }
+
+    #[test]
+    fn statuses_in_french() {
+        assert_eq!(since("Up 3 days (healthy)"), "depuis 3 jours");
+        assert_eq!(since("Up 1 hour"), "depuis 1 heure");
+        assert_eq!(since("Up About an hour"), "depuis environ une heure");
+        assert_eq!(since("Up 5 seconds (health: starting)"), "depuis 5 secondes");
+        assert_eq!(since("Exited (137) 2 months ago"), "il y a 2 mois");
+        assert_eq!(exit_code("Exited (137) 2 months ago"), Some(137));
+        assert_eq!(since("Created"), "Created");
+        assert_eq!(state_label("running"), "En marche");
     }
 }

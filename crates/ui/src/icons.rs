@@ -31,7 +31,25 @@ gpui_kit::assets::icon_assets!(
         ListTree,
         List,
         GitMerge,
-        FolderTree
+        FolderTree,
+        Settings,
+        Keyboard,
+        Palette,
+        Terminal,
+        Search,
+        RotateCcw,
+        Square,
+        Play,
+        ScrollText,
+        ExternalLink,
+        FileText,
+        BookOpen,
+        SquareSlash,
+        ArrowUpRight,
+        X,
+        Check,
+        HeartPulse,
+        Bot
     ]
 );
 

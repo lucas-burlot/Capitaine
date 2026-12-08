@@ -69,6 +69,7 @@ Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supp
 - **🧩 Skills et agents** : les skills, agents, commands, rules et `CLAUDE.md` que Claude Code charge pour le projet, qu'ils viennent du projet, de `~/.claude` ou de tes plugins, avec leur contenu et un clic pour les ouvrir.
 - **🐳 Docker** : les conteneurs du projet en premier, avec démarrer, arrêter, ouvrir un port, un shell et leurs logs en direct.
 - **📊 Ton quota Claude** : la session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, toujours en bas de la fenêtre.
+- **🎨 Paramètres** : quatre thèmes (Capitaine, Abysses, Graphite et Clair), appliqués aussi aux terminaux et à l'éditeur, l'ouverture des nouveaux agents (chat ou terminal) et la liste des raccourcis clavier.
 - **🔄 Mises à jour** : une carte annonce chaque nouvelle version avec ses nouveautés, et tu choisis quand l'installer.
 
 ## 📥 Télécharger
@@ -143,6 +144,7 @@ Les autres agents qui parlent le même protocole (OSC 7501) apparaissent aussi d
 | Barre latérale | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> |
 | Panneau de droite (fichiers, git) | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> |
 | Aperçu Markdown | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> |
+| Paramètres | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
 Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>Ctrl</kbd> <kbd>R</kbd>…), d'où les raccourcis en <kbd>Ctrl</kbd> <kbd>Shift</kbd>. Le menu de l'application est dans la barre de menus sur macOS, et derrière le bouton ⋯ de la barre de titre ailleurs.
 

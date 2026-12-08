@@ -13,7 +13,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use agents::config::{self as claude_config, Item, Kind, Meta};
+use agents::config::{self as claude_config, Item, Kind, Meta, Scope};
 use agents::usage::{self, Usage, UsageStatus};
 use docker::{Container, ListResult};
 use ui::{icons, theme};
@@ -177,6 +177,8 @@ pub struct ClaudeConfigPage {
     project_root: String,
     items: Option<Vec<Item>>,
     filter: Entity<InputState>,
+    /// The kind picked above the list; None: all of them.
+    kind: Option<Kind>,
     _subscription: Subscription,
 }
 
@@ -186,7 +188,7 @@ impl ClaudeConfigPage {
     pub fn new(project_root: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filtrer par nom ou description…"));
         let subscription = cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify());
-        let mut this = Self { project_root, items: None, filter, _subscription: subscription };
+        let mut this = Self { project_root, items: None, filter, kind: None, _subscription: subscription };
         this.reload(cx);
         this
     }
@@ -205,19 +207,280 @@ impl ClaudeConfigPage {
     }
 }
 
-impl Render for ClaudeConfigPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let query = self.filter.read(cx).value().trim().to_lowercase();
-        let mut groups: BTreeMap<Kind, Vec<Item>> = BTreeMap::new();
-        for item in self.items.iter().flatten() {
-            let matches = query.is_empty()
-                || item.name.to_lowercase().contains(&query)
-                || item.description.as_ref().is_some_and(|d| d.to_lowercase().contains(&query));
-            if matches {
-                groups.entry(item.kind).or_default().push(item.clone());
+/// How wide the pages over the tabs read.
+const PAGE_WIDTH: f32 = 1080.;
+
+/// A kind's icon and color, on its cards and in the filter.
+fn kind_look(kind: Kind) -> (&'static str, Hsla) {
+    match kind {
+        Kind::Skill => ("sparkles", theme::accent()),
+        Kind::Agent => ("bot", theme::working()),
+        Kind::Command => ("square-slash", theme::done()),
+        Kind::Rule => ("list-checks", theme::waiting()),
+        Kind::Memory => ("book-open", theme::muted()),
+    }
+}
+
+fn scope_color(scope: Scope) -> Hsla {
+    match scope {
+        Scope::Project => theme::accent(),
+        Scope::User => theme::muted(),
+        Scope::Plugin => theme::working(),
+    }
+}
+
+/// A filter above a list: its label and how many it keeps, tinted when it's the one picked.
+fn filter_chip(id: impl Into<ElementId>, label: &str, count: usize, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py(px(4.))
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .text_size(px(12.))
+        .map(|d| {
+            if on {
+                d.border_color(theme::accent().opacity(0.5))
+                    .bg(theme::accent().opacity(0.12))
+                    .text_color(theme::accent())
+            } else {
+                d.border_color(theme::line())
+                    .text_color(theme::muted())
+                    .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
             }
+        })
+        .child(label.to_string())
+        .child(div().text_size(px(11.)).opacity(0.7).child(count.to_string()))
+}
+
+/// A skill, agent, command, rule or CLAUDE.md: what it is, where it comes from, its front matter.
+fn config_card(item: Item, home: &std::path::Path, cx: &mut Context<ClaudeConfigPage>) -> Stateful<Div> {
+    let (icon, color) = kind_look(item.kind);
+    let path = item.path.clone();
+    let shown_path =
+        path.strip_prefix(home).map(|p| format!("~/{}", p.display())).unwrap_or_else(|_| path.display().to_string());
+    let mut meta: Vec<(String, String)> = item
+        .meta
+        .iter()
+        .map(|(k, v)| {
+            let value = match v {
+                Meta::Text(t) => t.clone(),
+                Meta::List(l) => l.join(", "),
+            };
+            (k.clone(), value)
+        })
+        .collect();
+    if let Some(paths) = &item.paths {
+        meta.insert(0, ("limité à".into(), paths.join(", ")));
+    }
+    const SHOWN: usize = 5;
+    let hidden = meta.len().saturating_sub(SHOWN);
+    div()
+        .id(SharedString::from(format!("config-{}", item.path.display())))
+        .group("config-card")
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::panel())
+        .cursor_pointer()
+        .hover(|d| d.border_color(theme::faint()).bg(theme::panel_2()))
+        .when(item.disabled, |d| d.opacity(0.55))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(PageEvent::OpenFile(path.clone()))))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2p5()
+                .child(ui::widgets::icon_tile(icon, color, 28.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_family(theme::mono_family())
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::fg())
+                                .child(item.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(ui::widgets::badge(item.scope.label(), scope_color(item.scope)))
+                                .when_some(item.plugin.clone(), |d, p| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .min_w_0()
+                                            .text_size(px(11.))
+                                            .text_color(theme::faint())
+                                            .child(icons::icon("plug").size(px(11.)).text_color(theme::faint()))
+                                            .child(div().truncate().child(p)),
+                                    )
+                                })
+                                .when(item.disabled, |d| d.child(ui::widgets::badge("désactivé", theme::waiting()))),
+                        ),
+                )
+                .child(
+                    div()
+                        .opacity(0.)
+                        .group_hover("config-card", |s| s.opacity(1.))
+                        .child(icons::icon("arrow-up-right").size(px(14.)).text_color(theme::accent())),
+                ),
+        )
+        .when_some(item.description.clone(), |d, desc| {
+            d.child(div().text_size(px(12.)).line_height(px(17.)).text_color(theme::muted()).line_clamp(2).child(desc))
+        })
+        .when(!meta.is_empty(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(meta.into_iter().take(SHOWN).map(|(k, v)| {
+                        div()
+                            .flex()
+                            .gap_1()
+                            .max_w(px(300.))
+                            .px_1p5()
+                            .py(px(1.))
+                            .rounded_sm()
+                            .bg(theme::bg())
+                            .border_1()
+                            .border_color(theme::line())
+                            .text_size(px(10.5))
+                            .child(div().flex_shrink_0().text_color(theme::faint()).child(k))
+                            .child(div().truncate().text_color(theme::muted()).child(v))
+                    }))
+                    .when(hidden > 0, |d| {
+                        d.child(div().px_1().text_size(px(10.5)).text_color(theme::faint()).child(format!("+{hidden}")))
+                    }),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .mt_auto()
+                .pt_1()
+                .child(icons::icon("file-text").size(px(11.)).text_color(theme::faint()))
+                .child(
+                    div()
+                        .truncate()
+                        .font_family(theme::mono_family())
+                        .text_size(px(10.5))
+                        .text_color(theme::faint())
+                        .child(shown_path),
+                ),
+        )
+}
+
+impl Render for ClaudeConfigPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.filter.read(cx).value().trim().to_lowercase();
+        let matching: Vec<&Item> = self
+            .items
+            .iter()
+            .flatten()
+            .filter(|item| {
+                query.is_empty()
+                    || item.name.to_lowercase().contains(&query)
+                    || item.description.as_ref().is_some_and(|d| d.to_lowercase().contains(&query))
+            })
+            .collect();
+        let mut counts: BTreeMap<Kind, usize> = BTreeMap::new();
+        for item in &matching {
+            *counts.entry(item.kind).or_default() += 1;
         }
+        // A kind picked that the query no longer finds: show everything rather than nothing.
+        let kind = self.kind.filter(|k| counts.contains_key(k));
+        let mut groups: BTreeMap<Kind, Vec<Item>> = BTreeMap::new();
+        for item in matching.iter().filter(|i| kind.is_none_or(|k| i.kind == k)) {
+            groups.entry(item.kind).or_default().push((*item).clone());
+        }
+        let total = matching.len();
+        // Two columns once the page has room for cards of ~500 px beside the sidebar.
+        let columns = if window.viewport_size().width > px(1180.) { 2 } else { 1 };
         let home = store::paths::home_dir();
+
+        let toolbar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                div().w(px(320.)).child(
+                    Input::new(&self.filter)
+                        .small()
+                        .cleanable(true)
+                        .prefix(icons::icon("search").size(px(13.)).text_color(theme::faint())),
+                ),
+            )
+            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(theme::line()))
+            .child(filter_chip("kind-all", "Tout", total, kind.is_none()).on_click(cx.listener(|this, _, _, cx| {
+                this.kind = None;
+                cx.notify();
+            })))
+            .children(counts.iter().map(|(&k, &n)| {
+                filter_chip(SharedString::from(format!("kind-{}", k.label())), k.label(), n, kind == Some(k)).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.kind = if this.kind == Some(k) { None } else { Some(k) };
+                        cx.notify();
+                    }),
+                )
+            }));
+
+        let body = if self.items.is_none() {
+            div().flex().justify_center().py_16().child(Spinner::new()).into_any_element()
+        } else if self.items.as_ref().is_some_and(|i| i.is_empty()) {
+            ui::widgets::empty_state(
+                "sparkles",
+                "Rien à charger",
+                "Aucun skill, agent, command, rule ni CLAUDE.md pour ce projet.",
+            )
+            .into_any_element()
+        } else if groups.is_empty() {
+            ui::widgets::empty_state("search", "Aucun résultat", format!("Rien ne correspond à « {query} »."))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_6()
+                .children(groups.into_iter().map(|(kind, items)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2p5()
+                        .child(ui::widgets::section_label(kind.label(), Some(items.len())))
+                        .child(
+                            div()
+                                .grid()
+                                .grid_cols(columns)
+                                .gap_2p5()
+                                .children(items.into_iter().map(|item| config_card(item, &home, cx))),
+                        )
+                }))
+                .into_any_element()
+        };
+
         div()
             .id("claude-config")
             .flex()
@@ -225,76 +488,25 @@ impl Render for ClaudeConfigPage {
             .size_full()
             .bg(theme::bg())
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .px_6()
-                    .pt_5()
-                    .pb_3()
-                    .border_b_1()
-                    .border_color(theme::line())
-                    .child(div().flex().items_center().gap_2().child(icons::icon("sparkles").size(px(16.)).text_color(theme::accent())).child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Skills et agents")))
-                    .child(div().text_size(px(12.)).text_color(theme::muted()).child("Ce que Claude Code charge pour ce projet : ses fichiers, ceux de ~/.claude et ceux de tes plugins. Clic pour ouvrir le fichier."))
-                    .child(div().max_w(px(420.)).child(Input::new(&self.filter).small())),
+                div().px_8().pt_6().pb_4().border_b_1().border_color(theme::line()).child(
+                    ui::widgets::page_column(PAGE_WIDTH)
+                        .gap_4()
+                        .child(ui::widgets::page_header(
+                            "sparkles",
+                            "Skills et agents",
+                            "Ce que Claude Code charge pour ce projet : ses fichiers, ceux de ~/.claude et ceux de tes plugins. Clic pour ouvrir le fichier.",
+                        ))
+                        .child(toolbar),
+                ),
             )
             .child(
                 div()
                     .id("claude-config-list")
                     .flex_1()
                     .overflow_y_scroll()
-                    .px_6()
-                    .py_4()
-                    .when(self.items.is_none(), |d| d.child(Spinner::new()))
-                    .when(self.items.as_ref().is_some_and(|i| i.is_empty()), |d| d.child(div().text_size(px(13.)).text_color(theme::muted()).child("Aucun skill, agent, command, rule ni CLAUDE.md pour ce projet.")))
-                    .children(groups.into_iter().map(|(kind, items)| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .mb_5()
-                            .child(div().flex().items_center().gap_2().mb_1().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::muted()).child(kind.label().to_uppercase()).child(div().rounded_full().bg(theme::line()).px_1p5().text_size(px(10.)).child(items.len().to_string())))
-                            .children(items.into_iter().map(|item| {
-                                let path = item.path.clone();
-                                let shown_path = path.strip_prefix(&home).map(|p| format!("~/{}", p.display())).unwrap_or_else(|_| path.display().to_string());
-                                let meta: Vec<String> = item
-                                    .meta
-                                    .iter()
-                                    .map(|(k, v)| match v {
-                                        Meta::Text(t) => format!("{k}: {t}"),
-                                        Meta::List(l) => format!("{k}: {}", l.join(", ")),
-                                    })
-                                    .collect();
-                                div()
-                                    .id(SharedString::from(format!("config-{}", item.path.display())))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .px_3()
-                                    .py_2()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme::line())
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme::panel_2()))
-                                    .when(item.disabled, |d| d.opacity(0.5))
-                                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(PageEvent::OpenFile(path.clone()))))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(div().font_family(theme::mono_family()).text_size(px(13.)).text_color(theme::fg()).child(item.name.clone()))
-                                            .child(div().rounded_sm().px_1p5().bg(theme::panel_2()).text_size(px(10.)).text_color(theme::muted()).child(item.scope.label()))
-                                            .when_some(item.plugin.clone(), |d, p| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(p)))
-                                            .when(item.disabled, |d| d.child(div().text_size(px(11.)).text_color(theme::waiting()).child("désactivé"))),
-                                    )
-                                    .when_some(item.description.clone(), |d, desc| d.child(div().text_size(px(12.)).text_color(theme::muted()).line_clamp(3).child(desc)))
-                                    .when_some(item.paths.clone(), |d, p| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(format!("Limité à : {}", p.join(", ")))))
-                                    .when(!meta.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(theme::faint()).child(meta.join(" · "))))
-                                    .child(div().font_family(theme::mono_family()).text_size(px(10.)).text_color(theme::faint()).child(shown_path))
-                            }))
-                    })),
+                    .px_8()
+                    .py_5()
+                    .child(ui::widgets::page_column(PAGE_WIDTH).child(body)),
             )
     }
 }
@@ -392,7 +604,18 @@ impl DockerPage {
         .detach();
     }
 
-    fn render_container(&self, c: &Container, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn toggle_logs(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.logs = if self.logs.as_ref().is_some_and(|(open, _)| open == id) {
+            None
+        } else {
+            Some((id.to_string(), "Chargement…".into()))
+        };
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    fn render_container(&self, c: &Container, first: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        use ui::widgets::{badge, icon_button};
         let running = c.state == "running";
         let color = match (c.state.as_str(), c.health.as_deref()) {
             ("running", Some("unhealthy")) => theme::danger(),
@@ -401,144 +624,290 @@ impl DockerPage {
             ("paused" | "restarting", _) => theme::waiting(),
             _ => theme::faint(),
         };
+        let health = c.health.as_deref().and_then(|h| match h {
+            "healthy" => Some(("sain", theme::done())),
+            "unhealthy" => Some(("en échec", theme::danger())),
+            "starting" => Some(("vérification…", theme::waiting())),
+            _ => None,
+        });
         let busy = self.busy.as_deref() == Some(c.id.as_str());
-        let (id1, id2, id3) = (c.id.clone(), c.id.clone(), c.id.clone());
-        let name = c.name.clone();
         let logs_open = self.logs.as_ref().is_some_and(|(id, _)| *id == c.id);
-        let button = |id: String, label: &'static str| {
-            div()
-                .id(SharedString::from(id))
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(theme::muted())
-                .hover(|d| d.bg(theme::line()).text_color(theme::fg()))
-                .child(label)
-        };
+        let (id1, id2, id3, id4) = (c.id.clone(), c.id.clone(), c.id.clone(), c.id.clone());
+        let name = c.name.clone();
+        let code = docker::exit_code(&c.status).filter(|code| *code != 0);
         div()
             .id(SharedString::from(format!("container-{}", c.id)))
             .flex()
             .items_center()
             .gap_3()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .border_1()
-            .border_color(if logs_open { theme::accent().opacity(0.5) } else { theme::line() })
-            .child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(color))
+            .px_4()
+            .py_2p5()
+            .when(!first, |d| d.border_t_1().border_color(theme::line()))
+            .map(|d| if logs_open { d.bg(theme::accent().opacity(0.06)) } else { d.hover(|d| d.bg(theme::panel_2())) })
+            // The state, as a dot with a halo.
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .size(px(18.))
+                    .rounded_full()
+                    .bg(color.opacity(0.15))
+                    .child(div().size(px(8.)).rounded_full().bg(color)),
+            )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w_0()
+                    .gap(px(3.))
                     .child(
                         div()
                             .flex()
+                            .items_baseline()
                             .gap_2()
-                            .items_center()
+                            .min_w_0()
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .text_size(px(13.))
                                     .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if running { theme::fg() } else { theme::muted() })
                                     .child(c.compose_service.clone().unwrap_or_else(|| c.name.clone())),
                             )
                             .child(
-                                div().truncate().text_size(px(11.)).text_color(theme::faint()).child(c.image.clone()),
+                                div()
+                                    .truncate()
+                                    .font_family(theme::mono_family())
+                                    .text_size(px(11.))
+                                    .text_color(theme::faint())
+                                    .child(c.image.clone()),
                             ),
                     )
-                    .child(div().truncate().text_size(px(11.)).text_color(theme::muted()).child(c.status.clone()))
-                    .child(div().flex().flex_wrap().gap_1().children(
-                        c.ports.iter().filter_map(|p| p.host.map(|host| (host, p.container))).map(|(host, inner)| {
-                            div()
-                                .id(SharedString::from(format!("port-{}-{host}", c.id)))
-                                .px_1p5()
-                                .rounded_sm()
-                                .cursor_pointer()
-                                .bg(theme::panel_2())
-                                .text_size(px(11.))
-                                .text_color(theme::working())
-                                .hover(|d| d.bg(theme::line()))
-                                .child(format!("localhost:{host} → {inner}"))
-                                .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{host}")))
-                        }),
-                    )),
-            )
-            .when(busy, |d| d.child(Spinner::new().xsmall()))
-            .when(!busy, |d| {
-                d.when(running, |d| {
-                    d.child(button(format!("shell-{}", c.id), "Shell").on_click(cx.listener(move |_, _, _, cx| {
-                        if let Some(command) = docker::shell_command(&name) {
-                            cx.emit(PageEvent::ContainerShell { command, title: name.clone() });
-                        }
-                    })))
                     .child(
-                        button(format!("restart-{}", c.id), "Redémarrer")
-                            .on_click(cx.listener(move |this, _, _, cx| this.act(id1.clone(), "restart", cx))),
-                    )
-                    .child(
-                        button(format!("stop-{}", c.id), "Arrêter")
-                            .on_click(cx.listener(move |this, _, _, cx| this.act(id2.clone(), "stop", cx))),
-                    )
-                })
-                .when(!running, |d| {
-                    d.child(
-                        button(format!("start-{}", c.id), "Démarrer")
-                            .on_click(cx.listener(move |this, _, _, cx| this.act(id3.clone(), "start", cx))),
-                    )
-                })
-                .child(
-                    button(format!("logs-{}", c.id), if logs_open { "Masquer les logs" } else { "Logs" }).on_click(
-                        cx.listener({
-                            let id = c.id.clone();
-                            move |this, _, _, cx| {
-                                this.logs = if this.logs.as_ref().is_some_and(|(open, _)| *open == id) {
-                                    None
-                                } else {
-                                    Some((id.clone(), "Chargement…".into()))
-                                };
-                                this.refresh(cx);
-                                cx.notify();
-                            }
-                        }),
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            // Running goes without saying: the dot is green.
+                            .when(!running, |d| d.child(badge(docker::state_label(&c.state), color)))
+                            .when_some(health, |d, (label, color)| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .text_size(px(11.))
+                                        .text_color(color)
+                                        .child(icons::icon("heart-pulse").size(px(11.)).text_color(color))
+                                        .child(label),
+                                )
+                            })
+                            .child(div().text_size(px(11.)).text_color(theme::faint()).child(docker::since(&c.status)))
+                            .when_some(code, |d, code| {
+                                d.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme::danger_text())
+                                        .child(format!("code {code}")),
+                                )
+                            })
+                            .children(c.ports.iter().filter_map(|p| p.host.map(|host| (host, p.container))).map(
+                                |(host, inner)| {
+                                    div()
+                                        .id(SharedString::from(format!("port-{}-{host}", c.id)))
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .px_1p5()
+                                        .py(px(1.))
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .border_1()
+                                        .border_color(theme::working().opacity(0.3))
+                                        .bg(theme::working().opacity(0.08))
+                                        .font_family(theme::mono_family())
+                                        .text_size(px(10.5))
+                                        .text_color(theme::working())
+                                        .hover(|d| d.bg(theme::working().opacity(0.18)))
+                                        .tooltip(move |window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(format!(
+                                                "Ouvrir http://localhost:{host} (port {inner} du conteneur)"
+                                            ))
+                                            .build(window, cx)
+                                        })
+                                        .child(format!(":{host}"))
+                                        .child(icons::icon("arrow-up-right").size(px(10.)).text_color(theme::working()))
+                                        .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{host}")))
+                                },
+                            )),
                     ),
-                )
-            })
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_0p5()
+                    .when(busy, |d| d.child(div().px_2().child(Spinner::new().xsmall())))
+                    .when(!busy && running, |d| {
+                        d.child(icon_button(format!("shell-{}", c.id), "terminal", "Ouvrir un shell").on_click(
+                            cx.listener(move |_, _, _, cx| {
+                                if let Some(command) = docker::shell_command(&name) {
+                                    cx.emit(PageEvent::ContainerShell { command, title: name.clone() });
+                                }
+                            }),
+                        ))
+                        .child(
+                            icon_button(format!("restart-{}", c.id), "rotate-ccw", "Redémarrer")
+                                .on_click(cx.listener(move |this, _, _, cx| this.act(id1.clone(), "restart", cx))),
+                        )
+                        .child(
+                            icon_button(format!("stop-{}", c.id), "square", "Arrêter")
+                                .on_click(cx.listener(move |this, _, _, cx| this.act(id2.clone(), "stop", cx))),
+                        )
+                    })
+                    .when(!busy && !running, |d| {
+                        d.child(
+                            icon_button(format!("start-{}", c.id), "play", "Démarrer")
+                                .on_click(cx.listener(move |this, _, _, cx| this.act(id3.clone(), "start", cx))),
+                        )
+                    })
+                    .child(
+                        icon_button(
+                            format!("logs-{}", c.id),
+                            "scroll-text",
+                            if logs_open { "Masquer les logs" } else { "Voir les logs" },
+                        )
+                        .when(logs_open, |d| d.bg(theme::accent().opacity(0.18)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_logs(&id4, cx))),
+                    ),
+            )
     }
 }
 
 impl Render for DockerPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use ui::widgets::{empty_state, page_column, page_header, section_label};
+        let list = match &self.result {
+            Some(ListResult::Ok(list)) => Some(list.clone()),
+            _ => None,
+        };
         let body = match &self.result {
-            None => div().child(Spinner::new()).into_any_element(),
-            Some(ListResult::Missing) => div().text_size(px(13.)).text_color(theme::muted()).child("La commande docker est introuvable : installe Docker (ou Colima, OrbStack…) pour voir tes conteneurs ici.").into_any_element(),
-            Some(ListResult::Daemon(message)) => div().flex().flex_col().gap_1().text_size(px(13.)).text_color(theme::muted()).child("Docker ne répond pas : le moteur est peut-être arrêté.").child(div().font_family(theme::mono_family()).text_size(px(11.)).text_color(theme::faint()).child(message.clone())).into_any_element(),
+            None => div().flex().justify_center().py_16().child(Spinner::new()).into_any_element(),
+            Some(ListResult::Missing) => empty_state(
+                "container",
+                "Docker n'est pas installé",
+                "La commande docker est introuvable : installe Docker (ou Colima, OrbStack…) pour voir tes conteneurs ici.",
+            )
+            .into_any_element(),
+            Some(ListResult::Daemon(message)) => empty_state(
+                "container",
+                "Docker ne répond pas",
+                "Le moteur est peut-être arrêté : démarre Docker Desktop, Colima ou OrbStack.",
+            )
+            .child(
+                div()
+                    .mt_2()
+                    .max_w(px(520.))
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .bg(theme::panel())
+                    .font_family(theme::mono_family())
+                    .text_size(px(11.))
+                    .text_color(theme::faint())
+                    .child(message.clone()),
+            )
+            .into_any_element(),
+            Some(ListResult::Ok(list)) if list.is_empty() => {
+                empty_state("container", "Aucun conteneur", "Aucun conteneur sur cette machine, ni lancé ni arrêté.")
+                    .into_any_element()
+            }
             Some(ListResult::Ok(list)) => {
-                let (mine, others): (Vec<Container>, Vec<Container>) = list.iter().cloned().partition(|c| c.belongs_to(&self.project_path));
-                let section = |title: &str, items: Vec<Container>, this: &Self, cx: &mut Context<Self>| {
+                let (mine, others): (Vec<Container>, Vec<Container>) =
+                    list.iter().cloned().partition(|c| c.belongs_to(&self.project_path));
+                let has_mine = !mine.is_empty();
+                let group = |title: &str, items: Vec<Container>, this: &Self, cx: &mut Context<Self>| {
                     div()
                         .flex()
                         .flex_col()
-                        .gap_1p5()
-                        .mb_5()
-                        .child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::muted()).child(format!("{} · {}", title.to_uppercase(), items.len())))
-                        .children(items.iter().map(|c| this.render_container(c, cx)).collect::<Vec<_>>())
+                        .gap_2p5()
+                        .child(section_label(title, Some(items.len())))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .rounded_lg()
+                                .overflow_hidden()
+                                .border_1()
+                                .border_color(theme::line())
+                                .bg(theme::panel())
+                                .children(
+                                    items
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, c)| this.render_container(c, i == 0, cx))
+                                        .collect::<Vec<_>>(),
+                                ),
+                        )
                 };
-                let mut d = div().flex().flex_col();
-                if list.is_empty() {
-                    d = d.child(div().text_size(px(13.)).text_color(theme::muted()).child("Aucun conteneur sur cette machine."));
-                }
-                if !mine.is_empty() {
-                    d = d.child(section("Ce projet", mine, self, cx));
-                }
-                if !others.is_empty() {
-                    d = d.child(section("Autres conteneurs", others, self, cx));
-                }
-                d.into_any_element()
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_6()
+                    .when(!mine.is_empty(), |d| d.child(group("Ce projet", mine, self, cx)))
+                    // The others by compose project, the containers started on their own last.
+                    .children({
+                        let mut by_project: BTreeMap<Option<String>, Vec<Container>> = BTreeMap::new();
+                        for c in others {
+                            by_project.entry(c.compose_project.clone()).or_default().push(c);
+                        }
+                        let alone = by_project.remove(&None);
+                        let mut groups: Vec<(String, Vec<Container>)> =
+                            by_project.into_iter().map(|(name, items)| (name.unwrap_or_default(), items)).collect();
+                        if let Some(alone) = alone {
+                            let title = if groups.is_empty() && !has_mine {
+                                "Conteneurs de la machine"
+                            } else {
+                                "Sans compose"
+                            };
+                            groups.push((title.to_string(), alone));
+                        }
+                        groups.into_iter().map(|(title, items)| group(&title, items, self, cx)).collect::<Vec<_>>()
+                    })
+                    .into_any_element()
             }
         };
+
+        // The header's summary: how many run, how many are stopped.
+        let summary = list.filter(|l| !l.is_empty()).map(|list| {
+            let running = list.iter().filter(|c| c.state == "running").count();
+            let stopped = list.len() - running;
+            let stat = |color: Hsla, value: usize, label: &'static str| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme::line())
+                    .bg(theme::panel())
+                    .text_size(px(12.))
+                    .child(div().size(px(7.)).rounded_full().bg(color))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(theme::fg()).child(value.to_string()))
+                    .child(div().text_color(theme::muted()).child(label))
+            };
+            div().flex().gap_2().child(stat(theme::done(), running, "en marche")).when(stopped > 0, |d| {
+                d.child(stat(theme::faint(), stopped, if stopped > 1 { "arrêtés" } else { "arrêté" }))
+            })
+        });
+
         div()
             .id("docker")
             .flex()
@@ -546,73 +915,122 @@ impl Render for DockerPage {
             .size_full()
             .bg(theme::bg())
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .px_6()
-                    .pt_5()
-                    .pb_3()
-                    .border_b_1()
-                    .border_color(theme::line())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(icons::icon("container").size(px(16.)).text_color(theme::accent()))
-                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Docker")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme::muted())
-                            .child("Les conteneurs de la machine, ceux du projet en premier."),
+                div().px_8().pt_6().pb_5().border_b_1().border_color(theme::line()).child(
+                    page_column(PAGE_WIDTH).child(
+                        page_header("container", "Docker", "Les conteneurs de la machine, ceux du projet en premier.")
+                            .children(summary),
                     ),
+                ),
             )
-            .when_some(self.error.clone(), |d, e| {
-                d.child(
-                    div()
-                        .mx_6()
-                        .mt_3()
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(theme::danger().opacity(0.08))
-                        .text_size(px(12.))
-                        .text_color(theme::danger_text())
-                        .child(e),
-                )
-            })
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(div().id("docker-list").flex_1().min_w_0().overflow_y_scroll().px_6().py_4().child(body))
-                    .when_some(self.logs.clone(), |d, (_, text)| {
+                    .child(
+                        div().id("docker-list").flex_1().min_w_0().overflow_y_scroll().px_8().py_5().child(
+                            page_column(PAGE_WIDTH)
+                                .gap_4()
+                                .when_some(self.error.clone(), |d, e| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .items_start()
+                                            .gap_2()
+                                            .px_3()
+                                            .py_2()
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(theme::danger().opacity(0.3))
+                                            .bg(theme::danger().opacity(0.08))
+                                            .text_size(px(12.))
+                                            .text_color(theme::danger_text())
+                                            .child(
+                                                icons::icon("shield-alert")
+                                                    .size(px(14.))
+                                                    .text_color(theme::danger_text()),
+                                            )
+                                            .child(div().flex_1().child(e)),
+                                    )
+                                })
+                                .child(body),
+                        ),
+                    )
+                    .when_some(self.logs.clone(), |d, (id, text)| {
+                        let name = match &self.result {
+                            Some(ListResult::Ok(list)) => list
+                                .iter()
+                                .find(|c| c.id == id)
+                                .map(|c| c.compose_service.clone().unwrap_or_else(|| c.name.clone())),
+                            _ => None,
+                        }
+                        .unwrap_or_default();
                         d.child(
                             div()
-                                .id("docker-logs")
+                                .flex()
+                                .flex_col()
                                 .w(relative(0.45))
                                 .h_full()
-                                .overflow_y_scroll()
                                 .border_l_1()
                                 .border_color(theme::line())
                                 .bg(theme::panel())
-                                .px_3()
-                                .py_2()
-                                .font_family(theme::mono_family())
-                                .text_size(px(11.))
-                                .text_color(theme::fg())
-                                .children(
-                                    text.lines()
-                                        .rev()
-                                        .take(400)
-                                        .collect::<Vec<_>>()
-                                        .into_iter()
-                                        .rev()
-                                        .map(|l| div().child(l.to_string())),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_shrink_0()
+                                        .items_center()
+                                        .gap_2()
+                                        .h(px(40.))
+                                        .px_3()
+                                        .border_b_1()
+                                        .border_color(theme::line())
+                                        .child(icons::icon("scroll-text").size(px(14.)).text_color(theme::accent()))
+                                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child("Logs"))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .truncate()
+                                                .font_family(theme::mono_family())
+                                                .text_size(px(12.))
+                                                .text_color(theme::muted())
+                                                .child(name),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(theme::faint())
+                                                .child("200 dernières lignes"),
+                                        )
+                                        .child(
+                                            ui::widgets::icon_button("close-logs", "x", "Fermer les logs").on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.logs = None;
+                                                    cx.notify();
+                                                }),
+                                            ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("docker-logs")
+                                        .flex_1()
+                                        .overflow_y_scroll()
+                                        .px_3()
+                                        .py_2()
+                                        .bg(theme::bg())
+                                        .font_family(theme::mono_family())
+                                        .text_size(px(11.))
+                                        .line_height(px(16.))
+                                        .text_color(theme::fg())
+                                        .children(
+                                            text.lines()
+                                                .rev()
+                                                .take(400)
+                                                .collect::<Vec<_>>()
+                                                .into_iter()
+                                                .rev()
+                                                .map(|l| div().child(l.to_string())),
+                                        ),
                                 ),
                         )
                     }),

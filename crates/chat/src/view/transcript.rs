@@ -243,7 +243,7 @@ impl ChatView {
             ItemKind::Notice { tone, text, markdown: md, terminal_action } => {
                 let color = match tone {
                     Tone::Info => theme::muted(),
-                    Tone::Warning => theme::hex(0xe5c07b),
+                    Tone::Warning => theme::warning(),
                     Tone::Error => theme::danger_text(),
                 };
                 div()
@@ -622,8 +622,8 @@ pub fn diff_view(path: Option<String>, before: &str, after: &str) -> Div {
                 .text_size(px(12.))
                 .children(lines.into_iter().map(|(sign, text)| {
                     let (bg, fg) = match sign {
-                        '+' => (theme::done().opacity(0.12), theme::hex(0xbfe3a8)),
-                        '-' => (theme::danger().opacity(0.12), theme::hex(0xf5b3b9)),
+                        '+' => (theme::done().opacity(0.12), theme::added_text()),
+                        '-' => (theme::danger().opacity(0.12), theme::removed_text()),
                         _ => (transparent_black(), theme::muted()),
                     };
                     div()
