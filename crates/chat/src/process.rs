@@ -22,6 +22,8 @@ pub struct StartOptions {
     pub model: Option<String>,
     pub permission_mode: Option<String>,
     pub effort: Option<String>,
+    /// Resume the conversation just after this record (a point it went back to).
+    pub resume_at: Option<String>,
 }
 
 pub enum ChatEvent {
@@ -73,6 +75,9 @@ impl ChatProcess {
         .collect();
         if let Some(id) = options.session_id.as_deref().filter(|id| agents::sessions::is_session_id(id)) {
             args.extend(["--resume".into(), id.into()]);
+            if let Some(at) = options.resume_at.as_deref().filter(|at| agents::sessions::is_session_id(at)) {
+                args.extend(["--resume-session-at".into(), at.into()]);
+            }
         }
         if let Some(model) = options.model.as_deref().filter(|m| valid_option(m)) {
             args.extend(["--model".into(), model.into()]);
@@ -94,6 +99,8 @@ impl ChatProcess {
             .envs(claude.env.iter().cloned())
             // Session state frames (running / requires_action / idle) end turns that never get a result.
             .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")
+            // Claude keeps a copy of the files before each of your messages: "Revenir ici" restores them.
+            .env("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

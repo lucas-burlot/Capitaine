@@ -41,6 +41,7 @@ mod palette;
 mod pane_grid;
 mod panes;
 mod persistence;
+mod plan;
 mod projects;
 mod rename;
 mod review;
@@ -100,6 +101,8 @@ enum Page {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RightView {
+    /// The chat in front: its plan, the files it changed, where it can go back to.
+    Plan,
     Files,
     Git,
 }
@@ -196,6 +199,7 @@ pub struct Workspace {
     launcher: Option<home::Launcher>,
     /// The agent whose changes the review was opened for (its comments go to it).
     review_agent: Option<String>,
+    review: review::ReviewState,
     update_card: Entity<crate::updater::UpdateCard>,
     editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
@@ -320,7 +324,11 @@ impl Workspace {
             right_width: px(ui.right_width.clamp(240., 720.)),
             resizing_right: false,
             git_panels: HashMap::new(),
-            right_view: if ui.right_view == "git" { RightView::Git } else { RightView::Files },
+            right_view: match ui.right_view.as_str() {
+                "git" => RightView::Git,
+                "plan" => RightView::Plan,
+                _ => RightView::Files,
+            },
             explorers: HashMap::new(),
             search: None,
             search_open: false,
@@ -330,6 +338,7 @@ impl Workspace {
             usage: cx.new(UsageFooter::new),
             launcher: None,
             review_agent: None,
+            review: Default::default(),
             update_card: cx.new(crate::updater::UpdateCard::new),
             editor_subscriptions: HashMap::new(),
             divider_drag: None,

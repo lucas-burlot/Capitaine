@@ -75,3 +75,27 @@ fn is_shown(record: &Value) -> bool {
     }
     true
 }
+
+/// The record a message of the transcript follows, to resume the conversation just before it:
+/// found by its uuid, else by its text (the last user message with it). Some(None) when it's the
+/// first message; None when the message isn't in the transcript.
+pub fn parent_of(session_id: &str, uuid: &str, text: &str) -> Option<Option<String>> {
+    let file = transcript_path(session_id)?;
+    let content = std::fs::read_to_string(file).ok()?;
+    let records: Vec<Value> = content.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect();
+    let user_text = |r: &Value| match &r["message"]["content"] {
+        Value::String(t) => Some(t.clone()),
+        Value::Array(blocks) => {
+            blocks.iter().find_map(|b| (b["type"] == "text").then(|| b["text"].as_str().map(String::from)).flatten())
+        }
+        _ => None,
+    };
+    let found = records.iter().find(|r| r["uuid"] == uuid).or_else(|| {
+        records.iter().rev().find(|r| {
+            r["type"] == "user"
+                && r["isSidechain"] != true
+                && user_text(r).as_deref().map(str::trim) == Some(text.trim())
+        })
+    })?;
+    Some(found["parentUuid"].as_str().map(String::from))
+}

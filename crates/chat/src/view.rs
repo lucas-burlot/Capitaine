@@ -64,6 +64,7 @@ impl Block {
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.apply_draft(window, cx);
         let empty = self.fold.items.is_empty();
         let working = self.status == Status::Working;
         let permissions = self.permissions.clone();

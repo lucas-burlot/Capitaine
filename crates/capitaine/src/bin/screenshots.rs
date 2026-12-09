@@ -116,6 +116,9 @@ fn main() {
     cx.update(|cx| chat.update(cx, |chat, cx| chat.answer_first(true, cx)));
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "08-chat-allowed");
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.show_plan(cx)));
+    settle(&mut cx, Duration::from_millis(500));
+    shot(&mut cx, window, &out, "08b-chat-plan");
 
     // The home screen: a second chat waiting on a permission, the first one done.
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.new_agent(true, window, cx))).unwrap();
@@ -128,6 +131,21 @@ fn main() {
     shot(&mut cx, window, &out, "21-home");
     cx.update(|cx| second.update(cx, |chat, cx| chat.answer_first(false, cx)));
     settle(&mut cx, Duration::from_millis(1000));
+
+    // The review, full screen, with a comment on a line.
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_review(window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(2500));
+    if let Some(diff) = cx.update(|cx| workspace.read(cx).review_diff()) {
+        cx.update_window(window, |_, window, cx| {
+            diff.update(cx, |d, cx| {
+                d.comment_line(10, "Garde le max(0.0) mais explique pourquoi en commentaire.", window, cx)
+            })
+        })
+        .unwrap();
+    }
+    settle(&mut cx, Duration::from_millis(800));
+    shot(&mut cx, window, &out, "22-review");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_home(window, cx))).unwrap();
 
     // Git: the panel on this repository, then a diff.
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));

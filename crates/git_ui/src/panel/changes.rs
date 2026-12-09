@@ -3,6 +3,22 @@
 use super::*;
 
 impl GitPanel {
+    /// Opens the diff of the first change listed (a conflict first): the review opens on it. False
+    /// while the status isn't read yet.
+    pub fn open_first_change(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(status) = self.status.clone() else { return false };
+        if let Some(change) = status.conflicts.first() {
+            self.open_change(change, Area::Conflict, cx);
+        } else if let Some(change) =
+            status.unstaged.iter().find(|c| c.kind != ChangeKind::Untracked).or(status.unstaged.first())
+        {
+            self.open_change(change, Area::Unstaged, cx);
+        } else if let Some(change) = status.staged.first() {
+            self.open_change(change, Area::Staged, cx);
+        }
+        true
+    }
+
     pub(super) fn stage(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
         self.quiet(cx, move |root| git::stage(root, &paths));
     }

@@ -33,6 +33,19 @@ impl Workspace {
         self.open_review(window, cx);
     }
 
+    /// The diff the review shows (the screenshot tool).
+    pub fn review_diff(&self) -> Option<Entity<DiffView>> {
+        let key = self.review.panel_key.clone()?;
+        self.review.current_view(&key)
+    }
+
+    /// Shows the right panel on the chat's plan (the screenshot tool).
+    pub fn show_plan(&mut self, cx: &mut Context<Self>) {
+        self.right_open = true;
+        self.right_view = RightView::Plan;
+        cx.notify();
+    }
+
     /// Opens the search over everything, with `query` typed (the screenshot tool).
     pub fn show_palette(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_palette(window, cx);

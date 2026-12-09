@@ -2,7 +2,11 @@
 //! conflict resolution under review), side by side or unified, highlighted with Tree-sitter, the
 //! changed words emphasised and the unchanged stretches folded (click to unfold).
 
-use gpui_kit::component::diff::{Diff, DiffFile, DiffHoverHighlight, DiffHunkSeparator, DiffMode, DiffState};
+use gpui_kit::component::diff::{
+    Diff, DiffAnnotation, DiffFile, DiffHoverHighlight, DiffHunkSeparator, DiffLinePosition, DiffLineRange, DiffMode,
+    DiffSide, DiffState,
+};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -22,8 +26,49 @@ pub struct DiffRequest {
 }
 
 pub enum DiffViewEvent {
-    AcceptResolution { path: String, content: String },
-    RejectResolution { path: String },
+    AcceptResolution {
+        path: String,
+        content: String,
+    },
+    RejectResolution {
+        path: String,
+    },
+    /// A review comment was added, saved or removed.
+    CommentsChanged,
+}
+
+/// A comment on lines of the diff, for Claude: written in place, then sent with the others.
+struct Comment {
+    id: usize,
+    range: DiffLineRange,
+    input: Entity<InputState>,
+    /// The text once saved; None while it's being written.
+    saved: Option<String>,
+    _subscription: Subscription,
+}
+
+/// A saved comment, as it goes to Claude.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReviewComment {
+    pub path: String,
+    /// On the new side of the file (or the old one, for removed lines).
+    pub removed_side: bool,
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+impl ReviewComment {
+    /// `src/a.rs ligne 12` or `src/a.rs lignes 12 à 15`, "(avant le changement)" for removed lines.
+    pub fn place(&self) -> String {
+        let lines = if self.start == self.end {
+            format!("ligne {}", self.start)
+        } else {
+            format!("lignes {} à {}", self.start, self.end)
+        };
+        let side = if self.removed_side { " (avant le changement)" } else { "" };
+        format!("{} {lines}{side}", self.path)
+    }
 }
 
 pub struct DiffView {
@@ -39,6 +84,10 @@ pub struct DiffView {
     removed: usize,
     notice: Option<String>,
     side_by_side: bool,
+    /// Lines can be commented (the full-screen review).
+    commentable: bool,
+    comments: Vec<Comment>,
+    next_comment: usize,
 }
 
 impl EventEmitter<DiffViewEvent> for DiffView {}
@@ -65,6 +114,9 @@ impl DiffView {
             removed: 0,
             notice: Some("Chargement…".into()),
             side_by_side: true,
+            commentable: false,
+            comments: Vec::new(),
+            next_comment: 0,
         };
         view.reload(cx);
         view
@@ -119,6 +171,182 @@ impl DiffView {
         self.state.update(cx, |state, cx| state.set_files(files, cx));
     }
 
+    /// Lets lines be commented: a + beside the hovered line, or the selected ones.
+    pub fn set_commentable(&mut self, commentable: bool, cx: &mut Context<Self>) {
+        self.commentable = commentable;
+        cx.notify();
+    }
+
+    /// The saved comments, in the order they were written.
+    pub fn comments(&self) -> Vec<ReviewComment> {
+        self.comments
+            .iter()
+            .filter_map(|c| {
+                let text = c.saved.clone()?;
+                let removed_side = c.range.side() == DiffSide::Original && c.range.end_side() == DiffSide::Original;
+                let (start, end) = (c.range.start().min(c.range.end()), c.range.start().max(c.range.end()));
+                Some(ReviewComment { path: self.path.clone(), removed_side, start, end, text })
+            })
+            .collect()
+    }
+
+    /// A saved comment on a line of the new side (the screenshot tool).
+    #[cfg(feature = "headless")]
+    pub fn comment_line(&mut self, line: usize, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let range = DiffLineRange::new(self.path.clone(), DiffSide::Modified, line, line);
+        self.add_comment(range, window, cx);
+        if let Some(comment) = self.comments.last_mut() {
+            comment.saved = Some(text.to_string());
+        }
+        cx.emit(DiffViewEvent::CommentsChanged);
+    }
+
+    /// The comments went to Claude: they're cleared.
+    pub fn clear_comments(&mut self, cx: &mut Context<Self>) {
+        self.comments.clear();
+        cx.emit(DiffViewEvent::CommentsChanged);
+        cx.notify();
+    }
+
+    fn add_comment(&mut self, range: DiffLineRange, window: &mut Window, cx: &mut Context<Self>) {
+        // One comment being written at a time: an empty draft gives way to the new one.
+        self.comments.retain(|c| c.saved.is_some() || !c.input.read(cx).value().trim().is_empty());
+        let id = self.next_comment;
+        self.next_comment += 1;
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Ton commentaire pour Claude… (Entrée pour l’enregistrer)")
+        });
+        let subscription = cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                this.save_comment(id, cx);
+            }
+        });
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        self.comments.push(Comment { id, range, input, saved: None, _subscription: subscription });
+        cx.notify();
+    }
+
+    fn save_comment(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(comment) = self.comments.iter_mut().find(|c| c.id == id) else { return };
+        let text = comment.input.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            self.comments.retain(|c| c.id != id);
+        } else {
+            comment.saved = Some(text);
+        }
+        cx.emit(DiffViewEvent::CommentsChanged);
+        cx.notify();
+    }
+
+    fn edit_comment(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(comment) = self.comments.iter_mut().find(|c| c.id == id) else { return };
+        if let Some(text) = comment.saved.take() {
+            comment.input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+        window.focus(&comment.input.read(cx).focus_handle(cx), cx);
+        cx.emit(DiffViewEvent::CommentsChanged);
+        cx.notify();
+    }
+
+    fn remove_comment(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.comments.retain(|c| c.id != id);
+        cx.emit(DiffViewEvent::CommentsChanged);
+        cx.notify();
+    }
+
+    /// A comment under its lines: the text, or the field it's written in.
+    fn render_comment(&self, id: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(comment) = self.comments.iter().find(|c| c.id == id) else { return div().into_any_element() };
+        let place = {
+            let (a, b) =
+                (comment.range.start().min(comment.range.end()), comment.range.start().max(comment.range.end()));
+            if a == b { format!("sur la ligne {a}") } else { format!("sur les lignes {a} à {b}") }
+        };
+        let action = |label: &'static str, accent: bool| {
+            div()
+                .id(SharedString::from(format!("comment-{id}-{label}")))
+                .px_2()
+                .py(px(3.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .map(|d| {
+                    if accent {
+                        d.bg(theme::accent()).text_color(theme::on_accent()).hover(|d| d.bg(theme::accent_hover()))
+                    } else {
+                        d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+                    }
+                })
+                .child(label)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .my_2()
+            .mx_4()
+            .max_w(px(560.))
+            .px(px(13.))
+            .py(px(11.))
+            .rounded(px(10.))
+            .bg(theme::raised())
+            .border_1()
+            .border_color(theme::line_strong())
+            .font_family(theme::current_ui_family())
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::accent())
+                            .child("TOI"),
+                    )
+                    .child(div().text_size(px(12.)).text_color(theme::muted()).child(place)),
+            )
+            .child(match &comment.saved {
+                Some(text) => div().text_size(px(13.5)).child(text.clone()).into_any_element(),
+                None => Input::new(&comment.input).into_any_element(),
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme::muted()).child(
+                        if comment.saved.is_some() {
+                            "Partira avec tes autres commentaires."
+                        } else {
+                            "Entrée pour l’enregistrer."
+                        },
+                    ))
+                    .map(|d| {
+                        if comment.saved.is_some() {
+                            d.child(
+                                action("Modifier", false).on_click(
+                                    cx.listener(move |this, _, window, cx| this.edit_comment(id, window, cx)),
+                                ),
+                            )
+                        } else {
+                            d.child(
+                                action("Enregistrer", true)
+                                    .on_click(cx.listener(move |this, _, _, cx| this.save_comment(id, cx))),
+                            )
+                        }
+                    })
+                    .child(
+                        action("Supprimer", false)
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove_comment(id, cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn toggle_layout(&mut self, cx: &mut Context<Self>) {
         self.side_by_side = !self.side_by_side;
         let mode = if self.side_by_side { DiffMode::Split } else { DiffMode::Unified };
@@ -154,11 +382,12 @@ impl Render for DiffView {
                     .flex_shrink_0()
                     .items_center()
                     .gap_3()
-                    .h(px(32.))
-                    .px_3()
+                    .h(px(40.))
+                    .pl_4()
+                    .pr_3()
                     .border_b_1()
                     .border_color(theme::line())
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .child(icons::icon("file-pen").size(px(13.)))
                     .child(div().min_w_0().truncate().font_family(theme::mono_family()).child(self.title.clone()))
                     .child(div().text_color(theme::done()).child(format!("+{}", self.added)))
@@ -174,7 +403,7 @@ impl Render for DiffView {
                                 .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme::accent())
-                                .text_color(theme::bg())
+                                .text_color(theme::on_accent())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child("Accepter la proposition")
                                 .on_click(cx.listener(move |_, _, _, cx| {
@@ -222,13 +451,44 @@ impl Render for DiffView {
                     .text_color(theme::muted())
                     .child(notice.clone())
                     .into_any_element(),
-                None => Diff::new(&self.state)
-                    .header_visible(false)
-                    .hunk_separator(DiffHunkSeparator::LineInfo)
-                    .hover_highlight(DiffHoverHighlight::Line)
-                    .flex_1()
-                    .min_h_0()
-                    .into_any_element(),
+                None => {
+                    let diff = Diff::new(&self.state)
+                        .header_visible(false)
+                        .hunk_separator(DiffHunkSeparator::LineInfo)
+                        .hover_highlight(DiffHoverHighlight::Line);
+                    let diff = if self.commentable {
+                        let weak = cx.weak_entity();
+                        let annotations: Vec<DiffAnnotation> = self
+                            .comments
+                            .iter()
+                            .map(|c| {
+                                let at =
+                                    DiffLinePosition::new(c.range.path().clone(), c.range.end_side(), c.range.end());
+                                DiffAnnotation::line(SharedString::from(format!("comment-{}", c.id)), at)
+                            })
+                            .collect();
+                        let (add, show) = (weak.clone(), weak);
+                        diff.annotations(annotations)
+                            .on_add_annotation(move |range, window, cx| {
+                                let range = range.clone();
+                                let _ = add.update(cx, |this, cx| this.add_comment(range, window, cx));
+                            })
+                            .render_annotation(move |annotation, _, cx| {
+                                let id = annotation
+                                    .id()
+                                    .to_string()
+                                    .rsplit('-')
+                                    .next()
+                                    .and_then(|n| n.parse::<usize>().ok())
+                                    .unwrap_or(usize::MAX);
+                                show.update(cx, |this, cx| this.render_comment(id, cx))
+                                    .unwrap_or_else(|_| div().into_any_element())
+                            })
+                    } else {
+                        diff
+                    };
+                    diff.flex_1().min_h_0().into_any_element()
+                }
             })
     }
 }

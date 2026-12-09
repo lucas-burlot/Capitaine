@@ -392,6 +392,11 @@ fn first_installed(window: &Window, candidates: &[&str]) -> Option<SharedString>
 /// The interface and monospace families found at startup, None when none of the candidates is installed.
 static FONTS: OnceLock<(Option<SharedString>, Option<SharedString>)> = OnceLock::new();
 
+/// The interface family picked at startup (Geist when it loaded).
+pub fn current_ui_family() -> SharedString {
+    FONTS.get().and_then(|(ui, _)| ui.clone()).unwrap_or_else(|| "sans-serif".into())
+}
+
 /// The monospace family picked at startup (terminals, code, paths).
 pub fn mono_family() -> SharedString {
     FONTS.get().and_then(|(_, mono)| mono.clone()).unwrap_or_else(|| "monospace".into())

@@ -49,21 +49,4 @@ impl GitPanel {
     pub fn is_busy(&self) -> bool {
         self.busy.is_some()
     }
-
-    #[cfg(feature = "headless")]
-    /// Opens the diff of the first change listed (the screenshot tool).
-    pub fn open_first_change(&mut self, cx: &mut Context<Self>) {
-        let Some(status) = self.status.clone() else { return };
-        if let Some(change) = status.conflicts.first() {
-            return self.open_change(change, Area::Conflict, cx);
-        }
-        if let Some(change) =
-            status.unstaged.iter().find(|c| c.kind != ChangeKind::Untracked).or(status.unstaged.first())
-        {
-            return self.open_change(change, Area::Unstaged, cx);
-        }
-        if let Some(change) = status.staged.first() {
-            self.open_change(change, Area::Staged, cx);
-        }
-    }
 }

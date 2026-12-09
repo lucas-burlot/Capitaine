@@ -212,7 +212,11 @@ impl Workspace {
     pub(super) fn save_ui(&self) {
         let (sidebar_open, sidebar_width, right_open, right_width) =
             (self.sidebar_open, f32::from(self.sidebar_width), self.right_open, f32::from(self.right_width));
-        let right_view = if self.right_view == RightView::Git { "git" } else { "files" };
+        let right_view = match self.right_view {
+            RightView::Git => "git",
+            RightView::Plan => "plan",
+            RightView::Files => "files",
+        };
         let window = self.window_place;
         UiState::update(|s| {
             s.sidebar_open = sidebar_open;
