@@ -45,6 +45,7 @@ impl ChatView {
             model: self.model.clone(),
             permission_mode: Some(self.permission_mode.clone()),
             effort: self.effort.clone(),
+            resume_at: self.resume_at.take(),
         };
         let not_before = self.not_before.take();
         let task = cx.spawn(async move |this, cx| {

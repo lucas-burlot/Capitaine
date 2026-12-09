@@ -38,6 +38,9 @@ fn shortcut_groups() -> Vec<(&'static str, Vec<Shortcut>)> {
         (
             "Fenêtre",
             vec![
+                ("Rechercher partout (fichiers, agents, actions)", Box::new(OpenPalette), None),
+                ("Accueil", Box::new(GoHome), None),
+                ("Revue Git", Box::new(OpenReview), None),
                 ("Ajouter un projet", Box::new(AddProject), None),
                 ("Retrouver un fichier", Box::new(FindFile), None),
                 ("Barre latérale", Box::new(ToggleSidebar), None),

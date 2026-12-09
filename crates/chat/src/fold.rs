@@ -139,8 +139,26 @@ impl ChatFold {
         signals
     }
 
+    /// Bumped on every change to a row.
+    pub fn revision(&self) -> u64 {
+        self.rev
+    }
+
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
+    }
+
+    /// Drops the row `id` and everything after it (the conversation went back to before it).
+    pub fn truncate_from(&mut self, id: &str) -> bool {
+        let Some(at) = self.index.get(id).copied() else { return false };
+        self.items.truncate(at);
+        self.pending_blocks.clear();
+        self.streaming_message.clear();
+        self.block_ids.clear();
+        self.partial_json.clear();
+        self.rev += 1;
+        self.reindex();
+        true
     }
 
     /// History read back goes before what streamed live.

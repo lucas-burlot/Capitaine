@@ -4,22 +4,6 @@
 use super::*;
 
 impl ChatView {
-    /// Sends a message, as if typed and sent.
-    pub fn send(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.send_with(text, Vec::new(), cx);
-    }
-
-    /// Answers the first pending prompt: allow it as is, or refuse it.
-    pub fn answer_first(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let Some(first) = self.permissions.first().cloned() else { return };
-        let response = if allow {
-            json!({"behavior": "allow", "updatedInput": first.input})
-        } else {
-            json!({"behavior": "deny", "message": "L’utilisateur a refusé cette action."})
-        };
-        self.answer_permission(&first.request_id, response, cx);
-    }
-
     /// Adds images to the next message, as if pasted.
     pub fn attach_images(&mut self, images: Vec<(ChatImage, Arc<Image>)>, cx: &mut Context<Self>) {
         self.attach(images, cx);

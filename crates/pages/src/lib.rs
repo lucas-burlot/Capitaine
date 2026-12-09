@@ -59,9 +59,12 @@ fn local_time(epoch: i64) -> String {
 
 // ---- Quota ----------------------------------------------------------------------------------
 
+/// The Claude quota, at the bottom of the sidebar: the session and the week, and every window in a
+/// popover on click.
 pub struct UsageFooter {
     usage: Option<Usage>,
     loading: bool,
+    open: bool,
     _poll: Task<()>,
 }
 
@@ -77,7 +80,7 @@ impl UsageFooter {
                 cx.background_executor().timer(USAGE_POLL).await;
             }
         });
-        Self { usage: None, loading: false, _poll: poll }
+        Self { usage: None, loading: false, open: false, _poll: poll }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -97,31 +100,62 @@ impl UsageFooter {
     }
 }
 
-fn meter(window: &usage::Window) -> Div {
-    let pct = window.used_percent;
-    let color = if pct >= 90. {
+fn meter_color(pct: f64) -> Hsla {
+    if pct >= 90. {
         theme::danger()
     } else if pct >= 70. {
         theme::waiting()
     } else {
         theme::accent()
-    };
+    }
+}
+
+fn bar(pct: f64) -> Div {
+    div()
+        .flex_1()
+        .h(px(5.))
+        .rounded_full()
+        .bg(theme::line())
+        .overflow_hidden()
+        .child(div().h_full().rounded_full().bg(meter_color(pct)).w(relative((pct / 100.).clamp(0., 1.) as f32)))
+}
+
+/// One row of the card: its label, the bar and the percentage.
+fn meter(window: &usage::Window) -> Div {
+    let pct = window.used_percent;
     div()
         .flex()
         .items_center()
-        .gap_1p5()
-        .child(div().text_color(theme::muted()).child(window.label.clone()))
+        .gap_2()
+        .text_size(px(12.5))
+        .child(div().flex_shrink_0().w(px(82.)).truncate().text_color(theme::muted()).child(window.label.clone()))
+        .child(bar(pct))
+        .child(
+            div().flex_shrink_0().w(px(38.)).text_right().text_color(theme::fg()).child(format!("{} %", pct.round())),
+        )
+}
+
+/// One window in the popover: label and percentage, the bar, when it resets.
+fn meter_detail(window: &usage::Window) -> Div {
+    let pct = window.used_percent;
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(5.))
         .child(
             div()
-                .w(px(56.))
-                .h(px(4.))
-                .rounded_full()
-                .bg(theme::line())
-                .child(div().h_full().rounded_full().bg(color).w(relative((pct / 100.) as f32))),
+                .flex()
+                .items_baseline()
+                .gap_2()
+                .text_size(px(13.))
+                .child(div().flex_1().child(window.label.clone()))
+                .child(format!("{} %", pct.round())),
         )
-        .child(div().text_color(theme::fg()).child(format!("{} %", pct.round())))
+        .child(div().flex().child(bar(pct)))
         .when_some(window.resets_at, |d, t| {
-            d.child(div().text_color(theme::faint()).child(format!("· {}", local_time(t))))
+            d.child(
+                div().text_size(px(11.5)).text_color(theme::muted()).child(format!("remise à zéro {}", local_time(t))),
+            )
         })
 }
 
@@ -129,45 +163,161 @@ impl Render for UsageFooter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let note = self.usage.as_ref().and_then(|u| match u.status {
             UsageStatus::Ok => None,
-            UsageStatus::NoCredentials => Some("Quota : connecte Claude Code (lance `claude`)".to_string()),
-            UsageStatus::Expired => {
-                Some("Quota : la connexion de Claude Code est à renouveler (lance `claude`)".to_string())
+            UsageStatus::NoCredentials => {
+                Some("Connecte Claude Code (lance `claude`) pour voir ton quota.".to_string())
             }
-            UsageStatus::RateLimited => Some("Quota : trop de requêtes, nouvel essai bientôt".to_string()),
+            UsageStatus::Expired => Some("La connexion de Claude Code est à renouveler (lance `claude`).".to_string()),
+            UsageStatus::RateLimited => Some("Trop de requêtes, nouvel essai bientôt.".to_string()),
             UsageStatus::Error => {
                 Some(format!("Quota indisponible{}", u.error.as_ref().map(|e| format!(" : {e}")).unwrap_or_default()))
             }
         });
-        let windows: Vec<usage::Window> = self
+        let main: Vec<usage::Window> =
+            self.usage.as_ref().map(|u| u.session.iter().chain(u.weekly.iter()).cloned().collect()).unwrap_or_default();
+        let all: Vec<usage::Window> = self
             .usage
             .as_ref()
             .map(|u| u.session.iter().chain(u.weekly.iter()).chain(u.weekly_by_model.iter()).cloned().collect())
             .unwrap_or_default();
+        let resets = self.usage.as_ref().and_then(|u| u.session.as_ref()).and_then(|w| w.resets_at);
+        let extra = self.usage.as_ref().and_then(|u| u.extra_usage_percent);
+        let open = self.open;
+
+        let popover = open.then(|| {
+            deferred(
+                anchored()
+                    .anchor(Anchor::BottomLeft)
+                    .offset(point(px(-10.), px(-16.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(
+                        div()
+                            .id("usage-popover")
+                            .occlude()
+                            .w(px(304.))
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .p(px(14.))
+                            .rounded(px(12.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::line_strong())
+                            .shadow_lg()
+                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                this.open = false;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Quota de ton abonnement Claude"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("usage-refresh")
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .size(px(24.))
+                                            .rounded(px(6.))
+                                            .cursor_pointer()
+                                            .text_color(theme::muted())
+                                            .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+                                            .tooltip(|window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new("Rafraîchir le quota")
+                                                    .build(window, cx)
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
+                                            .child(if self.loading {
+                                                Spinner::new().xsmall().into_any_element()
+                                            } else {
+                                                icons::icon("refresh-cw").size(px(14.)).into_any_element()
+                                            }),
+                                    ),
+                            )
+                            .children(all.iter().map(meter_detail))
+                            .when_some(extra, |d, p| {
+                                d.child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .text_color(theme::muted())
+                                        .child(format!("Usage supplémentaire {} %", p.round())),
+                                )
+                            })
+                            .when_some(note.clone(), |d, n| {
+                                d.child(div().text_size(px(12.5)).text_color(theme::waiting()).child(n))
+                            })
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(theme::muted())
+                                    .child("Lu avec la connexion de Claude Code, envoyé nulle part ailleurs."),
+                            ),
+                    ),
+            )
+            .with_priority(2)
+        });
+
         div()
-            .id("usage-footer")
+            .id("usage-card")
             .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_4()
-            .h(px(24.))
-            .px_3()
-            .border_t_1()
-            .border_color(theme::line())
-            .bg(theme::panel())
-            .text_size(px(11.))
+            .flex_col()
+            .gap(px(7.))
+            .px(px(10.))
+            .py_2()
+            .rounded(px(10.))
             .cursor_pointer()
+            .when(open, |d| d.bg(theme::panel_2()))
+            .hover(|d| d.bg(theme::panel_2()))
             .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Quota de ton abonnement Claude · clic pour rafraîchir")
+                gpui_kit::component::tooltip::Tooltip::new("Quota de ton abonnement Claude · clic pour le détail")
                     .build(window, cx)
             })
-            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
-            .child(icons::icon("chart-pie").size(px(11.)).text_color(theme::faint()))
-            .children(windows.iter().map(meter))
-            .when_some(self.usage.as_ref().and_then(|u| u.extra_usage_percent), |d, p| {
-                d.child(div().text_color(theme::muted()).child(format!("Usage supplémentaire {} %", p.round())))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open = !this.open;
+                if this.open {
+                    this.refresh(cx);
+                }
+                cx.notify();
+            }))
+            .children(popover)
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::muted())
+                            .child("QUOTA CLAUDE"),
+                    )
+                    .when_some(resets, |d, t| {
+                        d.child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(theme::muted())
+                                .child(format!("remise à zéro {}", local_time(t))),
+                        )
+                    }),
+            )
+            .children(main.iter().map(meter))
+            .when(main.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::faint())
+                        .child(note.clone().unwrap_or_else(|| "Lecture du quota…".to_string())),
+                )
             })
-            .when_some(note, |d, n| d.child(div().text_color(theme::faint()).child(n)))
-            .when(self.usage.is_none(), |d| d.child(div().text_color(theme::faint()).child("Quota Claude…")))
     }
 }
 

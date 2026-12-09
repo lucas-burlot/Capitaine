@@ -1,5 +1,6 @@
 //! Claude Code as a chat: transcript, pending prompts and composer, in a pane of the workspace.
 
+pub mod digest;
 mod find;
 // What the end-to-end test and the screenshots tool drive a chat with.
 pub mod fold;
@@ -15,6 +16,7 @@ mod agent;
 mod claude;
 mod messages;
 mod options;
+mod rewind;
 mod view;
 
 use options::carried_options;
@@ -174,6 +176,10 @@ pub struct ChatView {
     find: Option<find::ChatFind>,
     /// Each message's Markdown with its file paths linked, by row id, as of a revision.
     linked: HashMap<String, (u64, String)>,
+    /// The next start resumes the conversation just after this record ("Revenir ici").
+    resume_at: Option<String>,
+    /// Text to put back in the composer at the next frame (a message gone back to).
+    draft: Option<String>,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -264,6 +270,8 @@ impl ChatView {
             lightbox: None,
             find: None,
             linked: HashMap::new(),
+            resume_at: None,
+            draft: None,
             _subscriptions: subscriptions,
             _tasks: Vec::new(),
         };

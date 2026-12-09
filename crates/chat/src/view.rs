@@ -27,10 +27,11 @@ mod permissions;
 mod transcript;
 
 pub(crate) use composer::quote_mention;
+pub(crate) use transcript::file_edits;
 pub use transcript::{blocks_of, diff_view};
-use transcript::{file_edits, markdown, pre};
+use transcript::{markdown, pre};
 
-const DENIED: &str = "L’utilisateur a refusé cette action.";
+pub(crate) const DENIED: &str = "L’utilisateur a refusé cette action.";
 const MAX_OUTPUT_CHARS: usize = 20_000;
 const MAX_DIFF_LINES: usize = 400;
 
@@ -63,6 +64,7 @@ impl Block {
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.apply_draft(window, cx);
         let empty = self.fold.items.is_empty();
         let working = self.status == Status::Working;
         let permissions = self.permissions.clone();
@@ -166,7 +168,6 @@ impl Render for ChatView {
                 }
             }))
             .on_action(cx.listener(|this, _: &super::FindInChat, window, cx| this.open_find(window, cx)))
-            .child(self.render_status_bar())
             .child(
                 div()
                     .relative()
@@ -204,7 +205,7 @@ impl Render for ChatView {
                         .max_h(relative(0.6))
                         .overflow_y_scroll()
                         .flex_shrink_0()
-                        .px_4()
+                        .px_6()
                         .pb_2()
                         .child(div().max_w(px(920.)).w_full().mx_auto().flex().flex_col().gap_2().children(cards)),
                 )

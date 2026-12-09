@@ -32,11 +32,17 @@ Capitaine est une application native, écrite en Rust et dessinée avec [GPUI](h
 
 ## ✨ Fonctionnalités
 
+### 🏠 L'accueil : ce que tes agents attendent de toi
+
+L'**Accueil** range tous tes agents, tous projets confondus, selon ce qu'ils attendent : **T'attendent** (une permission s'accorde ou se refuse sans quitter l'écran, une question s'ouvre d'un clic), **À relire** (les fichiers modifiés, les lignes ajoutées et supprimées, et **Relire** ouvre la revue Git), **En cours** (l'étape de son plan et depuis combien de temps), puis ceux au repos. En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dans quel projet, en chat ou en terminal, avec quel mode d'autorisation, et au besoin **dans une copie isolée du dépôt** (un worktree git sur sa propre branche, pour que plusieurs agents travaillent sans se marcher dessus).
+
 ### 💬 Claude en chat ou dans un terminal
 
 Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, todos, sous-agents), les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis le composer, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
 
-Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Un raccourci fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
+Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent (ou un raccourci) fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
+
+À droite, l'onglet **Plan** suit le chat au premier plan : le plan de Claude et où il en est, les fichiers que cet agent a modifiés, et les **points de retour**. **Revenir ici** ramène la conversation juste avant un de tes messages, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
 
 ### 🛡️ Les autorisations sous les yeux
 
@@ -52,7 +58,7 @@ Des onglets par projet, à diviser à droite ou en bas autant que tu veux. Les a
 
 ### 🔀 Git, de la branche au push
 
-Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supprimées et le **diff en un clic**. Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix (avec le nombre de commits et l'avance rapide), et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude**, et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
+Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supprimées et le **diff en un clic**. La **revue Git** passe tout en plein écran, le panneau à gauche et le diff à droite : survole une ligne et clique **+** pour la commenter. Tes commentaires partent ensemble vers Claude, qui reprend le travail. Ou demande-lui une relecture complète des changements. Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix (avec le nombre de commits et l'avance rapide), et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude**, et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
 
 <div align="center">
 <br />
@@ -63,14 +69,15 @@ Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supp
 
 ### Et aussi
 
+- **🔎 Rechercher partout** (<kbd>Ctrl</kbd> <kbd>K</kbd>) : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste.
 - **📝 Éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, et le **blame** de la ligne du curseur (qui l'a modifiée, et quand).
 - **🌳 Explorateur de fichiers** : coloré selon git, avec une icône par langage. Retrouve un fichier en tapant quelques lettres de son nom, duplique-le, et glisse-le dans un terminal ou un chat pour le donner à Claude.
 - **🔗 Terminal** : les URL et les liens que les programmes affichent sont cliquables.
 - **🧩 Skills et agents** : les skills, agents, commands, rules et `CLAUDE.md` que Claude Code charge pour le projet, qu'ils viennent du projet, de `~/.claude` ou de tes plugins, avec leur contenu et un clic pour les ouvrir.
 - **🐳 Docker** : les conteneurs du projet en premier, avec démarrer, arrêter, ouvrir un port, un shell et leurs logs en direct.
-- **📊 Ton quota Claude** : la session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, toujours en bas de la fenêtre.
+- **📊 Ton quota Claude** : la session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, en bas de la barre latérale (le détail d'un clic).
 - **🎨 Paramètres** : quatre thèmes (Capitaine, Abysses, Graphite et Clair), appliqués aussi aux terminaux et à l'éditeur, l'ouverture des nouveaux agents (chat ou terminal) et la liste des raccourcis clavier.
-- **🔄 Mises à jour** : une carte annonce chaque nouvelle version avec ses nouveautés, et tu choisis quand l'installer.
+- **🔄 Mises à jour** : la version est en bas de la barre latérale ; un clic cherche les mises à jour, et une carte annonce chaque nouvelle version avec ses nouveautés. Tu choisis quand l'installer.
 
 ## 📥 Télécharger
 
@@ -131,6 +138,9 @@ Les autres agents qui parlent le même protocole (OSC 7501) apparaissent aussi d
 
 | Action | macOS | Windows / Linux |
 | :--- | :---: | :---: |
+| Rechercher partout (fichiers, agents, actions) | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>K</kbd> dans un terminal) |
+| Accueil | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>H</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd> |
+| Revue Git | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> |
 | Nouvel agent Claude | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
 | Basculer l'agent entre chat et terminal | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
 | Nouvel onglet | <kbd>⌘</kbd> <kbd>T</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> |
@@ -142,11 +152,11 @@ Les autres agents qui parlent le même protocole (OSC 7501) apparaissent aussi d
 | Retrouver un fichier | <kbd>⌘</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> |
 | Ajouter un projet | <kbd>⌘</kbd> <kbd>O</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> |
 | Barre latérale | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> |
-| Panneau de droite (fichiers, git) | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> |
+| Panneau de droite (plan, git, fichiers) | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> |
 | Aperçu Markdown | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> |
 | Paramètres | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
-Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>Ctrl</kbd> <kbd>R</kbd>…), d'où les raccourcis en <kbd>Ctrl</kbd> <kbd>Shift</kbd>. Le menu de l'application est dans la barre de menus sur macOS, et derrière le bouton ⋯ de la barre de titre ailleurs.
+Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>Ctrl</kbd> <kbd>R</kbd>…), d'où les raccourcis en <kbd>Ctrl</kbd> <kbd>Shift</kbd>. Le menu de l'application est dans la barre de menus sur macOS, et derrière le bouton ⋯ en haut à droite ailleurs.
 
 ## 🔒 Confidentialité
 
@@ -208,7 +218,7 @@ cargo test-all            # + le test de bout en bout, sans écran (E2E_SHOTS=<d
 cargo build -p capitaine --features headless --bins && cargo run -p capitaine --features headless --bin screenshots -- /tmp/shots
 ```
 
-Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat, fichiers et Git, puis la session reprise au lancement suivant. Claude y est joué par deux faux, dans `crates/capitaine/tests/fixtures` : `fake-claude` (le chat) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
+Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat (y compris depuis l'accueil, dans une copie isolée), la recherche Ctrl K, fichiers, Git et sa revue, puis la session reprise au lancement suivant. Claude y est joué par deux faux, dans `crates/capitaine/tests/fixtures` : `fake-claude` (le chat) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
 
 `CAPITAINE_DATA_DIR=<dossier>` remplace le dossier de données, pour essayer l'app sans toucher à tes projets. Le code qui sert aux tests (la feature `headless`) n'est jamais compilé dans l'app livrée.
 
@@ -225,27 +235,28 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 .
 ├── Cargo.toml              Le workspace : version, dépendances et lints communs, profils
 ├── crates/
-│   ├── capitaine/          L'app : démarrage, la fenêtre (workspace/), actions et menus,
-│   │   │                   notifications, mises à jour
+│   ├── capitaine/          L'app : démarrage, la fenêtre (workspace/ : accueil, revue, palette,
+│   │   │                   plan…), actions et menus, notifications, mises à jour, copies isolées
 │   │   ├── src/bin/        L'outil de captures d'écran
 │   │   └── tests/          Le test de bout en bout (e2e.rs) et les faux Claude (fixtures/)
-│   ├── chat/               Claude en chat : processus, flux → messages (fold.rs), rendu (view/), recherche
+│   ├── chat/               Claude en chat : processus, flux → messages (fold.rs), rendu (view/), recherche,
+│   │                       résumé pour l'accueil (digest.rs), retour en arrière (rewind.rs)
 │   ├── terminal/           Shell dans un pty, grille alacritty, clavier, liens
 │   ├── files/              Explorateur, recherche de fichiers, éditeur
-│   ├── git_ui/             Panneau Git (panel/) et onglets de diff
-│   ├── pages/              Pages Skills et agents, Docker, ligne du quota
+│   ├── git_ui/             Panneau Git (panel/) et diffs, commentables dans la revue
+│   ├── pages/              Pages Skills et agents, Docker, carte du quota
 │   ├── ui/                 Palette, icônes (app et fichiers), boutons partagés (widgets.rs)
 │   ├── git/                Git en CLI : statut, branches, merge, stash, conflits, blame, IA   (sans GPUI)
 │   ├── agents/             Statut OSC 7501, sessions Claude, configuration, quota, CLI claude (sans GPUI)
 │   └── store/              Dossier de données : projets, session, disposition, préférences    (sans GPUI)
-├── assets/                 Icônes de l'app (installeurs) et icônes de fichiers (Material Icon Theme)
+├── assets/                 Icônes de l'app (installeurs), icônes de fichiers (Material Icon Theme), police Geist
 ├── docs/images/            Images du README
 └── .github/workflows/      CI (clippy et tests à chaque pull request) et Release (installeurs sur un tag)
 ```
 
 | Fichier | Rôle |
 | :--- | :--- |
-| [`crates/capitaine/src/workspace.rs`](crates/capitaine/src/workspace.rs) | La fenêtre, et dans `workspace/` chacun de ses rôles (barre latérale, onglets, panneaux, session…) |
+| [`crates/capitaine/src/workspace.rs`](crates/capitaine/src/workspace.rs) | La fenêtre, et dans `workspace/` chacun de ses rôles (accueil, barre latérale, onglets, revue, palette, panneaux, session…) |
 | [`crates/chat/src/fold.rs`](crates/chat/src/fold.rs) | Le flux de Claude transformé en messages, outils et tours |
 | [`crates/chat/src/process.rs`](crates/chat/src/process.rs) | Un `claude -p` en stream-json par conversation |
 | [`crates/agents/src/status.rs`](crates/agents/src/status.rs) | Le protocole OSC 7501 et le modèle session / sous-agents |

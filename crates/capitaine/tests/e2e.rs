@@ -346,11 +346,16 @@ fn main() {
     run.cx.update(|cx| chat.update(cx, |c, cx| c.send("Lance les tests", cx)));
     let asked = run.wait(Duration::from_secs(15), |cx| cx.update(|cx| chat.read(cx).pending_permissions()) == 1);
     run.shot("2-chat-permission");
-    run.cx.update(|cx| chat.update(cx, |c, cx| c.answer_first(true, cx)));
+    let listed = run.ws(|ws, _, cx| ws.home_agent_counts(cx));
+    run.check(
+        "l’accueil range le chat qui demande une permission dans « T’attendent »",
+        ensure(listed.0 >= 1, || format!("attendent, à relire, en cours : {listed:?}")),
+    );
+    let answered = run.ws(|ws, _, cx| ws.answer_waiting_from_home(true, cx));
     let done = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("42 tests"));
     run.check(
-        "une demande de permission s’affiche, et l’accord fait continuer Claude",
-        ensure(asked && done, || format!("demande : {asked}, suite : {done}")),
+        "une demande de permission s’affiche, et l’accord donné depuis l’accueil fait continuer Claude",
+        ensure(asked && answered && done, || format!("demande : {asked}, réponse : {answered}, suite : {done}")),
     );
 
     run.cx.update_window(run.window, |_, window, cx| chat.update(cx, |c, cx| c.search("tests", window, cx))).unwrap();
@@ -374,6 +379,44 @@ fn main() {
             || format!("barre latérale : {from_sidebar:?}, onglet : {from_tab:?}"),
         ),
     );
+
+    // The search over everything finds the agent by its name.
+    run.ws(|ws, window, cx| ws.show_palette("parseur", window, cx));
+    run.settle(Duration::from_millis(200));
+    let labels = run.read(|ws, cx| ws.palette_labels(cx));
+    run.ws(|ws, window, cx| ws.show_palette("", window, cx));
+    run.check(
+        "Ctrl K retrouve un agent par son nom",
+        ensure(labels.first().map(String::as_str) == Some("Tests du parseur"), || format!("trouvés : {labels:?}")),
+    );
+
+    // An agent started from the home screen in an isolated copy of the repository.
+    run.ws(|ws, window, cx| ws.start_from_home("Bonjour depuis une copie", true, window, cx));
+    let ok = run.wait(Duration::from_secs(15), |cx| {
+        cx.update(|cx| workspace.read(cx).active_chat_cwd(cx)).is_some_and(|cwd| cwd.contains("worktrees"))
+    });
+    let cwd = run.read(|ws, cx| ws.active_chat_cwd(cx)).unwrap_or_default();
+    let copy = std::path::Path::new(&cwd);
+    let branch = std::process::Command::new("git")
+        .args(["-C", &cwd, "branch", "--show-current"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    run.check(
+        "l’accueil lance un agent dans une copie isolée, sur sa propre branche",
+        ensure(ok && copy.join("README.md").exists() && branch.starts_with("capitaine/"), || {
+            format!("dossier : {cwd:?}, branche : {branch:?}")
+        }),
+    );
+    let isolated = run.read(|ws, _| ws.active_chat()).expect("chat isolé");
+    let ok = run
+        .wait(Duration::from_secs(15), |cx| transcript(cx, &isolated).contains("Réponse à : Bonjour depuis une copie"));
+    let text = transcript(&mut run.cx, &isolated);
+    run.check("le chat de la copie isolée reçoit sa tâche", ensure(ok, || format!("fil : {text:?}")));
+    run.ws(|ws, window, cx| ws.close_active_pane(window, cx));
+    let _ = std::process::Command::new("git")
+        .args(["-C", &repo.to_string_lossy(), "worktree", "remove", "--force", &cwd])
+        .output();
 
     // ---- 3. Files and Git -------------------------------------------------------------------------
     println!("3. Fichiers et Git");
@@ -455,6 +498,21 @@ fn main() {
     run.check(
         "la branche mergée se supprime depuis la suite du merge",
         ensure(ok, || format!("message : {message:?}")),
+    );
+
+    // The review, full screen: a comment on a line goes to the project's chat.
+    run.ws(|ws, window, cx| ws.show_review(window, cx));
+    let ok = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).review_diff()).is_some());
+    run.check("la revue Git s’ouvre sur le premier fichier modifié", ensure(ok, || "aucun diff montré".into()));
+    if let Some(diff) = run.read(|ws, _| ws.review_diff()) {
+        run.ws(|_, window, cx| diff.update(cx, |d, cx| d.comment_line(1, "Renomme cette fonction", window, cx)));
+    }
+    run.ws(|ws, window, cx| ws.send_review(window, cx));
+    let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("Renomme cette fonction"));
+    let text = transcript(&mut run.cx, &chat);
+    run.check(
+        "un commentaire de la revue part vers le chat du projet",
+        ensure(ok, || format!("fil : {:?}", text.lines().last())),
     );
 
     // ---- 4. The session ---------------------------------------------------------------------------

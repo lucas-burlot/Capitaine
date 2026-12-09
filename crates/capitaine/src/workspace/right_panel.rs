@@ -10,19 +10,35 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<GitPanel>> {
-        if let Some((panel, _)) = self.git_panels.get(project_id) {
-            return Some(panel.clone());
-        }
         let path = self.projects.get(project_id)?.path.clone();
+        Some(self.git_panel_at(project_id, project_id, path, window, cx))
+    }
+
+    /// The Git panel of a folder: the project's own (keyed by its id), or an isolated copy of it
+    /// (keyed `<project id>#<folder>`), made the first time.
+    pub(super) fn git_panel_at(
+        &mut self,
+        key: &str,
+        project_id: &str,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<GitPanel> {
+        if let Some((panel, _)) = self.git_panels.get(key) {
+            return panel.clone();
+        }
         let panel = cx.new(|cx| GitPanel::new(path, window, cx));
-        let id = project_id.to_string();
+        let (id, key_owned) = (project_id.to_string(), key.to_string());
         let subscription =
             cx.subscribe_in(&panel, window, move |this, _, event: &GitPanelEvent, window, cx| match event {
+                GitPanelEvent::OpenDiff(request) if this.page == Some(Page::Review) => {
+                    this.show_review_diff(&key_owned, request, window, cx)
+                }
                 GitPanelEvent::OpenDiff(request) => this.open_diff(&id, request, window, cx),
                 GitPanelEvent::Changed => this.refresh_branch(&id, cx),
             });
-        self.git_panels.insert(project_id.to_string(), (panel.clone(), subscription));
-        Some(panel)
+        self.git_panels.insert(key.to_string(), (panel.clone(), subscription));
+        panel
     }
 
     pub(super) fn refresh_branch(&mut self, project_id: &str, cx: &mut Context<Self>) {
@@ -64,12 +80,15 @@ impl Workspace {
     }
 
     pub(super) fn render_right_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let open = self.right_open;
+        // The home screen and the review take the whole width.
+        let open = self.right_open && !matches!(self.page, Some(Page::Home | Page::Review));
         let project = self.active_project.clone();
         let view = self.right_view;
-        // Panels not shown stop polling.
+        // Panels not shown stop polling (the review's is shown by the review).
+        let reviewed = self.review.panel_key.clone().filter(|_| self.page == Some(Page::Review));
         for (id, (panel, _)) in &self.git_panels {
-            let visible = open && view == RightView::Git && project.as_deref() == Some(id.as_str());
+            let visible = (open && view == RightView::Git && project.as_deref() == Some(id.as_str()))
+                || reviewed.as_deref() == Some(id.as_str());
             panel.update(cx, |panel, cx| panel.set_visible(visible, cx));
         }
         for (id, (explorer, _)) in &self.explorers {
@@ -80,7 +99,11 @@ impl Workspace {
             return None;
         }
         let project = project?;
+        let front_chat = self.front_chat();
+        // No chat in front: nothing to plan, the files show instead.
+        let view = if view == RightView::Plan && front_chat.is_none() { RightView::Files } else { view };
         let panel: AnyElement = match view {
+            RightView::Plan => self.render_plan(front_chat.clone()?, cx),
             RightView::Git => {
                 let panel = self.git_panel(&project, window, cx)?;
                 panel.update(cx, |panel, cx| panel.set_visible(true, cx));
@@ -99,13 +122,14 @@ impl Workspace {
                     .id(id)
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .px_1p5()
-                    .py_1()
-                    .rounded_md()
+                    .gap_1p5()
+                    .h(px(30.))
+                    .px(px(12.))
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(12.))
-                    .when(active, |d| d.bg(theme::panel_2()).text_color(theme::accent()))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .when(active, |d| d.bg(theme::raised()).text_color(theme::fg()))
                     .when(!active, |d| {
                         d.text_color(theme::muted()).hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
                     })
@@ -121,6 +145,7 @@ impl Workspace {
                         cx.notify();
                     }))
             };
+        let plan_tab = front_chat.is_some().then(|| tab("right-plan", "list-checks", "Plan", RightView::Plan, cx));
         let files_tab = tab("right-files", "folder-open", "Fichiers", RightView::Files, cx);
         // How many files changed, like the sidebar's branch line.
         let changes = self.branches.get(&project).map(|b| b.changes).unwrap_or(0);
@@ -152,13 +177,20 @@ impl Workspace {
                         .flex_shrink_0()
                         .items_center()
                         .gap_1()
-                        .h(px(34.))
-                        .px_2()
+                        .h(px(44.))
+                        .px(px(10.))
                         .border_b_1()
                         .border_color(theme::line())
-                        .child(files_tab)
                         .child(git_tab)
+                        .child(files_tab)
+                        .children(plan_tab)
                         .child(div().flex_1())
+                        .when(view == RightView::Git, |d| {
+                            d.child(
+                                icon_button("open-review", "maximize", "Revue Git en plein écran")
+                                    .on_click(cx.listener(|this, _, window, cx| this.open_review(window, cx))),
+                            )
+                        })
                         .child(icon_button("close-right", "close", "Fermer le panneau").on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.right_open = false;

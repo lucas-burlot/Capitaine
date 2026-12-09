@@ -53,6 +53,8 @@ impl Workspace {
                         panel.update(cx, |panel, cx| panel.reject_resolution(path.clone(), cx));
                     }
                 }
+                // Comments are written in the review only.
+                DiffViewEvent::CommentsChanged => return,
             }
             this.close_tab(&tab, window, cx);
         });
