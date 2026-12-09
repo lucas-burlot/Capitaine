@@ -323,12 +323,11 @@ impl Workspace {
                 .child(label)
         };
         let menu_chip = |id: &'static str, label: String| {
-            gpui_kit::component::button::Button::new(id)
-                .ghost()
-                .outline()
-                .small()
-                .label(label)
-                .text_color(theme::muted())
+            gpui_kit::component::button::Button::new(id).ghost().small().label(label).text_color(theme::muted())
+        };
+        // A dropdown drawn like the other chips.
+        let framed = |button: AnyElement| {
+            div().flex().items_center().h(px(28.)).rounded(px(7.)).border_1().border_color(theme::line()).child(button)
         };
         let mode = launcher.mode.clone();
         let busy = launcher.busy;
@@ -357,7 +356,7 @@ impl Workspace {
                             .flex_wrap()
                             .items_center()
                             .gap_1p5()
-                            .child({
+                            .child(framed({
                                 let e = entity.clone();
                                 let current = project_id.clone();
                                 menu_chip("launch-project", format!("Projet : {}", project_name.unwrap_or_else(|| "aucun".into())))
@@ -378,7 +377,8 @@ impl Workspace {
                                         }
                                         menu
                                     })
-                            })
+                                    .into_any_element()
+                            }))
                             .child(chip("launch-view", if launcher.chat { "En chat".into() } else { "Dans un terminal".into() }, false).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     if let Some(l) = this.launcher.as_mut() {
@@ -387,7 +387,7 @@ impl Workspace {
                                     cx.notify();
                                 }),
                             ))
-                            .child({
+                            .child(framed({
                                 let e = entity.clone();
                                 menu_chip("launch-mode", mode_label(&mode).to_string()).dropdown_menu(move |mut menu, _, _| {
                                     for (value, label, _) in PERMISSION_MODES {
@@ -409,7 +409,8 @@ impl Workspace {
                                     }
                                     menu
                                 })
-                            })
+                                .into_any_element()
+                            }))
                             .child(
                                 chip("launch-isolated", "Dans une copie isolée du dépôt".into(), launcher.isolated)
                                     .tooltip(|window, cx| {
