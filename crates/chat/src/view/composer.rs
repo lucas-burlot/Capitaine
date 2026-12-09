@@ -78,10 +78,10 @@ impl ChatView {
                 .left_0()
                 .right_0()
                 .mb_1()
-                .rounded_lg()
+                .rounded(px(10.))
                 .border_1()
-                .border_color(theme::line())
-                .bg(theme::panel_2())
+                .border_color(theme::line_strong())
+                .bg(theme::surface())
                 .py_1()
                 .shadow_lg()
                 .children(suggestions.iter().enumerate().map(|(i, (label, description, replacement))| {
@@ -139,8 +139,8 @@ impl ChatView {
             .flex()
             .items_center()
             .gap_1()
-            .px_2()
-            .pb_1p5()
+            .px(px(10.))
+            .pb(px(10.))
             .child(
                 div()
                     .id("attach-image")
@@ -235,16 +235,16 @@ impl ChatView {
                     .into_any_element()
             });
 
-        div().relative().flex_shrink_0().px_4().pb_3().pt_1().child(
+        div().relative().flex_shrink_0().px_6().pb_4().pt_1().child(
             div().relative().max_w(px(920.)).w_full().mx_auto().children(popup).child(
                 div()
-                    .rounded_xl()
+                    .rounded(px(14.))
                     .border_1()
-                    .border_color(theme::line())
-                    .bg(theme::panel())
+                    .border_color(if blocked { theme::tint(theme::waiting(), 0.45) } else { theme::line_strong() })
+                    .bg(theme::surface())
                     .when(!self.attachments.is_empty(), |d| d.child(self.render_attachments(cx)))
-                    .child(div().px_1().pt_1().child(
-                        Textarea::new(&self.composer).appearance(false).text_size(px(14.)).on_paste({
+                    .child(div().px(px(6.)).pt(px(6.)).child(
+                        Textarea::new(&self.composer).appearance(false).text_size(px(14.5)).on_paste({
                             let chat = cx.entity().downgrade();
                             move |item, _, cx| chat.update(cx, |this, cx| this.paste_images(item, cx)).unwrap_or(false)
                         }),

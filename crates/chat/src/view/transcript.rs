@@ -8,17 +8,72 @@ impl ChatView {
         let Some(block) = self.blocks.get(ix).cloned() else { return div().into_any_element() };
         let working = self.status == Status::Working;
         let last = ix + 1 == self.blocks.len();
+        let marker = self.marker(&block);
         let content = match block {
             Block::Row(i) => self.render_row(i, working, cx),
             Block::Group { id, items } => self.render_group(&id, &items, working && last, cx),
         };
-        // Centered like the composer, whatever the pane's width.
+        // Centered like the composer, whatever the pane's width; Claude's side hangs on a rail.
+        let inner = match marker {
+            None => div().w_full().py(px(8.)).child(content),
+            Some(marker) => div()
+                .relative()
+                .flex()
+                .w_full()
+                .child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .w(px(26.))
+                        .child(div().absolute().left(px(5.)).top_0().bottom_0().w(px(1.)).bg(theme::line_strong()))
+                        .when_some(marker, |d, (square, color)| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(px(1.))
+                                    .top(px(13.))
+                                    .size(px(9.))
+                                    .rounded(if square { px(3.) } else { px(5.) })
+                                    .bg(theme::bg())
+                                    .border(px(1.5))
+                                    .border_color(color),
+                            )
+                        }),
+                )
+                .child(div().flex_1().min_w_0().py(px(6.)).child(content)),
+        };
         div()
             .w_full()
             .flex()
             .justify_center()
-            .child(div().w_full().max_w(px(920.)).px_4().py_1p5().child(content))
+            .child(div().w_full().max_w(px(920.)).px_6().child(inner))
             .into_any_element()
+    }
+
+    /// Where a block sits: None off the rail (the user's messages); on the rail, Some(None) without
+    /// a mark, or the mark's shape (square for actions) and color.
+    fn marker(&self, block: &Block) -> Option<Option<(bool, Hsla)>> {
+        let index = match block {
+            Block::Group { .. } => return Some(Some((true, theme::working()))),
+            Block::Row(i) => *i,
+        };
+        match &self.fold.items[index].kind {
+            ItemKind::User { .. } => None,
+            ItemKind::Command { name, .. } if name == "clear" => None,
+            ItemKind::Command { .. } => None,
+            ItemKind::Turn { outcome: Outcome::Error, .. } => Some(Some((false, theme::danger()))),
+            ItemKind::Turn { .. } => Some(None),
+            ItemKind::Tool { name, .. }
+                if file_edits(name, &Map::new()).is_some()
+                    || matches!(name.as_str(), "Edit" | "MultiEdit" | "Write" | "NotebookEdit") =>
+            {
+                Some(Some((true, theme::accent())))
+            }
+            ItemKind::Tool { .. } => Some(Some((true, theme::working()))),
+            ItemKind::Notice { tone: Tone::Error, .. } => Some(Some((false, theme::danger()))),
+            ItemKind::Notice { tone: Tone::Warning, .. } => Some(Some((false, theme::warning()))),
+            _ => Some(Some((false, theme::faint()))),
+        }
     }
 
     pub(crate) fn render_group(&mut self, id: &str, items: &[usize], live: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -98,16 +153,15 @@ impl ChatView {
                         .text_color(theme::faint())
                         .child(format!("{count} actions")),
                 ),
-                _ => d.child(div().min_w_0().truncate().child(format!("{count} actions · {summary}")).when(
-                    failed > 0,
-                    |d| {
+                _ => d.child(div().flex_shrink_0().text_color(theme::fg()).child(format!("{count} actions"))).child(
+                    div().min_w_0().truncate().child(summary.clone()).when(failed > 0, |d| {
                         d.child(
                             div()
                                 .text_color(theme::danger())
                                 .child(format!(" · {failed} erreur{}", if failed > 1 { "s" } else { "" })),
                         )
-                    },
-                )),
+                    }),
+                ),
             });
         let body = open.then(|| {
             let children: Vec<AnyElement> = items.iter().map(|i| self.render_row(*i, live, cx)).collect();
@@ -133,17 +187,24 @@ impl ChatView {
                 let cancelled = *state == UserState::Cancelled;
                 div()
                     .flex()
-                    .justify_end()
                     .child(
                         div()
-                            .max_w(relative(0.85))
-                            .rounded_lg()
-                            .bg(theme::panel_2())
-                            .border_1()
-                            .border_color(theme::line())
-                            .px_3p5()
-                            .py_2()
-                            .text_size(px(14.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .w_full()
+                            .rounded(px(12.))
+                            .bg(theme::raised())
+                            .px(px(14.))
+                            .py(px(12.))
+                            .text_size(px(14.5))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::accent())
+                                    .child("TOI"),
+                            )
                             .when(cancelled, |d| d.opacity(0.5).line_through())
                             .when(!images.is_empty(), |d| d.child(self.render_images(&item.id, images, cx)))
                             .when(!text.is_empty(), |d| d.child(self.message_view(index, cx)))
@@ -162,7 +223,7 @@ impl ChatView {
                     )
                     .into_any_element()
             }
-            ItemKind::Text { .. } => div().text_size(px(14.)).child(self.message_view(index, cx)).into_any_element(),
+            ItemKind::Text { .. } => div().text_size(px(14.5)).child(self.message_view(index, cx)).into_any_element(),
             ItemKind::Thinking { text, streaming } => {
                 if text.trim().is_empty() && !streaming {
                     return div().into_any_element();
@@ -416,45 +477,6 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(crate) fn render_status_bar(&self) -> Div {
-        let waiting = !self.permissions.is_empty();
-        let (label, color) = if waiting {
-            ("Attend ta réponse", theme::waiting())
-        } else {
-            match self.status {
-                Status::Starting => ("Démarrage de Claude…", theme::working()),
-                Status::Working => ("Claude travaille…", theme::working()),
-                Status::Exited => ("Arrêté", theme::danger()),
-                Status::New => ("En attente", theme::faint()),
-                Status::Ready => ("Prêt", theme::done()),
-            }
-        };
-        let model = self.active_model.clone().or(self.model.clone());
-        div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_2()
-            .h(px(28.))
-            .px_3()
-            .border_b_1()
-            .border_color(theme::line())
-            .text_size(px(12.))
-            .child(div().size(px(6.)).rounded_full().bg(color))
-            .child(div().text_color(theme::muted()).child(label))
-            .when_some(model, |d, m| d.child(div().text_color(theme::faint()).child(format!("· {m}"))))
-            .child(div().flex_1())
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(ui::theme::mono_family())
-                    .text_size(px(11.))
-                    .text_color(theme::faint())
-                    .child(store::paths::tildify(&self.cwd)),
-            )
-    }
-
     pub(crate) fn render_empty(&self) -> Div {
         div()
             .absolute()
@@ -545,12 +567,12 @@ pub(crate) fn pre(text: impl Into<SharedString>, error: bool) -> Div {
         .w_full()
         .max_h(px(260.))
         .overflow_hidden()
-        .rounded_md()
+        .rounded(px(9.))
         .border_1()
-        .border_color(if error { theme::danger().opacity(0.3) } else { theme::line() })
-        .bg(theme::bg())
+        .border_color(if error { theme::danger().opacity(0.3) } else { theme::line_strong() })
+        .bg(theme::code_bg())
         .px_3()
-        .py_2()
+        .py(px(9.))
         .font_family(ui::theme::mono_family())
         .text_size(px(12.))
         .text_color(if error { theme::danger_text() } else { theme::fg() })
@@ -586,27 +608,28 @@ pub fn diff_view(path: Option<String>, before: &str, after: &str) -> Div {
     lines.truncate(MAX_DIFF_LINES);
     div()
         .w_full()
-        .rounded_md()
+        .rounded(px(11.))
         .border_1()
         .border_color(theme::line())
-        .bg(theme::bg())
+        .bg(theme::code_bg())
         .overflow_hidden()
         .child(
             div()
                 .flex()
-                .gap_2()
+                .gap(px(10.))
                 .px_3()
-                .py_1()
+                .py_2()
                 .border_b_1()
                 .border_color(theme::line())
-                .text_size(px(11.))
+                .bg(theme::surface())
+                .text_size(px(12.5))
                 .when_some(path, |d, p| {
                     d.child(
                         div()
                             .flex_1()
                             .truncate()
                             .font_family(ui::theme::mono_family())
-                            .text_color(theme::muted())
+                            .text_color(theme::fg())
                             .child(p),
                     )
                 })

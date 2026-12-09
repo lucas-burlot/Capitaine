@@ -166,7 +166,6 @@ impl Render for ChatView {
                 }
             }))
             .on_action(cx.listener(|this, _: &super::FindInChat, window, cx| this.open_find(window, cx)))
-            .child(self.render_status_bar())
             .child(
                 div()
                     .relative()
@@ -204,7 +203,7 @@ impl Render for ChatView {
                         .max_h(relative(0.6))
                         .overflow_y_scroll()
                         .flex_shrink_0()
-                        .px_4()
+                        .px_6()
                         .pb_2()
                         .child(div().max_w(px(920.)).w_full().mx_auto().flex().flex_col().gap_2().children(cards)),
                 )

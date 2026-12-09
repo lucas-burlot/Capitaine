@@ -5,6 +5,7 @@ pub mod actions;
 pub mod notifications;
 pub mod updater;
 pub mod workspace;
+pub mod worktrees;
 
 use gpui_kit::App;
 
