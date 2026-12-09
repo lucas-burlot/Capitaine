@@ -149,7 +149,6 @@ impl ChatView {
                 messages.push((block_ix, id, self.display_text(i)));
             }
         }
-        let entity = cx.weak_entity();
         let Some(find) = &mut self.find else { return };
         find.refresh_queued = false;
         let query = find.input.read(cx).value().to_string();
@@ -159,21 +158,19 @@ impl ChatView {
                 Some(doc) => doc.state.update(cx, |state, cx| state.set_text(text, cx)),
                 None => {
                     let state = cx.new(|cx| TextViewState::markdown(text, cx).selectable(true));
-                    let entity = entity.clone();
                     let id_for_observer = id.clone();
-                    let observer = cx.observe(&state, move |_, state, cx| {
-                        let Some(this) = entity.upgrade() else { return };
+                    // The observer already runs inside the chat's update: it gets the chat, and must
+                    // not update it again (that panics).
+                    let observer = cx.observe(&state, move |this, state, cx| {
                         let rendered = state.read(cx).rendered_text();
-                        this.update(cx, |this, cx| {
-                            let changed = this
-                                .find
-                                .as_ref()
-                                .and_then(|f| f.docs.get(&id_for_observer))
-                                .is_some_and(|d| d.searched.as_ref() != Some(&rendered));
-                            if changed {
-                                this.queue_find_refresh(cx);
-                            }
-                        });
+                        let changed = this
+                            .find
+                            .as_ref()
+                            .and_then(|f| f.docs.get(&id_for_observer))
+                            .is_some_and(|d| d.searched.as_ref() != Some(&rendered));
+                        if changed {
+                            this.queue_find_refresh(cx);
+                        }
                     });
                     find.docs.insert(id.clone(), FindDoc { state, searched: None, _observer: observer });
                 }

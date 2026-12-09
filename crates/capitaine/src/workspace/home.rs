@@ -194,24 +194,58 @@ impl Workspace {
         entries
     }
 
+    /// The agents by what they need: waiting on you, to review, at work, at rest.
+    fn sorted_entries(&self, cx: &mut Context<Self>) -> [Vec<Entry>; 4] {
+        let changes = |id: &str| self.branches.get(id).map(|b| b.changes).unwrap_or(0);
+        let mut sorted: [Vec<Entry>; 4] = Default::default();
+        for entry in self.entries(cx) {
+            let edited = entry.digest.as_ref().is_some_and(|d| !d.edits.is_empty());
+            let at = match entry.agent.state {
+                AgentState::Blocked => 0,
+                AgentState::Done => 1,
+                AgentState::Idle if edited && changes(&entry.project_id) > 0 => 1,
+                AgentState::Working => 2,
+                _ => 3,
+            };
+            sorted[at].push(entry);
+        }
+        sorted
+    }
+
+    /// How many agents each part of the home screen lists: waiting, to review, at work.
+    #[cfg(feature = "headless")]
+    pub(super) fn home_counts(&self, cx: &mut Context<Self>) -> (usize, usize, usize) {
+        let [waiting, review, running, _] = self.sorted_entries(cx);
+        (waiting.len(), review.len(), running.len())
+    }
+
+    /// The home screen's Autoriser (or Refuser) on the first waiting chat; false when none asks.
+    #[cfg(feature = "headless")]
+    pub(super) fn answer_from_home(&self, allow: bool, cx: &mut Context<Self>) -> bool {
+        let [waiting, ..] = self.sorted_entries(cx);
+        let Some((chat, prompt)) =
+            waiting.into_iter().find_map(|e| Some((e.chat?, e.digest?.prompt.filter(|p| !p.question)?)))
+        else {
+            return false;
+        };
+        chat.update(cx, |chat, cx| chat.answer_prompt(&prompt.request_id, allow, cx));
+        true
+    }
+
+    /// The home screen's box, filled and sent: a chat on `text`, in an isolated copy when asked.
+    #[cfg(feature = "headless")]
+    pub(super) fn launch_from_home(&mut self, text: &str, isolated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let launcher = self.launcher(window, cx);
+        launcher.chat = true;
+        launcher.isolated = isolated;
+        let task = launcher.task.clone();
+        task.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
+        self.launch(window, cx);
+    }
+
     pub(super) fn render_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.launcher(window, cx);
-        let entries = self.entries(cx);
-        let changes = |id: &str| self.branches.get(id).map(|b| b.changes).unwrap_or(0);
-        let mut waiting = Vec::new();
-        let mut review = Vec::new();
-        let mut running = Vec::new();
-        let mut resting = Vec::new();
-        for entry in entries {
-            let edited = entry.digest.as_ref().is_some_and(|d| !d.edits.is_empty());
-            match entry.agent.state {
-                AgentState::Blocked => waiting.push(entry),
-                AgentState::Working => running.push(entry),
-                AgentState::Done => review.push(entry),
-                AgentState::Idle if edited && changes(&entry.project_id) > 0 => review.push(entry),
-                _ => resting.push(entry),
-            }
-        }
+        let [waiting, review, running, resting] = self.sorted_entries(cx);
 
         let launcher = self.render_launcher(cx);
         let waiting_rows: Vec<AnyElement> = waiting.iter().map(|e| self.render_waiting(e, cx)).collect();

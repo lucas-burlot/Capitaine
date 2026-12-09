@@ -33,10 +33,47 @@ impl Workspace {
         self.open_review(window, cx);
     }
 
+    /// Agents the home screen lists as waiting, to review and at work.
+    pub fn home_agent_counts(&mut self, cx: &mut Context<Self>) -> (usize, usize, usize) {
+        self.home_counts(cx)
+    }
+
+    /// Answers the first waiting chat from the home screen.
+    pub fn answer_waiting_from_home(&mut self, allow: bool, cx: &mut Context<Self>) -> bool {
+        self.answer_from_home(allow, cx)
+    }
+
+    /// Starts a chat from the home screen's box.
+    pub fn start_from_home(&mut self, text: &str, isolated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.launch_from_home(text, isolated, window, cx);
+    }
+
+    /// Closes the pane in front, as Ctrl+Shift+W.
+    pub fn close_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_close(&ClosePane, window, cx);
+    }
+
+    /// The folder the chat in front works in.
+    pub fn active_chat_cwd(&self, cx: &App) -> Option<String> {
+        self.active_chat().map(|c| c.read(cx).cwd.clone())
+    }
+
+    /// What the search over everything lists for its query, by label.
+    pub fn palette_labels(&self, cx: &App) -> Vec<String> {
+        self.palette_item_labels(cx)
+    }
+
     /// The diff the review shows (the screenshot tool).
     pub fn review_diff(&self) -> Option<Entity<DiffView>> {
         let key = self.review.panel_key.clone()?;
         self.review.current_view(&key)
+    }
+
+    /// The review's "Envoyer les commentaires à Claude".
+    pub fn send_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.review.panel_key.clone() else { return };
+        let Some(project) = self.active_project.clone() else { return };
+        self.send_review_comments(&key, &project, window, cx);
     }
 
     /// Shows the right panel on the chat's plan (the screenshot tool).

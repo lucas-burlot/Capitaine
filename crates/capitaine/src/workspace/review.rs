@@ -138,7 +138,13 @@ impl Workspace {
     }
 
     /// Sends the comments to Claude, all together, and goes to the chat that took them.
-    fn send_review_comments(&mut self, panel_key: &str, project_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn send_review_comments(
+        &mut self,
+        panel_key: &str,
+        project_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let comments = self.review_comments(panel_key, cx);
         if comments.is_empty() {
             return;

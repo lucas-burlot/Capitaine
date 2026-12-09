@@ -380,6 +380,13 @@ impl Workspace {
             .map(agent_status::message_text)
             .map(String::from);
         let tone = state_color(agent.state);
+        // A chat working in an isolated copy of the project.
+        let isolated = match &pane.view {
+            PaneView::Chat(chat) => Some(chat.read(cx).cwd.clone()),
+            PaneView::Terminal(_) => None,
+        }
+        .filter(|cwd| crate::worktrees::is_worktree_of(cwd, &pane.project_id));
+        let branch = isolated.as_deref().and_then(crate::worktrees::branch_of);
 
         div()
             .id(SharedString::from(format!("agent-{pane_id}")))
@@ -406,18 +413,34 @@ impl Workspace {
             }))
             .context_menu({
                 let (pane_id, title) = (pane_id.clone(), title.clone());
+                let isolated = isolated.clone();
                 move |menu, _, _| {
-                    let (e1, e2, id1, id2, title) =
-                        (entity.clone(), entity.clone(), pane_id.clone(), pane_id.clone(), title.clone());
-                    menu.item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| {
-                        e1.update(cx, |this, cx| {
-                            this.start_rename(RenameTarget::Agent(id1.clone()), title.clone(), window, cx)
-                        })
-                    }))
-                    .item(
-                        PopupMenuItem::new("Aller à l’agent")
-                            .on_click(move |_, window, cx| e2.update(cx, |this, cx| this.focus_pane(&id2, window, cx))),
-                    )
+                    let (e1, e2, e3, id1, id2, id3, title) = (
+                        entity.clone(),
+                        entity.clone(),
+                        entity.clone(),
+                        pane_id.clone(),
+                        pane_id.clone(),
+                        pane_id.clone(),
+                        title.clone(),
+                    );
+                    let menu = menu
+                        .item(PopupMenuItem::new("Renommer").on_click(move |_, window, cx| {
+                            e1.update(cx, |this, cx| {
+                                this.start_rename(RenameTarget::Agent(id1.clone()), title.clone(), window, cx)
+                            })
+                        }))
+                        .item(PopupMenuItem::new("Aller à l’agent").on_click(move |_, window, cx| {
+                            e2.update(cx, |this, cx| this.focus_pane(&id2, window, cx))
+                        }));
+                    match isolated.clone() {
+                        Some(dir) => menu.separator().item(
+                            PopupMenuItem::new("Fermer et supprimer la copie isolée").on_click(move |_, window, cx| {
+                                e3.update(cx, |this, cx| this.remove_isolated_copy(&id3, &dir, window, cx))
+                            }),
+                        ),
+                        None => menu,
+                    }
                 }
             })
             .child(div().mt(px(4.)).child(status_glyph(&format!("agent-glyph-{pane_id}"), agent.state, agent.kind)))
@@ -433,6 +456,16 @@ impl Workspace {
                         None => div().truncate().font_weight(FontWeight::MEDIUM).child(title).into_any_element(),
                     })
                     .child(div().text_size(px(12.5)).text_color(tone).child(state_line))
+                    .when_some(branch, |this, branch| {
+                        this.child(
+                            div()
+                                .truncate()
+                                .font_family(theme::mono_family())
+                                .text_size(px(11.))
+                                .text_color(theme::muted())
+                                .child(format!("copie isolée · {branch}")),
+                        )
+                    })
                     .when_some(message, |this, msg| {
                         this.child(div().text_size(px(12.)).text_color(theme::muted()).line_clamp(2).child(msg))
                     })
@@ -449,6 +482,35 @@ impl Workspace {
                             .child(div().truncate().child(child.title.clone().unwrap_or_else(|| "Sous-agent".into())))
                     })),
             )
+    }
+}
+
+impl Workspace {
+    /// Closes the agent, then removes its isolated copy (git refuses while it holds changes not
+    /// committed: the copy then stays, and says why). Its branch stays.
+    pub(super) fn remove_isolated_copy(
+        &mut self,
+        pane_id: &str,
+        dir: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(project) = self.panes.get(pane_id).and_then(|p| self.projects.get(&p.project_id)).cloned() else {
+            return;
+        };
+        self.close_pane(pane_id, window, cx);
+        let dir = dir.to_string();
+        cx.spawn_in(window, async move |_, cx| {
+            let removed =
+                cx.background_executor().spawn(async move { crate::worktrees::remove(&project.path, &dir) }).await;
+            if let Err(error) = removed {
+                let _ = cx.update(|window, cx| {
+                    use gpui_kit::component::WindowExt as _;
+                    window.push_notification(format!("Copie isolée gardée : {error}"), cx);
+                });
+            }
+        })
+        .detach();
     }
 }
 

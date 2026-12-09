@@ -193,6 +193,19 @@ impl Workspace {
         items
     }
 
+    #[cfg(feature = "headless")]
+    pub(super) fn palette_item_labels(&self, cx: &App) -> Vec<String> {
+        self.palette_items(cx)
+            .into_iter()
+            .map(|item| match item {
+                Item::Command(label, _) => label.to_string(),
+                Item::Agent { title, .. } => title,
+                Item::Project { name, .. } => name,
+                Item::File { path, .. } => path,
+            })
+            .collect()
+    }
+
     fn run_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let items = self.palette_items(cx);
         let selected = self.palette.as_ref().map(|p| p.selected).unwrap_or(0);
