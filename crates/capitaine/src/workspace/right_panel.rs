@@ -181,9 +181,9 @@ impl Workspace {
                         .px(px(10.))
                         .border_b_1()
                         .border_color(theme::line())
-                        .children(plan_tab)
                         .child(git_tab)
                         .child(files_tab)
+                        .children(plan_tab)
                         .child(div().flex_1())
                         .when(view == RightView::Git, |d| {
                             d.child(
