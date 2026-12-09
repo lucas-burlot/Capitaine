@@ -139,6 +139,11 @@ impl ChatFold {
         signals
     }
 
+    /// Bumped on every change to a row.
+    pub fn revision(&self) -> u64 {
+        self.rev
+    }
+
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
     }

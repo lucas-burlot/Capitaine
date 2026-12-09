@@ -9,6 +9,10 @@ impl Workspace {
 
     pub(super) fn select_project(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.active_project = Some(id.to_string());
+        // Off the home screen, onto the project's tabs; the review follows the project.
+        if self.page == Some(Page::Home) {
+            self.page = None;
+        }
         self.focus_active_pane(window, cx);
         self.schedule_save(cx);
         cx.notify();

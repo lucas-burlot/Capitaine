@@ -192,6 +192,10 @@ pub struct Workspace {
     config_pages: HashMap<String, (Entity<ClaudeConfigPage>, Subscription)>,
     docker_page: Option<(Entity<DockerPage>, Subscription)>,
     usage: Entity<UsageFooter>,
+    /// The box at the top of the home screen.
+    launcher: Option<home::Launcher>,
+    /// The agent whose changes the review was opened for (its comments go to it).
+    review_agent: Option<String>,
     update_card: Entity<crate::updater::UpdateCard>,
     editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
@@ -324,6 +328,8 @@ impl Workspace {
             config_pages: HashMap::new(),
             docker_page: None,
             usage: cx.new(UsageFooter::new),
+            launcher: None,
+            review_agent: None,
             update_card: cx.new(crate::updater::UpdateCard::new),
             editor_subscriptions: HashMap::new(),
             divider_drag: None,
@@ -339,6 +345,10 @@ impl Workspace {
             _tasks: Vec::new(),
         };
         this.restore(window, cx);
+        // Nothing to come back to: the home screen, to start an agent.
+        if this.tabs.is_empty() && !this.projects.list().is_empty() {
+            this.page = Some(Page::Home);
+        }
 
         // A notification clicked: the window comes forward on the agent it was about.
         this._tasks.push(cx.spawn_in(window, async move |this, cx| {

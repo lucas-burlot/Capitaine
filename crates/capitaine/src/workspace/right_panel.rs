@@ -64,7 +64,8 @@ impl Workspace {
     }
 
     pub(super) fn render_right_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let open = self.right_open;
+        // The home screen and the review take the whole width.
+        let open = self.right_open && !matches!(self.page, Some(Page::Home | Page::Review));
         let project = self.active_project.clone();
         let view = self.right_view;
         // Panels not shown stop polling.

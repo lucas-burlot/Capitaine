@@ -117,6 +117,18 @@ fn main() {
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "08-chat-allowed");
 
+    // The home screen: a second chat waiting on a permission, the first one done.
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.new_agent(true, window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(1000));
+    let second = cx.update(|cx| workspace.read(cx).active_chat()).expect("chat");
+    cx.update(|cx| second.update(cx, |chat, cx| chat.send("Lance les tests", cx)));
+    settle(&mut cx, Duration::from_millis(2500));
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_home(window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(800));
+    shot(&mut cx, window, &out, "21-home");
+    cx.update(|cx| second.update(cx, |chat, cx| chat.answer_first(false, cx)));
+    settle(&mut cx, Duration::from_millis(1000));
+
     // Git: the panel on this repository, then a diff.
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));
     settle(&mut cx, Duration::from_millis(2500));

@@ -27,10 +27,11 @@ mod permissions;
 mod transcript;
 
 pub(crate) use composer::quote_mention;
+pub(crate) use transcript::file_edits;
 pub use transcript::{blocks_of, diff_view};
-use transcript::{file_edits, markdown, pre};
+use transcript::{markdown, pre};
 
-const DENIED: &str = "L’utilisateur a refusé cette action.";
+pub(crate) const DENIED: &str = "L’utilisateur a refusé cette action.";
 const MAX_OUTPUT_CHARS: usize = 20_000;
 const MAX_DIFF_LINES: usize = 400;
 

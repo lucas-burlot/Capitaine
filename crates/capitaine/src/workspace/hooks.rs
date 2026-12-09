@@ -23,6 +23,22 @@ impl Workspace {
         self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
     }
 
+    /// Shows the home screen (the screenshot tool).
+    pub fn show_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_home(window, cx);
+    }
+
+    /// Shows the full-screen Git review of the active project (the screenshot tool).
+    pub fn show_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_review(window, cx);
+    }
+
+    /// Opens the search over everything, with `query` typed (the screenshot tool).
+    pub fn show_palette(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_palette(window, cx);
+        self.set_palette_query(query, window, cx);
+    }
+
     /// Shows or hides the Paramètres page (the screenshot tool).
     pub fn show_settings(&mut self, open: bool, cx: &mut Context<Self>) {
         self.page = open.then_some(Page::Settings);

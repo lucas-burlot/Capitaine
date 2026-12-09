@@ -1,5 +1,6 @@
 //! Claude Code as a chat: transcript, pending prompts and composer, in a pane of the workspace.
 
+pub mod digest;
 mod find;
 // What the end-to-end test and the screenshots tool drive a chat with.
 pub mod fold;
