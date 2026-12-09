@@ -442,62 +442,81 @@ impl UpdateCard {
 }
 
 impl Render for UpdateCard {
+    /// At the bottom of the sidebar: the version line (a click checks for updates), and the card of a
+    /// newer version once one is found.
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let note = match &self.state {
-            State::Checking => Some(("Recherche des mises à jour…".to_string(), false)),
-            State::UpToDate => Some((format!("Capitaine {} est à jour.", current_version()), false)),
-            State::CheckFailed(error) => Some((format!("Recherche impossible : {error}"), true)),
+        let (dot, state) = match &self.state {
+            State::Idle => (theme::done(), String::new()),
+            State::Checking => (theme::working(), "recherche…".to_string()),
+            State::UpToDate => (theme::done(), "à jour".to_string()),
+            State::CheckFailed(_) => (theme::danger(), "recherche impossible".to_string()),
+            State::Available(r) | State::Downloading(r, _) | State::Ready(r, _, _) | State::Installing(r) => {
+                (theme::accent(), format!("{} disponible", r.version))
+            }
+            State::Failed(r, _) => (theme::danger(), format!("{} : échec", r.version)),
+        };
+        let failure = match &self.state {
+            State::CheckFailed(error) => Some(error.clone()),
             _ => None,
         };
-        if let Some((text, error)) = note {
-            return div()
-                .id("update-note")
-                .absolute()
-                .bottom(px(36.))
-                .right(px(16.))
-                .max_w(px(340.))
-                .px_3()
-                .py_2()
-                .rounded_lg()
-                .border_1()
-                .border_color(if error { theme::danger().opacity(0.4) } else { theme::line() })
-                .bg(theme::panel())
-                .shadow_lg()
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(if error { theme::danger_text() } else { theme::muted() })
-                .child(text)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if !matches!(this.state, State::Checking) {
-                        this.state = State::Idle;
-                        cx.notify();
-                    }
-                }))
-                .into_any_element();
-        }
+        let line = div()
+            .id("update-line")
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(28.))
+            .px(px(10.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .text_color(theme::muted())
+            .hover(|d| d.bg(theme::panel_2()))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(
+                    "Version de Capitaine · clic pour rechercher les mises à jour",
+                )
+                .build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.check_on_demand(cx)))
+            .child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(dot))
+            .child(div().flex_1().truncate().child(format!("Capitaine {}", current_version())))
+            .child(div().flex_shrink_0().child(state));
         let release = match &self.state {
-            State::Idle | State::Checking | State::UpToDate | State::CheckFailed(_) => return div().into_any_element(),
             State::Available(r)
             | State::Downloading(r, _)
             | State::Ready(r, _, _)
             | State::Installing(r)
-            | State::Failed(r, _) => r.clone(),
+            | State::Failed(r, _) => Some(r.clone()),
+            _ => None,
         };
-        let button = |id: &'static str, label: String, primary: bool| {
+        let Some(release) = release else {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(line)
+                .when_some(failure, |d, error| {
+                    d.child(div().px(px(10.)).text_size(px(11.5)).text_color(theme::danger_text()).child(error))
+                })
+                .into_any_element();
+        };
+        let pill = |id: &'static str, label: String, primary: bool| {
             div()
                 .id(id)
-                .px_2p5()
-                .py_1()
-                .rounded_md()
+                .flex()
+                .items_center()
+                .h(px(26.))
+                .px(px(10.))
+                .rounded_full()
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .map(|d| {
                     if primary {
-                        d.bg(theme::accent()).text_color(theme::bg())
+                        d.bg(theme::accent()).text_color(theme::on_accent()).hover(|d| d.bg(theme::accent_hover()))
                     } else {
                         d.border_1()
-                            .border_color(theme::line())
+                            .border_color(theme::control())
                             .text_color(theme::fg())
                             .hover(|d| d.bg(theme::panel_2()))
                     }
@@ -507,16 +526,17 @@ impl Render for UpdateCard {
         let actions = match self.state.clone() {
             State::Available(r) => div()
                 .flex()
-                .gap_2()
+                .flex_wrap()
+                .gap_1p5()
                 .child(
-                    button(
+                    pill(
                         "update-install",
                         if r.asset.is_some() { "Installer".into() } else { "Télécharger".into() },
                         true,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.install(cx))),
                 )
-                .child(button("update-later", "Plus tard".into(), false).on_click(cx.listener(|this, _, _, cx| {
+                .child(pill("update-later", "Plus tard".into(), false).on_click(cx.listener(|this, _, _, cx| {
                     if let State::Available(r) = &this.state {
                         this.dismissed = Some(r.version.clone());
                     }
@@ -532,7 +552,7 @@ impl Render for UpdateCard {
                 )
                 .child(
                     div()
-                        .h(px(4.))
+                        .h(px(5.))
                         .rounded_full()
                         .bg(theme::line())
                         .child(div().h_full().rounded_full().bg(theme::accent()).w(relative(percent as f32 / 100.))),
@@ -545,18 +565,16 @@ impl Render for UpdateCard {
                     d.child(div().text_size(px(12.)).text_color(theme::danger_text()).child(note))
                 })
                 .child(
-                    div().flex().gap_2().child(
-                        button(
-                            "update-finish",
-                            match prepared {
-                                Prepared::Deb { .. } => "Installer et redémarrer".into(),
-                                _ if prepared.restarts() => "Redémarrer pour mettre à jour".into(),
-                                _ => "Ouvrir l’installeur".into(),
-                            },
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.finish(prepared.clone(), cx))),
-                    ),
+                    pill(
+                        "update-finish",
+                        match prepared {
+                            Prepared::Deb { .. } => "Installer et redémarrer".into(),
+                            _ if prepared.restarts() => "Redémarrer pour mettre à jour".into(),
+                            _ => "Ouvrir l’installeur".into(),
+                        },
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.finish(prepared.clone(), cx))),
                 ),
             State::Installing(_) => div()
                 .flex()
@@ -579,7 +597,7 @@ impl Render for UpdateCard {
                             .child(format!("Échec du téléchargement : {error}")),
                     )
                     .child(
-                        button("update-page", "Ouvrir la page de la version".into(), false)
+                        pill("update-page", "Ouvrir la page de la version".into(), false)
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
             }
@@ -587,48 +605,50 @@ impl Render for UpdateCard {
         };
         let url = release.url.clone();
         div()
-            .absolute()
-            .bottom(px(36.))
-            .right(px(16.))
-            .w(px(340.))
             .flex()
             .flex_col()
             .gap_2()
-            .p_3()
-            .rounded_lg()
+            .p(px(10.))
+            .rounded(px(10.))
+            .bg(theme::tint(theme::accent(), 0.09))
             .border_1()
-            .border_color(theme::accent().opacity(0.4))
-            .bg(theme::panel())
-            .shadow_lg()
+            .border_color(theme::tint(theme::accent(), 0.3))
             .child(
                 div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Capitaine {} est disponible", release.version)),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::faint())
-                    .child(format!("Tu as la version {}", current_version())),
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!("Capitaine {} est disponible", release.version)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(theme::muted())
+                            .child(format!("Tu as la version {}", current_version())),
+                    ),
             )
             .when(!release.notes.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .text_size(px(12.))
-                        .text_color(theme::muted())
-                        .children(release.notes.iter().take(6).map(|n| div().child(format!("• {n}")))),
-                )
+                d.child(div().flex().flex_col().gap_1().text_size(px(12.5)).children(release.notes.iter().take(4).map(
+                    |n| {
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(div().flex_shrink_0().mt(px(7.)).size(px(5.)).rounded_full().bg(theme::accent()))
+                            .child(div().flex_1().min_w_0().child(n.clone()))
+                    },
+                )))
             })
             .child(
                 div()
                     .id("update-notes")
                     .cursor_pointer()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::accent())
+                    .hover(|d| d.underline())
                     .child("Toutes les nouveautés")
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             )

@@ -36,11 +36,14 @@ use ui::{icons, theme};
 mod commands;
 mod editors;
 mod events;
+mod home;
+mod palette;
 mod pane_grid;
 mod panes;
 mod persistence;
 mod projects;
 mod rename;
+mod review;
 mod right_panel;
 mod settings;
 mod sidebar;
@@ -83,9 +86,13 @@ pub struct Tab {
     pub editor: Option<Entity<EditorView>>,
 }
 
-/// What covers the tabs: from the sidebar's bottom buttons, or the title bar's for Paramètres.
+/// What covers the tabs: the home screen, the full-screen Git review, or a page from the header.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
+    /// Every agent, by what it needs from you, and a box to start a new one.
+    Home,
+    /// The active project's Git panel and diff, full screen.
+    Review,
     ClaudeConfig,
     Docker,
     Settings,
@@ -477,6 +484,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_toggle_preview))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.toggle_page(Page::Settings, window, cx)))
+            .on_action(cx.listener(|this, _: &GoHome, window, cx| this.go_home(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenReview, window, cx| this.open_review(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenPalette, window, cx| this.open_palette(window, cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| {
                 this.update_card.update(cx, |card, cx| card.check_on_demand(cx))
             }))
@@ -528,38 +538,7 @@ impl Render for Workspace {
             .size_full()
             .bg(theme::bg())
             .text_color(theme::fg())
-            .child(
-                TitleBar::new().child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(icons::logo().size(px(16.)))
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Capitaine"))
-                        .when_some(project, |this, p| {
-                            this.child(div().text_size(px(12.)).text_color(theme::faint()).child(p.name))
-                        })
-                        .child({
-                            let open = self.sidebar_open;
-                            icon_button(
-                                "toggle-sidebar",
-                                "panel-left",
-                                if open { "Masquer la barre latérale" } else { "Afficher la barre latérale" },
-                            )
-                            .when(!open, |d| d.text_color(theme::accent()))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.on_toggle_sidebar(&ToggleSidebar, window, cx)),
-                            )
-                        })
-                        .child(
-                            icon_button("open-settings", "settings", "Paramètres").on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_page(Page::Settings, window, cx)),
-                            ),
-                        )
-                        // Linux and Windows have no menu bar: the app's menus are behind ⋯.
-                        .when(!cfg!(target_os = "macos"), |this| this.child(self.render_app_menu())),
-                ),
-            )
+            .child(self.render_header(cx))
             .child(
                 div()
                     .flex()
@@ -569,8 +548,6 @@ impl Render for Workspace {
                     .child(content)
                     .children(right),
             )
-            .child(self.usage.clone())
-            .child(self.update_card.clone())
             .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
     }
 }

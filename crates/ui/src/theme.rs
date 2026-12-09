@@ -19,14 +19,27 @@ pub struct Palette {
     pub dark: bool,
     bg: u32,
     panel: u32,
+    /// Under the mouse, in lists and bars.
     panel_2: u32,
+    /// Cards and popovers, a step above the background.
+    surface: u32,
+    /// Raised items: the user's messages, chips, segmented controls.
+    raised: u32,
     line: u32,
+    /// Borders of cards that stand out (popovers, the composer).
+    line_strong: u32,
+    /// Borders of outlined buttons.
+    control: u32,
+    /// Behind code, diffs and commands.
+    code_bg: u32,
     fg: u32,
     muted: u32,
     faint: u32,
     accent: u32,
     accent_hover: u32,
     accent_active: u32,
+    /// Text on a filled accent.
+    on_accent: u32,
     waiting: u32,
     working: u32,
     done: u32,
@@ -61,31 +74,37 @@ pub const THEMES: [Palette; 4] = [
     Palette {
         id: "capitaine",
         name: "Capitaine",
-        description: "Sombre, accent doré",
+        description: "Nuit marine, accent laiton",
         dark: true,
-        bg: 0x0e0f13,
-        panel: 0x15171c,
-        panel_2: 0x1b1e24,
-        line: 0x262a32,
-        fg: 0xd6d8df,
-        muted: 0x9a9fab,
-        faint: 0x7a808e,
-        accent: 0xe2c08d,
-        accent_hover: 0xe9cea4,
-        accent_active: 0xd4ad74,
-        waiting: 0xf08a5d,
-        working: 0x61afef,
-        done: 0x98c379,
-        danger: 0xe06c75,
-        danger_text: 0xfca5a5,
-        warning: 0xe5c07b,
-        added_text: 0xbfe3a8,
-        removed_text: 0xf5b3b9,
-        selection: 0x3a3f4f,
-        scrollbar_thumb: 0x2a2e37,
+        bg: 0x0a0e16,
+        panel: 0x0c111a,
+        panel_2: 0x18202e,
+        surface: 0x0f141e,
+        raised: 0x161d2b,
+        line: 0x1e2636,
+        line_strong: 0x2a3447,
+        control: 0x3a465c,
+        code_bg: 0x070a11,
+        fg: 0xe8ecf4,
+        muted: 0xa6b0c4,
+        faint: 0x7c879d,
+        accent: 0xe7bd76,
+        accent_hover: 0xedc98c,
+        accent_active: 0xcfa55d,
+        on_accent: 0x1b1407,
+        waiting: 0xff9668,
+        working: 0x78b6ff,
+        done: 0x7fd4a3,
+        danger: 0xf58694,
+        danger_text: 0xf9aab4,
+        warning: 0xe9c47e,
+        added_text: 0xb4ead0,
+        removed_text: 0xf9bcc4,
+        selection: 0x2a3a57,
+        scrollbar_thumb: 0x232d40,
         ansi: [
-            0x1b1d23, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc8ccd4, //
-            0x5c6370, 0xf07f88, 0xa9d48a, 0xf0cf8e, 0x7cc0f5, 0xd58ee8, 0x6fcad6, 0xf2f3f5,
+            0x161d2b, 0xf58694, 0x7fd4a3, 0xe7bd76, 0x78b6ff, 0xc9a0f5, 0x6fd0d6, 0xc9d1e0, //
+            0x5d6880, 0xff9aa6, 0x9be3bb, 0xf0cd90, 0x97c7ff, 0xd8b6f8, 0x8adde2, 0xf2f5fa,
         ],
     },
     Palette {
@@ -96,13 +115,19 @@ pub const THEMES: [Palette; 4] = [
         bg: 0x0b1220,
         panel: 0x101a2b,
         panel_2: 0x16223a,
+        surface: 0x0e1726,
+        raised: 0x1a2740,
         line: 0x22304a,
+        line_strong: 0x2c3c5a,
+        control: 0x3a4c6c,
+        code_bg: 0x08101c,
         fg: 0xd5deec,
         muted: 0x93a1b8,
         faint: 0x74829a,
         accent: 0x5ccfe6,
         accent_hover: 0x7dd9ec,
         accent_active: 0x45b8cf,
+        on_accent: 0x062029,
         waiting: 0xf2a25c,
         working: 0x7aa2f7,
         done: 0x8bd5a0,
@@ -126,13 +151,19 @@ pub const THEMES: [Palette; 4] = [
         bg: 0x111111,
         panel: 0x171717,
         panel_2: 0x1f1f1f,
+        surface: 0x141414,
+        raised: 0x222222,
         line: 0x2b2b2b,
+        line_strong: 0x363636,
+        control: 0x454545,
+        code_bg: 0x0c0c0c,
         fg: 0xe0e0e0,
         muted: 0xa0a0a0,
         faint: 0x7f7f7f,
         accent: 0xb4a7f5,
         accent_hover: 0xc7bdf8,
         accent_active: 0x9d8ef0,
+        on_accent: 0x1a1433,
         waiting: 0xf0905d,
         working: 0x6cb6ff,
         done: 0x8fcf8a,
@@ -156,13 +187,19 @@ pub const THEMES: [Palette; 4] = [
         bg: 0xfbfaf7,
         panel: 0xf3f1ec,
         panel_2: 0xe9e6df,
+        surface: 0xffffff,
+        raised: 0xefece6,
         line: 0xdcd8cf,
+        line_strong: 0xcdc8bd,
+        control: 0xbdb7aa,
+        code_bg: 0xf6f4ef,
         fg: 0x24262b,
         muted: 0x5c6069,
         faint: 0x7b7f88,
         accent: 0x93641a,
         accent_hover: 0x7f5616,
         accent_active: 0x6e4a12,
+        on_accent: 0xffffff,
         waiting: 0xc2501c,
         working: 0x2f6fbf,
         done: 0x3b8236,
@@ -207,8 +244,39 @@ pub fn panel() -> Hsla {
 pub fn panel_2() -> Hsla {
     hex(current().panel_2)
 }
+/// Cards and popovers.
+pub fn surface() -> Hsla {
+    hex(current().surface)
+}
+/// The user's messages, chips, the selected segment of a switch.
+pub fn raised() -> Hsla {
+    hex(current().raised)
+}
 pub fn line() -> Hsla {
     hex(current().line)
+}
+/// Borders that stand out: popovers, the composer, dialogs.
+pub fn line_strong() -> Hsla {
+    hex(current().line_strong)
+}
+/// Borders of outlined buttons.
+pub fn control() -> Hsla {
+    hex(current().control)
+}
+/// Behind code, diffs and commands.
+pub fn code_bg() -> Hsla {
+    hex(current().code_bg)
+}
+/// Text and icons on a filled accent.
+pub fn on_accent() -> Hsla {
+    hex(current().on_accent)
+}
+
+/// `color` laid over the background at `amount` (0 to 1), opaque: tinted cards and their borders.
+pub fn tint(color: Hsla, amount: f32) -> Hsla {
+    let (a, b) = (Rgba::from(bg()), Rgba::from(color));
+    let t = amount.clamp(0., 1.);
+    Rgba { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1. }.into()
 }
 pub fn fg() -> Hsla {
     hex(current().fg)
@@ -303,9 +371,18 @@ pub fn named(color: NamedColor) -> Hsla {
     }
 }
 
+// Not Geist Mono: its contextual alternates join hyphens across spaces (`-- --`), wrong for commands.
 const MONO_FONTS: [&str; 7] =
     ["JetBrains Mono", "Cascadia Code", "SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Ubuntu Mono"];
-const UI_FONTS: [&str; 6] = ["Inter", "SF Pro Text", "Segoe UI", "Ubuntu Sans", "Ubuntu", "Cantarell"];
+const UI_FONTS: [&str; 7] = ["Geist", "Inter", "SF Pro Text", "Segoe UI", "Ubuntu Sans", "Ubuntu", "Cantarell"];
+
+/// Geist (SIL Open Font License, assets/fonts/OFL.txt), bundled so the interface looks the same
+/// everywhere.
+const BUNDLED_FONTS: [&[u8]; 3] = [
+    include_bytes!("../../../assets/fonts/Geist-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/Geist-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/Geist-SemiBold.ttf"),
+];
 
 fn first_installed(window: &Window, candidates: &[&str]) -> Option<SharedString> {
     let installed = window.text_system().all_font_names();
@@ -326,6 +403,12 @@ pub fn mono_font(window: &Window) -> Font {
 
 /// Picks the fonts and applies the theme in use (see [`select`]) to the component library.
 pub fn install(window: &mut Window, cx: &mut App) {
+    if FONTS.get().is_none() {
+        let fonts = BUNDLED_FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect();
+        if let Err(error) = window.text_system().add_fonts(fonts) {
+            eprintln!("Polices Geist non chargées : {error:#}");
+        }
+    }
     FONTS.get_or_init(|| (first_installed(window, &UI_FONTS), first_installed(window, &MONO_FONTS)));
     apply(cx);
 }
@@ -343,7 +426,7 @@ pub fn apply(cx: &mut App) {
         if let Some(mono) = mono {
             theme.mono_font_family = mono;
         }
-        theme.font_size = px(13.);
+        theme.font_size = px(13.5);
         theme.mono_font_size = px(13.);
         theme.radius = px(6.);
         // The code editor keeps the library's syntax colors, on the theme's background.
@@ -364,8 +447,8 @@ pub fn apply(cx: &mut App) {
         c.primary = accent();
         c.primary_hover = accent_hover();
         c.primary_active = hex(p.accent_active);
-        c.primary_foreground = bg();
-        c.popover = panel_2();
+        c.primary_foreground = on_accent();
+        c.popover = surface();
         c.popover_foreground = fg();
         c.ring = accent();
         c.selection = terminal_selection();

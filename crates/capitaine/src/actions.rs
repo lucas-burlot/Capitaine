@@ -26,6 +26,9 @@ gpui_kit::actions!(
         CheckForUpdates,
         OpenReleases,
         OpenSettings,
+        OpenPalette,
+        GoHome,
+        OpenReview,
         Quit
     ]
 );
@@ -45,6 +48,7 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
     menus.push(Menu::new("Fichier").items([
         MenuItem::action("Ajouter un projet…", AddProject),
         MenuItem::action("Rechercher un fichier…", FindFile),
+        MenuItem::action("Rechercher partout…", OpenPalette),
         MenuItem::separator(),
         MenuItem::action("Nouvel onglet", NewTerminal),
         MenuItem::action("Nouvel agent Claude", NewAgent),
@@ -63,6 +67,9 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
         MenuItem::action("Basculer Chat ↔ Terminal", ToggleAgentView),
     ]));
     let mut view = vec![
+        MenuItem::action("Accueil", GoHome),
+        MenuItem::action("Revue Git", OpenReview),
+        MenuItem::separator(),
         MenuItem::action("Barre latérale", ToggleSidebar),
         MenuItem::action("Panneau de droite", ToggleRightPanel),
     ];
@@ -95,6 +102,9 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-shift-s", ToggleSidebar, None),
             KeyBinding::new("cmd-b", ToggleRightPanel, None),
             KeyBinding::new("cmd-p", FindFile, None),
+            KeyBinding::new("cmd-k", OpenPalette, None),
+            KeyBinding::new("cmd-shift-h", GoHome, None),
+            KeyBinding::new("cmd-shift-g", OpenReview, None),
             KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-shift-v", TogglePreview, Some("FileEditor")),
             KeyBinding::new("cmd-c", Copy, Some("Terminal")),
@@ -117,6 +127,11 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-shift-s", ToggleSidebar, None),
             KeyBinding::new("ctrl-shift-b", ToggleRightPanel, None),
             KeyBinding::new("ctrl-shift-p", FindFile, None),
+            // Ctrl+K stays the shell's in a terminal; Ctrl+Shift+K opens the search everywhere.
+            KeyBinding::new("ctrl-k", OpenPalette, Some("Workspace && !Terminal")),
+            KeyBinding::new("ctrl-shift-k", OpenPalette, None),
+            KeyBinding::new("ctrl-shift-h", GoHome, None),
+            KeyBinding::new("ctrl-shift-g", OpenReview, None),
             KeyBinding::new("ctrl-,", OpenSettings, None),
             KeyBinding::new("ctrl-shift-v", TogglePreview, Some("FileEditor")),
             KeyBinding::new("ctrl-shift-c", Copy, Some("Terminal")),
