@@ -200,6 +200,8 @@ pub struct Workspace {
     /// The agent whose changes the review was opened for (its comments go to it).
     review_agent: Option<String>,
     review: review::ReviewState,
+    palette: Option<palette::Palette>,
+    palette_open: bool,
     update_card: Entity<crate::updater::UpdateCard>,
     editor_subscriptions: HashMap<String, Subscription>,
     divider_drag: Option<DividerDrag>,
@@ -339,6 +341,8 @@ impl Workspace {
             launcher: None,
             review_agent: None,
             review: Default::default(),
+            palette: None,
+            palette_open: false,
             update_card: cx.new(crate::updater::UpdateCard::new),
             editor_subscriptions: HashMap::new(),
             divider_drag: None,
@@ -568,5 +572,6 @@ impl Render for Workspace {
                     .children(right),
             )
             .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
+            .children(self.render_palette(cx))
     }
 }

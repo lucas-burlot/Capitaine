@@ -180,6 +180,14 @@ fn main() {
     settle(&mut cx, Duration::from_millis(2500));
     shot(&mut cx, window, &out, "15-file-search");
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.find_file(window, cx))).unwrap();
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_palette("", window, cx))).unwrap();
+    settle(&mut cx, Duration::from_millis(800));
+    shot(&mut cx, window, &out, "15b-palette");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_palette("lay", window, cx)))
+        .unwrap();
+    settle(&mut cx, Duration::from_millis(1200));
+    shot(&mut cx, window, &out, "15c-palette-query");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_palette("", window, cx))).unwrap();
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_right_panel(true, cx)));
 
     // The pages over the tabs.

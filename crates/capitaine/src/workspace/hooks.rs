@@ -47,8 +47,11 @@ impl Workspace {
     }
 
     /// Opens the search over everything, with `query` typed (the screenshot tool).
+    /// An empty query closes it when it's open, as Ctrl K pressed again.
     pub fn show_palette(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_palette(window, cx);
+        if !self.palette_open || query.is_empty() {
+            self.open_palette(window, cx);
+        }
         self.set_palette_query(query, window, cx);
     }
 
