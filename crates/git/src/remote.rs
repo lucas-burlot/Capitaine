@@ -5,11 +5,14 @@ use super::*;
 /// ssh must not ask for a passphrase or a host-key confirmation: nobody can answer. ssh-agent keys
 /// still work; a user-chosen ssh command is left alone.
 pub(crate) fn network(repo_root: &str, args: &[&str]) -> Output {
+    run(repo_root, args, batch_ssh(repo_root), NETWORK_TIMEOUT)
+}
+
+pub(crate) fn batch_ssh(repo_root: &str) -> &'static [(&'static str, &'static str)] {
     let custom = std::env::var_os("GIT_SSH_COMMAND").is_some()
         || std::env::var_os("GIT_SSH").is_some()
         || git(repo_root, &["config", "--get", "core.sshCommand"]).is_some_and(|s| !s.trim().is_empty());
-    let env: &[(&str, &str)] = if custom { &[] } else { &[("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")] };
-    run(repo_root, args, env, NETWORK_TIMEOUT)
+    if custom { &[] } else { &[("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")] }
 }
 
 pub(crate) fn config(repo_root: &str, key: &str) -> String {

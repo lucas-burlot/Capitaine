@@ -2377,6 +2377,7 @@ version = "2.0.0"
 dependencies = [
  "agents",
  "libc",
+ "serde_json",
  "uuid",
 ]
 

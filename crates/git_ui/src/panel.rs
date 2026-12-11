@@ -20,6 +20,8 @@ pub enum GitPanelEvent {
     OpenDiff(Box<DiffRequest>),
     /// The repository moved (commit, switch…): the sidebar's branch line should follow.
     Changed,
+    /// A message for Claude about this branch's pull request (failed checks, reviewers' comments).
+    SendToClaude(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,6 +84,7 @@ pub struct GitPanel {
     /// Folders folded in the tree, as `<area>:<path>`.
     collapsed: HashSet<String>,
     visible: bool,
+    pr_panel: pull_request::PrPanel,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -93,6 +96,7 @@ mod changes;
 mod commit;
 mod conflicts;
 mod merge;
+mod pull_request;
 mod stash;
 mod tree;
 
@@ -145,6 +149,9 @@ impl GitPanel {
                     if tick % FETCH_EVERY == FETCH_EVERY - 1 {
                         let _ = this.update(cx, |this, cx| this.background_fetch(cx));
                     }
+                    if tick % pull_request::PR_EVERY == pull_request::PR_EVERY - 1 {
+                        let _ = this.update(cx, |this, cx| this.refresh_pr(cx));
+                    }
                     if this.update(cx, |this, cx| this.refresh(cx)).is_err() {
                         break;
                     }
@@ -175,6 +182,7 @@ impl GitPanel {
             tree: UiState::load().git_tree,
             collapsed: HashSet::new(),
             visible: false,
+            pr_panel: Default::default(),
             _subscriptions: vec![subscription],
             _poll: poll,
         };
@@ -185,6 +193,7 @@ impl GitPanel {
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if visible && !self.visible {
             self.refresh(cx);
+            self.refresh_pr(cx);
         }
         self.visible = visible;
     }
@@ -206,6 +215,11 @@ impl GitPanel {
                 this.loaded = true;
                 this.status = status;
                 this.stashes = stashes;
+                // Another branch, or the first look: its pull request.
+                let branch = this.status.as_ref().and_then(|s| s.branch.clone());
+                if this.visible && (changed && branch != this.pr_panel_branch()) {
+                    this.refresh_pr(cx);
+                }
                 if changed {
                     cx.emit(GitPanelEvent::Changed);
                     cx.notify();
@@ -300,6 +314,7 @@ impl Render for GitPanel {
                 .min_h_0()
                 .overflow_y_scroll()
                 .pb_2()
+                .children(self.render_pull_request(cx))
                 .children(self.render_operation(cx))
                 .children(self.render_merge_follow_up(cx))
                 .child(self.render_commit_box(cx))

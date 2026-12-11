@@ -27,19 +27,42 @@ pub struct ClaudeCli {
     pub env: Vec<(String, String)>,
 }
 
+/// The login shell's PATH, then the app's own: where the user's command-line tools are.
+fn user_path() -> &'static str {
+    static PATH: OnceLock<String> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let login = login_shell_path();
+        let own = std::env::var("PATH").unwrap_or_default();
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        [login.as_str(), own.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(sep)
+    })
+}
+
+/// The GitHub CLI (`gh`), for pull requests; None when it isn't installed.
+pub fn resolve_gh() -> Option<&'static Path> {
+    static RESOLVED: OnceLock<Option<PathBuf>> = OnceLock::new();
+    RESOLVED
+        .get_or_init(|| {
+            // Test hook: a stand-in for gh.
+            if let Some(bin) = std::env::var_os("CAPITAINE_GH_BIN") {
+                return Some(PathBuf::from(bin));
+            }
+            let names: &[&str] = if cfg!(windows) { &["gh.exe"] } else { &["gh"] };
+            find_program(names, user_path())
+        })
+        .as_deref()
+}
+
 /// The `claude` executable and the environment to run it with; None when it isn't installed.
 pub fn resolve_claude() -> Option<&'static ClaudeCli> {
     static RESOLVED: OnceLock<Option<ClaudeCli>> = OnceLock::new();
     RESOLVED
         .get_or_init(|| {
-            let login = login_shell_path();
-            let own = std::env::var("PATH").unwrap_or_default();
             let sep = if cfg!(windows) { ";" } else { ":" };
-            let path_value =
-                [login.as_str(), own.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(sep);
+            let path_value = user_path();
             // Test hook: a stand-in for Claude Code.
             let program =
-                std::env::var_os("CAPITAINE_CLAUDE_BIN").map(PathBuf::from).or_else(|| find_claude(&path_value))?;
+                std::env::var_os("CAPITAINE_CLAUDE_BIN").map(PathBuf::from).or_else(|| find_claude(path_value))?;
             let mut env: Vec<(String, String)> = std::env::vars()
                 // The markers that make Claude think it runs inside another Claude.
                 .filter(|(k, _)| k != "CLAUDECODE" && k != "CLAUDE_CODE_ENTRYPOINT" && k != "PATH")
@@ -54,6 +77,11 @@ pub fn resolve_claude() -> Option<&'static ClaudeCli> {
 
 fn find_claude(path_value: &str) -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
+    find_program(names, path_value)
+}
+
+/// The first of `names` in the PATH, or where installers usually put them.
+fn find_program(names: &[&str], path_value: &str) -> Option<PathBuf> {
     let home = store::paths::home_dir();
     let sep = if cfg!(windows) { ';' } else { ':' };
     let mut dirs: Vec<PathBuf> = path_value.split(sep).filter(|d| !d.is_empty()).map(PathBuf::from).collect();
