@@ -307,6 +307,40 @@ pub fn resolve_conflict(repo_root: &str, path: &str) -> GitResult<(String, Strin
     Ok((content, explanation))
 }
 
+const PR_SYSTEM: &str = "You write GitHub pull request descriptions. Output ONLY the title on the first line, then a blank line, then the description in GitHub Markdown. No code fences around the whole answer, no preamble, no explanation of your choices.";
+
+/// A title and a description for a pull request of the current branch into `base`, from its
+/// commits and its diff: (title, body).
+pub fn pull_request_description(repo_root: &str, base: &str) -> GitResult<(String, String)> {
+    // The base as the remote has it when known: the local one may be behind.
+    let remote_base = format!("origin/{base}");
+    let base_ref = if git(repo_root, &["rev-parse", "--verify", "--quiet", &remote_base]).is_some() {
+        remote_base
+    } else {
+        base.to_string()
+    };
+    let range = format!("{base_ref}...HEAD");
+    let commits = git(repo_root, &["log", "--format=- %s%n%b", &format!("{base_ref}..HEAD")]).unwrap_or_default();
+    if commits.trim().is_empty() {
+        return Err(format!("Aucun commit à proposer : la branche n’a rien de plus que {base}"));
+    }
+    let diff_stat = git(repo_root, &["diff", "--no-color", "--stat=120", &range]).unwrap_or_default();
+    let diff = git(repo_root, &["diff", "--no-color", "--no-ext-diff", "--find-renames", &range]).unwrap_or_default();
+    let branch = git(repo_root, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
+    let prompt = format!(
+        "Write the pull request for the branch below, to be merged into `{base}`.\n\nRules:\n- Title: at most 72 characters, says what the change does for the project; follow the commits' conventions (format, language).\n- Description: in the language of the commits. A short summary of what changes and why, then a bulleted list of the notable changes. Add a \"How to test\" section only when the diff makes it obvious.\n- Never invent facts that the commits and the diff do not show.\n\nBranch: {}\n\nCommits:\n{}\n\nFiles changed:\n{}\n\nDiff:\n{}",
+        branch.trim(),
+        commits.trim(),
+        diff_stat.trim(),
+        bound_diff(&diff)
+    );
+    let answer = ask_claude(&prompt, PR_SYSTEM, repo_root, Duration::from_secs(180))?;
+    let answer = clean_commit_message(&answer);
+    let (title, body) = answer.split_once('\n').unwrap_or((answer.as_str(), ""));
+    let title = title.trim().trim_start_matches('#').trim().to_string();
+    Ok((title, body.trim().to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

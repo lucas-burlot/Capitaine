@@ -112,6 +112,8 @@ Ce que l'agent a changé, rangé par dossiers, avec le **diff en un clic**. La *
 
 Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix, et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude**, et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
 
+**Jusqu'à la pull request.** Sur un dépôt GitHub, le panneau Git ouvre la pull request de ta branche (titre et description écrits par Claude d'un ✨), puis la suit : ses vérifications de CI, sa relecture, ses commentaires. Une vérification échoue ? **Envoyer l'échec à Claude** lui transmet le journal de la CI pour qu'il corrige. Un relecteur commente ? **Envoyer les commentaires à Claude**. Et quand tout est vert, **Fusionner** (merge, squash ou rebase), en supprimant la branche au passage. Il faut [GitHub CLI](https://cli.github.com) (`gh`), connecté avec `gh auth login`.
+
 ### 🔎 Tout, à portée de <kbd>Ctrl</kbd> <kbd>K</kbd>
 
 <p align="center">
@@ -156,7 +158,7 @@ Change de branche, indexe, commite, pousse, récupère, **merge** dans la branch
 | 🪟 **Windows** 10 / 11 | [**Capitaine-win-x64.exe**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-win-x64.exe) |
 | 🐧 **Linux** | [**.deb**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/capitaine-linux-amd64.deb) (Ubuntu, Debian) · [**AppImage**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-linux-x86_64.AppImage) |
 
-Il te faut [Claude Code](https://claude.com/claude-code) **2.1.295 ou plus**, déjà connecté, et `git` pour le panneau Git. Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
+Il te faut [Claude Code](https://claude.com/claude-code) **2.1.295 ou plus**, déjà connecté, et `git` pour le panneau Git. Pour les pull requests, [GitHub CLI](https://cli.github.com) (`gh`). Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
 
 <details>
 <summary><b>⚠️ Premier lancement : les applications ne sont pas encore signées</b></summary>
@@ -250,7 +252,8 @@ Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <
 > **Pas de serveur Capitaine**, ni compte, ni télémétrie. Tout se passe entre ta machine et ta CLI Claude Code.
 
 - **Claude passe par ta CLI Claude Code**, en chat comme en terminal : ton code part chez Anthropic exactement comme dans une session Claude Code, avec ta connexion.
-- **Les fonctions IA du panneau Git** (message de commit, résolution de conflit) ne partent que quand tu cliques, via `claude -p` sans outils.
+- **Les fonctions IA du panneau Git** (message de commit, description de pull request, résolution de conflit) ne partent que quand tu cliques, via `claude -p` sans outils.
+- **Les pull requests** passent par ta CLI GitHub (`gh`) et sa connexion : Capitaine ne voit jamais ton jeton GitHub.
 - **Le quota** est lu avec la connexion de Claude Code. Le jeton ne quitte pas l'application et n'est envoyé qu'à `api.anthropic.com`.
 - **Les mises à jour** n'interrogent que les releases GitHub de ce dépôt.
 

@@ -27,7 +27,7 @@ impl Workspace {
         if let Some((panel, _)) = self.git_panels.get(key) {
             return panel.clone();
         }
-        let panel = cx.new(|cx| GitPanel::new(path, window, cx));
+        let panel = cx.new(|cx| GitPanel::new(path.clone(), window, cx));
         let (id, key_owned) = (project_id.to_string(), key.to_string());
         let subscription =
             cx.subscribe_in(&panel, window, move |this, _, event: &GitPanelEvent, window, cx| match event {
@@ -36,6 +36,7 @@ impl Workspace {
                 }
                 GitPanelEvent::OpenDiff(request) => this.open_diff(&id, request, window, cx),
                 GitPanelEvent::Changed => this.refresh_branch(&id, cx),
+                GitPanelEvent::SendToClaude(text) => this.send_to_folder_chat(&id, &path, text, window, cx),
             });
         self.git_panels.insert(key.to_string(), (panel.clone(), subscription));
         panel

@@ -164,6 +164,31 @@ impl Workspace {
         self.send_to_project_chat(project_id, &message, window, cx);
     }
 
+    /// A message about a pull request, to the chat working in `folder` (an isolated copy has its
+    /// own), else as [`Self::send_to_project_chat`].
+    pub(super) fn send_to_folder_chat(
+        &mut self,
+        project_id: &str,
+        folder: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let here = self.pane_order.get(project_id).and_then(|panes| {
+            panes.iter().rev().find_map(|id| match self.panes.get(id).map(|p| &p.view) {
+                Some(PaneView::Chat(chat)) if chat.read(cx).cwd == folder => Some((id.clone(), chat.clone())),
+                _ => None,
+            })
+        });
+        match here {
+            Some((pane_id, chat)) => {
+                chat.update(cx, |chat, cx| chat.send(text, cx));
+                self.focus_pane(&pane_id, window, cx);
+            }
+            None => self.send_to_project_chat(project_id, text, window, cx),
+        }
+    }
+
     /// `text` to the project's chat (see [`Self::review_chat`]), or to a new one; shown afterwards.
     fn send_to_project_chat(&mut self, project_id: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.review_chat(project_id) {

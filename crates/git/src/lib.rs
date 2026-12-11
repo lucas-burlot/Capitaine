@@ -40,6 +40,11 @@ pub fn run(cwd: &str, args: &[&str], env: &[(&str, &str)], timeout: Duration) ->
         .current_dir(cwd)
         .envs(NON_INTERACTIVE_ENV)
         .envs(env.iter().copied());
+    exec(command, timeout, "git est introuvable")
+}
+
+/// Runs `command` without stdin, killed after `timeout`.
+fn exec(mut command: Command, timeout: Duration, missing: &str) -> Output {
     command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -50,7 +55,7 @@ pub fn run(cwd: &str, args: &[&str], env: &[(&str, &str)], timeout: Duration) ->
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let Ok(child) = command.spawn() else {
-        return Output { ok: false, stdout: String::new(), stderr: "git est introuvable".into() };
+        return Output { ok: false, stdout: String::new(), stderr: missing.into() };
     };
     // A watchdog kills git if it hangs (a remote that never answers).
     let pid = child.id();
@@ -125,6 +130,7 @@ mod blob;
 mod branches;
 mod commit;
 mod conflicts;
+pub mod github;
 mod merge;
 mod remote;
 mod stash;
