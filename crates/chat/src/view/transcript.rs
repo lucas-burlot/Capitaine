@@ -11,7 +11,9 @@ impl ChatView {
         let marker = self.marker(&block);
         let content = match block {
             Block::Row(i) => self.render_row(i, working, cx),
+            Block::Aside(i) => self.render_aside(i, cx),
             Block::Group { id, items } => self.render_group(&id, &items, working && last, cx),
+            Block::Steps { id, items, turn, open } => self.render_steps(&id, &items, turn, open, cx),
         };
         // Centered like the composer, whatever the pane's width; Claude's side hangs on a rail.
         let inner = match marker {
@@ -55,7 +57,8 @@ impl ChatView {
     fn marker(&self, block: &Block) -> Option<Option<(bool, Hsla)>> {
         let index = match block {
             Block::Group { .. } => return Some(Some((true, theme::working()))),
-            Block::Row(i) => *i,
+            Block::Steps { .. } => return Some(Some((true, theme::faint()))),
+            Block::Row(i) | Block::Aside(i) => *i,
         };
         match &self.fold.items[index].kind {
             ItemKind::User { .. } => None,
@@ -74,6 +77,87 @@ impl ChatView {
             ItemKind::Notice { tone: Tone::Warning, .. } => Some(Some((false, theme::warning()))),
             _ => Some(Some((false, theme::faint()))),
         }
+    }
+
+    /// Claude's text on the way to its answer: the same words, quieter.
+    fn render_aside(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        div().text_size(px(13.5)).text_color(theme::muted()).child(self.message_view(index, cx)).into_any_element()
+    }
+
+    /// A finished turn's work, on one line: how long, what it did; a click shows it all.
+    fn render_steps(
+        &mut self,
+        id: &str,
+        items: &[usize],
+        turn: Option<usize>,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rows: Vec<&ChatItem> = items.iter().map(|i| &self.fold.items[*i]).collect();
+        let tools: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| match &r.kind {
+                ItemKind::Tool { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let failed = rows
+            .iter()
+            .filter(|r| matches!(&r.kind, ItemKind::Tool { result: Some(result), .. } if result.is_error))
+            .count();
+        let texts =
+            rows.iter().filter(|r| matches!(&r.kind, ItemKind::Text { text, .. } if !text.trim().is_empty())).count();
+        let duration = turn.and_then(|t| match &self.fold.items[t].kind {
+            ItemKind::Turn { duration_ms: Some(ms), .. } => Some(tools::format_duration(*ms)),
+            _ => None,
+        });
+        let title = match duration {
+            Some(duration) => format!("Travail · {duration}"),
+            None => "Travail".to_string(),
+        };
+        let mut detail = vec![format!("{} action{}", tools.len(), if tools.len() > 1 { "s" } else { "" })];
+        if texts > 0 {
+            detail.push(format!("{texts} message{}", if texts > 1 { "s" } else { "" }));
+        }
+        let summary = tools::summarize_tools(tools.iter().copied());
+        let steps_id = id.to_string();
+        div()
+            .id(SharedString::from(format!("{id}:header")))
+            .flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .px_1()
+            .py(px(2.))
+            .rounded_md()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(theme::muted())
+            .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.open_steps.remove(&steps_id) {
+                    this.open_steps.insert(steps_id.clone());
+                }
+                this.flush(cx);
+            }))
+            .child(
+                icons::icon(if open { "chevron-down" } else { "chevron-right" })
+                    .size(px(12.))
+                    .text_color(theme::faint()),
+            )
+            .child(div().flex_shrink_0().font_weight(FontWeight::MEDIUM).child(title))
+            .child(div().flex_shrink_0().text_color(theme::faint()).child(detail.join(", ")))
+            .child(div().min_w_0().truncate().text_color(theme::faint()).child(format!("· {summary}")))
+            .when(failed > 0, |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(theme::danger())
+                        .child(format!("· {failed} erreur{}", if failed > 1 { "s" } else { "" })),
+                )
+            })
+            .into_any_element()
     }
 
     pub(crate) fn render_group(&mut self, id: &str, items: &[usize], live: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -569,32 +653,103 @@ pub(crate) fn foldable(item: &ChatItem) -> bool {
     }
 }
 
-/// Tool calls in a row (and Claude's thinking between them) fold into one group once there are
-/// two of them, so the answers stay what the eye follows.
-pub fn blocks_of(items: &[ChatItem]) -> Vec<Block> {
+/// The transcript's blocks, so that each answer is what the eye follows: once a turn is over, the
+/// work that led to its answer folds into one line (`open_steps` holds the ones opened); Claude's
+/// texts on the way are quieter than its answer; and tool calls in a row fold into one group.
+pub fn blocks_of(items: &[ChatItem], open_steps: &HashSet<String>) -> Vec<Block> {
     let mut blocks = Vec::new();
-    let mut run: Vec<usize> = Vec::new();
-    let flush = |run: &mut Vec<usize>, blocks: &mut Vec<Block>| {
-        let tools = run.iter().filter(|i| matches!(items[**i].kind, ItemKind::Tool { .. })).count();
-        if tools >= 2 {
-            blocks.push(Block::Group { id: format!("group:{}", items[run[0]].id), items: std::mem::take(run) });
-        } else {
-            blocks.extend(run.drain(..).map(Block::Row));
-        }
-    };
+    // The main conversation's rows since your last message.
+    let mut turn: Vec<usize> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         if item.parent_id.is_some() {
             continue;
         }
-        if foldable(item) {
+        match &item.kind {
+            // A message sent closes the turn before it (read back from the history, turns have no
+            // end row); one still waiting doesn't.
+            ItemKind::User { state, .. } => {
+                let over = if *state == UserState::Sent { End::Over(None) } else { End::Going };
+                lay_out_turn(items, &std::mem::take(&mut turn), over, open_steps, &mut blocks);
+                blocks.push(Block::Row(i));
+            }
+            ItemKind::Command { .. } => {
+                lay_out_turn(items, &std::mem::take(&mut turn), End::Over(None), open_steps, &mut blocks);
+                blocks.push(Block::Row(i));
+            }
+            ItemKind::Turn { .. } => {
+                lay_out_turn(items, &std::mem::take(&mut turn), End::Over(Some(i)), open_steps, &mut blocks)
+            }
+            _ => turn.push(i),
+        }
+    }
+    lay_out_turn(items, &turn, End::Going, open_steps, &mut blocks);
+    blocks
+}
+
+/// Whether a turn is over, with its end row when it has one.
+enum End {
+    Going,
+    Over(Option<usize>),
+}
+
+fn lay_out_turn(items: &[ChatItem], rows: &[usize], end: End, open: &HashSet<String>, out: &mut Vec<Block>) {
+    let is_text = |i: &usize| matches!(&items[*i].kind, ItemKind::Text { text, .. } if !text.trim().is_empty());
+    let answer = rows.iter().rposition(is_text);
+    // Notices (errors, warnings, what Claude Code says) stay in sight.
+    let is_notice = |i: &usize| matches!(items[*i].kind, ItemKind::Notice { .. });
+    let before = &rows[..answer.unwrap_or(rows.len())];
+    let steps: Vec<usize> = before.iter().copied().filter(|i| !is_notice(i)).collect();
+    let worked = steps.iter().any(|i| matches!(items[*i].kind, ItemKind::Tool { .. }));
+    match end {
+        End::Over(turn) if worked => {
+            let id = format!("steps:{}", items[steps[0]].id);
+            let opened = open.contains(&id);
+            out.push(Block::Steps { id, items: steps.clone(), turn, open: opened });
+            if opened {
+                group_runs(items, &steps, None, out);
+            }
+            out.extend(before.iter().copied().filter(is_notice).map(Block::Row));
+            if let Some(answer) = answer {
+                out.push(Block::Row(rows[answer]));
+                group_runs(items, &rows[answer + 1..], None, out);
+            }
+            // The duration is on the steps' line; an error still shows.
+            let failed = |e: &usize| matches!(items[*e].kind, ItemKind::Turn { outcome: Outcome::Error, .. });
+            out.extend(turn.filter(failed).map(Block::Row));
+        }
+        End::Over(turn) => {
+            group_runs(items, rows, answer.map(|a| rows[a]), out);
+            out.extend(turn.map(Block::Row));
+        }
+        // The last text so far is the answer, or will be.
+        End::Going => group_runs(items, rows, answer.map(|a| rows[a]), out),
+    }
+}
+
+/// Rows in order: tool calls in a row (and Claude's thinking between them) fold into one group once
+/// there are two of them; Claude's texts are asides, but for its `answer`.
+fn group_runs(items: &[ChatItem], rows: &[usize], answer: Option<usize>, out: &mut Vec<Block>) {
+    let mut run: Vec<usize> = Vec::new();
+    let flush = |run: &mut Vec<usize>, out: &mut Vec<Block>| {
+        let tools = run.iter().filter(|i| matches!(items[**i].kind, ItemKind::Tool { .. })).count();
+        if tools >= 2 {
+            out.push(Block::Group { id: format!("group:{}", items[run[0]].id), items: std::mem::take(run) });
+        } else {
+            out.extend(run.drain(..).map(Block::Row));
+        }
+    };
+    for &i in rows {
+        if foldable(&items[i]) {
             run.push(i);
             continue;
         }
-        flush(&mut run, &mut blocks);
-        blocks.push(Block::Row(i));
+        flush(&mut run, out);
+        out.push(match &items[i].kind {
+            ItemKind::Text { text, .. } if !text.trim().is_empty() && Some(i) != answer => Block::Aside(i),
+            _ => Block::Row(i),
+        });
     }
-    flush(&mut run, &mut blocks);
-    blocks
+    flush(&mut run, out);
 }
 
 pub(crate) fn pre(text: impl Into<SharedString>, error: bool) -> Div {

@@ -139,7 +139,7 @@ impl ChatView {
             .blocks
             .iter()
             .enumerate()
-            .filter_map(|(b, block)| if let Block::Row(i) = block { Some((b, *i)) } else { None })
+            .filter_map(|(b, block)| if let Block::Row(i) | Block::Aside(i) = block { Some((b, *i)) } else { None })
             .collect();
         for (block_ix, i) in rows {
             let item = &self.fold.items[i];

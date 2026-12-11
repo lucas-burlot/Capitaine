@@ -11,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Map, Value, json};
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::fold::{ChatImage, ChatItem, ItemKind, Outcome, Tone, UserState};
@@ -39,17 +40,37 @@ const MAX_DIFF_LINES: usize = 400;
 #[derive(Clone, Debug)]
 pub enum Block {
     Row(usize),
-    Group { id: String, items: Vec<usize> },
+    /// Claude's text on the way to its answer, quieter than the answer itself.
+    Aside(usize),
+    Group {
+        id: String,
+        items: Vec<usize>,
+    },
+    /// A finished turn's work before its answer (texts, tool calls, thinking), on one line that
+    /// opens; when open, the rows follow it in the list. `turn` is the turn's end row, when there's
+    /// one (not in a conversation read back from its history).
+    Steps {
+        id: String,
+        items: Vec<usize>,
+        turn: Option<usize>,
+        open: bool,
+    },
 }
 
 impl Block {
     /// What the block shows, as (id, revision) pairs: it's redrawn when one changes.
     pub fn key(&self, items: &[ChatItem]) -> Vec<(String, u64)> {
         let indexes: Vec<usize> = match self {
-            Block::Row(i) => vec![*i],
+            Block::Row(i) | Block::Aside(i) => vec![*i],
             Block::Group { items, .. } => items.clone(),
+            Block::Steps { items, turn, .. } => items.iter().chain(turn).copied().collect(),
         };
         let mut key: Vec<(String, u64)> = indexes.iter().map(|i| (items[*i].id.clone(), items[*i].rev)).collect();
+        match self {
+            Block::Aside(_) => key.push(("aside".into(), 0)),
+            Block::Steps { open, .. } => key.push(("steps".into(), *open as u64)),
+            _ => {}
+        }
         // A subagent's rows redraw the Task call that holds them.
         for i in &indexes {
             let id = &items[*i].id;
@@ -256,12 +277,60 @@ mod tests {
             json!({"type": "assistant", "message": {"id": "d", "content": [{"type": "text", "text": "Fini."}]}}),
             json!({"type": "assistant", "message": {"id": "e", "content": [{"type": "tool_use", "id": "t3", "name": "Read", "input": {}}]}}),
         ]);
-        let blocks = blocks_of(&fold.items);
-        assert!(matches!(blocks[0], Block::Row(0)));
+        let blocks = blocks_of(&fold.items, &Default::default());
+        // Still going: everything shows, the texts before the last one quieter.
+        assert!(matches!(blocks[0], Block::Aside(0)));
         assert!(matches!(&blocks[1], Block::Group { items, .. } if items == &vec![1, 2]));
         assert!(matches!(blocks[2], Block::Row(3)));
         assert!(matches!(blocks[3], Block::Row(4)));
         assert_eq!(fuzzy_score("src/chat/fold.rs", "fold"), Some(9));
         assert!(fuzzy_score("src/main.rs", "xyz").is_none());
+    }
+
+    fn finished_turn() -> ChatFold {
+        let mut fold = ChatFold::default();
+        fold.apply(&[
+            json!({"type": "assistant", "message": {"id": "a", "content": [{"type": "text", "text": "Je regarde."}]}}),
+            json!({"type": "assistant", "message": {"id": "b", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {}}]}}),
+            json!({"type": "assistant", "message": {"id": "c", "content": [{"type": "text", "text": "Je corrige."}]}}),
+            json!({"type": "assistant", "message": {"id": "d", "content": [{"type": "tool_use", "id": "t2", "name": "Edit", "input": {}}]}}),
+            json!({"type": "assistant", "message": {"id": "e", "content": [{"type": "text", "text": "Corrigé."}]}}),
+            json!({"type": "result", "num_turns": 1, "duration_ms": 1200}),
+        ]);
+        fold
+    }
+
+    #[test]
+    fn a_finished_turn_folds_its_work_before_the_answer() {
+        let fold = finished_turn();
+        let blocks = blocks_of(&fold.items, &Default::default());
+        assert_eq!(blocks.len(), 2, "{blocks:?}");
+        assert!(
+            matches!(&blocks[0], Block::Steps { items, turn: Some(5), open: false, .. } if items == &vec![0, 1, 2, 3])
+        );
+        assert!(matches!(blocks[1], Block::Row(4)));
+
+        // Opened: the work follows its line, Claude's texts on the way quieter than the answer.
+        let Block::Steps { id, .. } = &blocks[0] else { unreachable!() };
+        let blocks = blocks_of(&fold.items, &[id.clone()].into());
+        assert!(matches!(blocks[0], Block::Steps { open: true, .. }));
+        assert!(matches!(blocks[1], Block::Aside(0)));
+        assert!(matches!(blocks[2], Block::Row(1)));
+        assert!(matches!(blocks[3], Block::Aside(2)));
+        assert!(matches!(blocks[4], Block::Row(3)));
+        assert!(matches!(blocks[5], Block::Row(4)));
+        assert_eq!(blocks.len(), 6);
+    }
+
+    #[test]
+    fn a_turn_without_tools_stays_as_it_is() {
+        let mut fold = ChatFold::default();
+        fold.apply(&[
+            json!({"type": "assistant", "message": {"id": "a", "content": [{"type": "text", "text": "Bonjour."}]}}),
+            json!({"type": "result", "num_turns": 1, "duration_ms": 800}),
+        ]);
+        let blocks = blocks_of(&fold.items, &Default::default());
+        assert!(matches!(blocks[0], Block::Row(0)));
+        assert!(matches!(blocks[1], Block::Row(1)));
     }
 }

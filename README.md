@@ -81,7 +81,7 @@ En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dan
 
 ### 💬 Claude en chat, ou dans son terminal
 
-Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
+Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), et une fois son tour fini, **tout son travail replié en une ligne** au-dessus de sa réponse (« Travail · 48 s · 8 actions »), à ouvrir d'un clic, les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
 
 Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
 
