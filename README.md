@@ -1,83 +1,151 @@
 <div align="center">
 
-<img src="docs/images/logo.png" width="128" alt="Logo de Capitaine" />
+<img src="docs/images/logo.png" width="112" alt="Logo de Capitaine" />
 
 # Capitaine
 
-### Garde le cap sur tes agents IA.
+**Garde le cap sur tes agents IA.**
 
-**L'espace de travail pour piloter tes sessions Claude Code, projet par projet.**<br />
-En chat ou en terminal, côte à côte, avec le statut de chaque agent en direct, les fichiers, git et ton quota dans la même fenêtre.
-
-[![Dernière version](https://img.shields.io/github/v/release/lucas-burlot/Capitaine?style=flat-square&color=e2b04f&label=version)](https://github.com/lucas-burlot/Capitaine/releases/latest)
-[![Licence MIT](https://img.shields.io/badge/licence-MIT-e2b04f?style=flat-square)](LICENSE)
-[![Plateformes](https://img.shields.io/badge/plateformes-macOS%20%7C%20Windows%20%7C%20Linux-38bdf8?style=flat-square)](#-télécharger)
-[![Rust](https://img.shields.io/badge/Rust-GPUI-dea584?style=flat-square)](#%EF%B8%8F-développement)
-[![Claude Code](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.295-d97757?style=flat-square)](#-suivi-des-agents)
-
-[**Télécharger**](#-télécharger) · [**Fonctionnalités**](#-fonctionnalités) · [**Raccourcis**](#%EF%B8%8F-raccourcis) · [**FAQ**](#-faq) · [**Développement**](#%EF%B8%8F-développement)
+L'espace de travail natif pour piloter plusieurs sessions Claude Code à la fois :<br />
+en chat ou en terminal, côte à côte, avec le statut de chaque agent en direct.
 
 <br />
 
-<img src="docs/images/hero.png" alt="Capitaine : Claude en chat qui demande l'autorisation de lancer les tests ; son statut dans la barre latérale et l'explorateur de fichiers à droite" width="100%" />
+[![Télécharger pour macOS](https://img.shields.io/badge/macOS-Télécharger-e2b04f?style=for-the-badge&logo=apple&logoColor=white&labelColor=0b1220)](#-télécharger)
+[![Télécharger pour Windows](https://img.shields.io/badge/Windows-Télécharger-e2b04f?style=for-the-badge&logo=windows&logoColor=white&labelColor=0b1220)](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-win-x64.exe)
+[![Télécharger pour Linux](https://img.shields.io/badge/Linux-Télécharger-e2b04f?style=for-the-badge&logo=linux&logoColor=white&labelColor=0b1220)](#-télécharger)
+
+[![Dernière version](https://img.shields.io/github/v/release/lucas-burlot/Capitaine?style=flat-square&color=e2b04f&labelColor=0b1220&label=version)](https://github.com/lucas-burlot/Capitaine/releases/latest)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-e2b04f?style=flat-square&labelColor=0b1220)](LICENSE)
+[![Rust + GPUI](https://img.shields.io/badge/Rust-GPUI-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=0b1220)](#%EF%B8%8F-développement)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.295-d97757?style=flat-square&logo=claude&logoColor=white&labelColor=0b1220)](#-comment-capitaine-suit-tes-agents)
+
+<br />
+
+<img src="docs/images/hero.png" alt="Capitaine : trois agents Claude dans le projet boussole. Celui au premier plan demande l'autorisation de lancer cargo test ; à droite, son plan, les fichiers qu'il a modifiés et ses points de retour" width="100%" />
+
+<sub>Un agent demande à lancer les tests, un autre pose une question, un troisième délègue à deux sous-agents : tout se voit d'un coup d'œil.</sub>
 
 </div>
 
 <br />
 
+> [!TIP]
 > **Trois agents qui travaillent, c'est trois fois plus d'onglets à surveiller.** Lequel a fini ? Lequel attend ta réponse depuis dix minutes ?
-> Capitaine te le dit en un coup d'œil, et te prévient quand on a besoin de toi.
+> Capitaine te le dit d'un coup d'œil, et te prévient quand on a besoin de toi.
 
-Capitaine est une application native, écrite en Rust et dessinée avec [GPUI](https://gpui.rs), le moteur d'interface de l'éditeur Zed : elle démarre vite, reste légère, et n'embarque pas de navigateur.
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🧭 Pilote
+
+Tous tes agents, tous projets confondus, avec leur statut en direct : *Travaille*, *Attend ta réponse*, *Attend ta permission*, *Terminé*. Et leurs sous-agents en dessous.
+
+</td>
+<td width="33%" valign="top">
+
+### 🛡️ Décide
+
+Chaque commande, chaque diff passe sous tes yeux avant de s'exécuter. **Autoriser**, **Toujours autoriser** ou **Refuser**, sans quitter ce que tu fais.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔀 Relis
+
+Ce que l'agent a changé, en revue Git plein écran. Commente une ligne, renvoie tes remarques à Claude, commite et pousse.
+
+</td>
+</tr>
+</table>
+
+Capitaine est une application **native**, écrite en Rust et dessinée avec [GPUI](https://gpui.rs), le moteur d'interface de l'éditeur Zed : elle démarre vite, reste légère et n'embarque pas de navigateur.
+
+<br />
 
 ## ✨ Fonctionnalités
 
 ### 🏠 L'accueil : ce que tes agents attendent de toi
 
-L'**Accueil** range tous tes agents, tous projets confondus, selon ce qu'ils attendent : **T'attendent** (une permission s'accorde ou se refuse sans quitter l'écran, une question s'ouvre d'un clic), **À relire** (les fichiers modifiés, les lignes ajoutées et supprimées, et **Relire** ouvre la revue Git), **En cours** (l'étape de son plan et depuis combien de temps), puis ceux au repos. En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dans quel projet, en chat ou en terminal, avec quel mode d'autorisation, et au besoin **dans une copie isolée du dépôt** (un worktree git sur sa propre branche, pour que plusieurs agents travaillent sans se marcher dessus).
+<img src="docs/images/home.png" alt="L'accueil de Capitaine : trois agents t'attendent (une question, une question en terminal, une permission), un agent est à relire et un autre est en cours, à l'étape 2 sur 3" width="100%" />
 
-### 💬 Claude en chat ou dans un terminal
+L'**Accueil** range tous tes agents selon ce qu'ils attendent :
 
-Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, todos, sous-agents), les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis le composer, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
+- **T'attendent** : une permission s'accorde ou se refuse sans quitter l'écran, une question s'ouvre d'un clic ;
+- **À relire** : les fichiers modifiés, les lignes ajoutées et supprimées, et **Relire** ouvre la revue Git ;
+- **En cours** : l'étape de son plan, et depuis combien de temps ;
+- puis ceux au repos.
 
-Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent (ou un raccourci) fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
+En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dans quel projet, en chat ou en terminal, avec quel mode d'autorisation, et au besoin **dans une copie isolée du dépôt** (un worktree git sur sa propre branche, pour que plusieurs agents travaillent sans se marcher dessus).
 
-À droite, l'onglet **Plan** suit le chat au premier plan : le plan de Claude et où il en est, les fichiers que cet agent a modifiés, et les **points de retour**. **Revenir ici** ramène la conversation juste avant un de tes messages, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
+### 💬 Claude en chat, ou dans son terminal
+
+Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
+
+Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
+
+<img src="docs/images/split.png" alt="Deux agents côte à côte : à gauche, un chat où Claude pose une question à choix ; à droite, Claude Code dans un terminal qui fait travailler deux sous-agents, listés dans la barre latérale" width="100%" />
+
+<div align="center"><sub><b>Côte à côte.</b> Un chat qui te pose une question, et un Claude en terminal dont les deux sous-agents apparaissent dans la barre latérale.</sub></div>
+
+<br />
+
+À droite, l'onglet **Plan** suit l'agent au premier plan : son plan et où il en est, les fichiers qu'il a modifiés, et les **points de retour**. **Revenir ici** ramène la conversation juste avant un de tes messages, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
 
 ### 🛡️ Les autorisations sous les yeux
 
 Quand Claude veut lancer une commande ou modifier un fichier, le chat te montre la commande ou le diff : **Autoriser**, **Toujours autoriser** pour la conversation, ou **Refuser** en lui disant quoi faire à la place. Ses questions et ses plans s'affichent en cartes à remplir ou à approuver.
 
-### 🧭 Tous tes agents en un coup d'œil
+### 🔔 Rien ne t'échappe, rien ne se perd
 
-Sous chaque projet, tes sessions Claude (chats et terminaux) avec leur statut en direct : *Travaille*, *Attend ta réponse*, *Attend ta permission*, *Terminé*, *En attente d'une consigne*. Leurs **sous-agents** sont listés en dessous, et la question en attente est affichée. Une **notification système** te prévient quand un agent t'attend ou a fini, sauf si tu le regardes déjà ; un clic dessus t'amène à lui. Double-clique un agent pour le renommer.
+- Une **notification système** te prévient quand un agent t'attend ou a fini, sauf si tu le regardes déjà ; un clic dessus t'amène à lui.
+- Double-clique un agent dans la barre latérale pour le **renommer**.
+- Des onglets par projet, à **diviser** à droite ou en bas autant que tu veux. Les agents continuent de travailler quand tu changes d'onglet ou de projet.
+- Ferme l'app : à la réouverture, tes onglets reviennent, chaque terminal dans son dossier avec son historique, chaque conversation là où elle en était.
 
-### 🪟 Côte à côte, et rien ne se perd
+### 🔀 Git, de la revue au push
 
-Des onglets par projet, à diviser à droite ou en bas autant que tu veux. Les agents continuent de travailler quand tu changes d'onglet ou de projet. Ferme l'app : à la réouverture, tes onglets reviennent, chaque terminal dans son dossier avec son historique, chaque conversation Claude là où elle en était, et la fenêtre comme tu l'avais laissée.
+<img src="docs/images/review.png" alt="La revue Git plein écran : les fichiers modifiés à gauche, le diff côte à côte à droite, et un commentaire sur la ligne 10 prêt à partir vers Claude" width="100%" />
 
-### 🔀 Git, de la branche au push
+Ce que l'agent a changé, rangé par dossiers, avec le **diff en un clic**. La **revue Git** passe tout en plein écran : survole une ligne et clique **+** pour la commenter, puis envoie tes commentaires ensemble à Claude, qui reprend le travail. Ou demande-lui une relecture complète.
 
-Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supprimées et le **diff en un clic**. La **revue Git** passe tout en plein écran, le panneau à gauche et le diff à droite : survole une ligne et clique **+** pour la commenter. Tes commentaires partent ensemble vers Claude, qui reprend le travail. Ou demande-lui une relecture complète des changements. Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix (avec le nombre de commits et l'avance rapide), et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude**, et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
+Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix, et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude**, et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
 
-<div align="center">
-<br />
-<img src="docs/images/diff.png" alt="Un conflit de merge ouvert depuis le panneau Git, avec le bouton Résoudre avec l'IA" width="100%" />
-<sub><b>Un conflit, côte à côte.</b> Garde une version, l'autre, ou laisse Claude proposer une résolution.</sub>
-<br /><br />
-</div>
+### 🔎 Tout, à portée de <kbd>Ctrl</kbd> <kbd>K</kbd>
+
+<p align="center">
+  <img src="docs/images/palette.png" alt="La recherche Ctrl K : les agents avec leur statut, puis les actions de l'app" width="49%" />
+  <img src="docs/images/editor.png" alt="L'éditeur intégré : le README de boussole en Markdown, avec son aperçu côte à côte et l'explorateur de fichiers" width="49%" />
+</p>
+
+**Rechercher partout** : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste. Et un **éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, et le **blame** de la ligne du curseur.
+
+### 🎨 Quatre thèmes
+
+<img src="docs/images/themes.png" alt="La même fenêtre dans les quatre thèmes : Capitaine, Abysses, Graphite et Clair" width="100%" />
+
+<div align="center"><sub><b>Capitaine</b>, <b>Abysses</b>, <b>Graphite</b> et <b>Clair</b>, appliqués aussi aux terminaux et à l'éditeur.</sub></div>
 
 ### Et aussi
 
-- **🔎 Rechercher partout** (<kbd>Ctrl</kbd> <kbd>K</kbd>) : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste.
-- **📝 Éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, et le **blame** de la ligne du curseur (qui l'a modifiée, et quand).
-- **🌳 Explorateur de fichiers** : coloré selon git, avec une icône par langage. Retrouve un fichier en tapant quelques lettres de son nom, duplique-le, et glisse-le dans un terminal ou un chat pour le donner à Claude.
-- **🔗 Terminal** : les URL et les liens que les programmes affichent sont cliquables.
-- **🧩 Skills et agents** : les skills, agents, commands, rules et `CLAUDE.md` que Claude Code charge pour le projet, qu'ils viennent du projet, de `~/.claude` ou de tes plugins, avec leur contenu et un clic pour les ouvrir.
-- **🐳 Docker** : les conteneurs du projet en premier, avec démarrer, arrêter, ouvrir un port, un shell et leurs logs en direct.
-- **📊 Ton quota Claude** : la session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, en bas de la barre latérale (le détail d'un clic).
-- **🎨 Paramètres** : quatre thèmes (Capitaine, Abysses, Graphite et Clair), appliqués aussi aux terminaux et à l'éditeur, l'ouverture des nouveaux agents (chat ou terminal) et la liste des raccourcis clavier.
-- **🔄 Mises à jour** : la version est en bas de la barre latérale ; un clic cherche les mises à jour, et une carte annonce chaque nouvelle version avec ses nouveautés. Tu choisis quand l'installer.
+| | |
+| :--- | :--- |
+| 🌳 **Explorateur de fichiers** | Coloré selon git, une icône par langage. Retrouve un fichier en quelques lettres, glisse-le dans un terminal ou un chat pour le donner à Claude. |
+| 🧩 **Skills et agents** | Les skills, agents, commands, rules et `CLAUDE.md` que Claude Code charge pour le projet, qu'ils viennent du projet, de `~/.claude` ou de tes plugins. |
+| 🐳 **Docker** | Les conteneurs du projet en premier : démarrer, arrêter, ouvrir un port, un shell, et leurs logs en direct. |
+| 📊 **Ton quota Claude** | La session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, en bas de la barre latérale. |
+| 🔗 **Terminal** | Les URL et les liens que les programmes affichent sont cliquables. |
+| ⚙️ **Paramètres** | Le thème, l'ouverture des nouveaux agents (chat ou terminal) et la liste des raccourcis clavier. |
+| 🔄 **Mises à jour** | Un clic sur la version cherche les mises à jour ; une carte annonce chaque nouvelle version et ses nouveautés. Tu choisis quand l'installer. |
+
+<details>
+<summary><b>🧩 Voir la page Skills et agents</b></summary>
+<br />
+<img src="docs/images/skills.png" alt="La page Skills et agents : un skill, un agent, une commande et le CLAUDE.md du projet boussole" width="100%" />
+</details>
+
+<br />
 
 ## 📥 Télécharger
 
@@ -88,7 +156,7 @@ Ce que l'agent a changé, rangé par dossiers, avec les lignes ajoutées et supp
 | 🪟 **Windows** 10 / 11 | [**Capitaine-win-x64.exe**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-win-x64.exe) |
 | 🐧 **Linux** | [**.deb**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/capitaine-linux-amd64.deb) (Ubuntu, Debian) · [**AppImage**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-linux-x86_64.AppImage) |
 
-Il te faut [Claude Code](https://claude.com/claude-code) 2.1.295 ou plus, déjà connecté, et `git` pour le panneau Git. Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
+Il te faut [Claude Code](https://claude.com/claude-code) **2.1.295 ou plus**, déjà connecté, et `git` pour le panneau Git. Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
 
 <details>
 <summary><b>⚠️ Premier lancement : les applications ne sont pas encore signées</b></summary>
@@ -108,21 +176,30 @@ Capitaine n'a pas (encore) de certificat Apple ou Microsoft, donc ton système t
 
 <br />
 
-La 1.0 s'installe par-dessus et reprend ta liste de projets telle quelle. La version Electron ne se met pas à jour toute seule vers la 1.0 : télécharge-la une fois ci-dessus, les suivantes arriveront par la carte de mise à jour.
+La 1.0 et les suivantes s'installent par-dessus et reprennent ta liste de projets telle quelle. La version Electron ne se met pas à jour toute seule : télécharge Capitaine une fois ci-dessus, les versions suivantes arriveront par la carte de mise à jour.
 
 </details>
 
 ## 🚀 Démarrage rapide
 
-1. **Ajoute un projet** avec le bouton 📁+ de la barre latérale.
-2. **Clique sur *Agent*** (<kbd>⌘</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>). Claude s'ouvre en chat ou dans un terminal, selon ce que tu as choisi dans le menu du bouton.
-3. **Écris ta demande.** La session apparaît sous le projet, avec son statut. 🎉
+1. **Ajoute un projet** avec le bouton **+** de la barre latérale (<kbd>⌘</kbd> <kbd>O</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd>).
+2. **Décris ta tâche** dans *Que veux-tu confier à Claude ?* sur l'accueil, ou ouvre un agent avec <kbd>⌘</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>.
+3. **Laisse-le travailler.** La session apparaît sous le projet, avec son statut, et Capitaine te prévient quand Claude a besoin de toi. 🎉
 
-Divise l'onglet pour lancer un deuxième agent à côté, et ouvre le panneau de droite (le bouton au bout de la barre d'onglets) pour suivre les fichiers et les changements git.
+Divise l'onglet pour lancer un deuxième agent à côté, et ouvre le panneau de droite (<kbd>⌘</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>) pour suivre son plan, ses fichiers et ses changements git.
 
-## 🧭 Suivi des agents
+## 🧭 Comment Capitaine suit tes agents
 
-Aucun hook ni aucune configuration. **En chat**, Capitaine lit directement le flux de Claude. **Dans un terminal**, Claude Code annonce son état au terminal qui l'héberge via le *Program Status Protocol* (OSC 7501), et Capitaine le lit.
+Aucun hook, aucune configuration. **En chat**, Capitaine lit directement le flux de Claude. **Dans un terminal**, Claude Code annonce son état au terminal qui l'héberge via le *Program Status Protocol* (OSC 7501), et Capitaine le lit.
+
+```mermaid
+flowchart LR
+    chat["💬 Claude en chat<br/>claude -p · stream-json"] --> cap
+    term["⌨️ Claude dans un terminal<br/>OSC 7501"] --> cap
+    cap(("⚓ Capitaine")) --> side["🧭 Barre latérale<br/>statut et sous-agents"]
+    cap --> home["🏠 Accueil<br/>T'attendent · À relire · En cours"]
+    cap --> notif["🔔 Notifications"]
+```
 
 | Ce que fait Claude | Ce que tu vois |
 | :--- | :--- |
@@ -135,6 +212,13 @@ Aucun hook ni aucune configuration. **En chat**, Capitaine lit directement le fl
 Les autres agents qui parlent le même protocole (OSC 7501) apparaissent aussi dans la liste.
 
 ## ⌨️ Raccourcis
+
+Les essentiels : <kbd>⌘</kbd> <kbd>K</kbd> pour **tout chercher**, <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>H</kbd> pour l'**accueil**, <kbd>⌘</kbd> <kbd>N</kbd> pour un **nouvel agent**, <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> pour la **revue Git**. Sur Windows et Linux, remplace <kbd>⌘</kbd> par <kbd>Ctrl</kbd> <kbd>Shift</kbd>.
+
+<details>
+<summary><b>Tous les raccourcis</b></summary>
+
+<br />
 
 | Action | macOS | Windows / Linux |
 | :--- | :---: | :---: |
@@ -156,11 +240,15 @@ Les autres agents qui parlent le même protocole (OSC 7501) apparaissent aussi d
 | Aperçu Markdown | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> |
 | Paramètres | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
-Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>Ctrl</kbd> <kbd>R</kbd>…), d'où les raccourcis en <kbd>Ctrl</kbd> <kbd>Shift</kbd>. Le menu de l'application est dans la barre de menus sur macOS, et derrière le bouton ⋯ en haut à droite ailleurs.
+Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>Ctrl</kbd> <kbd>R</kbd>…), d'où les raccourcis en <kbd>Ctrl</kbd> <kbd>Shift</kbd>. Le menu de l'application est dans la barre de menus sur macOS, et derrière le bouton ⋯ en haut à droite ailleurs. La liste est aussi dans les **Paramètres**.
+
+</details>
 
 ## 🔒 Confidentialité
 
-- **Pas de serveur Capitaine**, ni compte ni télémétrie.
+> [!NOTE]
+> **Pas de serveur Capitaine**, ni compte, ni télémétrie. Tout se passe entre ta machine et ta CLI Claude Code.
+
 - **Claude passe par ta CLI Claude Code**, en chat comme en terminal : ton code part chez Anthropic exactement comme dans une session Claude Code, avec ta connexion.
 - **Les fonctions IA du panneau Git** (message de commit, résolution de conflit) ne partent que quand tu cliques, via `claude -p` sans outils.
 - **Le quota** est lu avec la connexion de Claude Code. Le jeton ne quitte pas l'application et n'est envoyé qu'à `api.anthropic.com`.
@@ -214,7 +302,7 @@ cargo run                 # l'app
 cargo run --release       # optimisée
 cargo test --workspace    # tests unitaires de tous les paquets
 cargo test-all            # + le test de bout en bout, sans écran (E2E_SHOTS=<dossier> pour des captures)
-# Captures de l'interface, sans écran (pour les images du README) :
+# Captures de l'interface, sans écran :
 cargo build -p capitaine --features headless --bins && cargo run -p capitaine --features headless --bin screenshots -- /tmp/shots
 ```
 
@@ -223,7 +311,7 @@ Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par
 `CAPITAINE_DATA_DIR=<dossier>` remplace le dossier de données, pour essayer l'app sans toucher à tes projets. Le code qui sert aux tests (la feature `headless`) n'est jamais compilé dans l'app livrée.
 
 <details>
-<summary><b>Architecture</b></summary>
+<summary><b>🏗️ Architecture</b></summary>
 
 <br />
 
@@ -267,11 +355,13 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 
 **Publier une version** : change `version` dans le `Cargo.toml` racine (`[workspace.package]`), commite, puis `git tag vX.Y.Z && git push --tags`. [GitHub Actions](.github/workflows/release.yml) construit alors les installeurs des trois plateformes et publie la release, que les apps installées proposent ensuite en mise à jour.
 
-Les contributions sont les bienvenues : lance `cargo fmt --all`, vérifie que `cargo clippy --workspace` et `cargo test-all` passent, puis ouvre une pull request. La CI vérifie aussi les dépendances avec [cargo-deny](deny.toml) (failles connues, licences). Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
+**Contribuer** : lance `cargo fmt --all`, vérifie que `cargo clippy --workspace` et `cargo test-all` passent, puis ouvre une pull request. La CI vérifie aussi les dépendances avec [cargo-deny](deny.toml) (failles connues, licences). Une idée ou un bug ? [Ouvre une issue](https://github.com/lucas-burlot/Capitaine/issues).
+
+<br />
 
 <div align="center">
 
-<br />
+<img src="docs/images/logo.png" width="56" alt="" />
 
 **Si Capitaine t'aide à garder le cap, une ⭐ aide d'autres à le trouver.**
 
