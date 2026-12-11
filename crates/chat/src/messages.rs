@@ -12,7 +12,7 @@ impl ChatView {
     /// Hands the changed rows to the list, re-measuring from the first block that differs.
     pub(super) fn flush(&mut self, cx: &mut Context<Self>) {
         self.fold.take_changed();
-        let blocks = view::blocks_of(&self.fold.items);
+        let blocks = view::blocks_of(&self.fold.items, &self.open_steps);
         let keys: Vec<Vec<(String, u64)>> = blocks.iter().map(|b| b.key(&self.fold.items)).collect();
         let first_changed = keys
             .iter()

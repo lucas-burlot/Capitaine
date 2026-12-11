@@ -58,8 +58,6 @@ pub struct ChatDigest {
     /// The start of Claude's last answer.
     pub last_text: Option<String>,
     pub checkpoints: Vec<Checkpoint>,
-    pub model: Option<String>,
-    pub permission_mode: String,
 }
 
 impl ChatDigest {
@@ -101,8 +99,7 @@ fn snippet(text: &str, max: usize) -> String {
 impl ChatView {
     /// What this chat shows outside itself; computed again only when the conversation changed.
     pub fn digest(&self, cx: &Context<Self>) -> ChatDigest {
-        let key =
-            (self.fold.revision(), self.fold.items.len(), self.permissions.len() * 1000 + self.permission_mode.len());
+        let key = (self.fold.revision(), self.fold.items.len(), self.permissions.len());
         let id = cx.entity_id();
         if let Some(found) = CACHE.with(|c| c.borrow().get(&id).filter(|(k, _)| *k == key).map(|(_, d)| d.clone())) {
             return found;
@@ -179,15 +176,7 @@ impl ChatView {
             },
             question: p.is_question(),
         });
-        ChatDigest {
-            prompt,
-            todos,
-            edits,
-            last_text,
-            checkpoints,
-            model: self.active_model.clone().or(self.model.clone()),
-            permission_mode: self.permission_mode.clone(),
-        }
+        ChatDigest { prompt, todos, edits, last_text, checkpoints }
     }
 
     /// Sends a message, as if typed and sent.

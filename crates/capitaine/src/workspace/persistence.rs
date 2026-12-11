@@ -214,7 +214,6 @@ impl Workspace {
             (self.sidebar_open, f32::from(self.sidebar_width), self.right_open, f32::from(self.right_width));
         let right_view = match self.right_view {
             RightView::Git => "git",
-            RightView::Plan => "plan",
             RightView::Files => "files",
         };
         let window = self.window_place;

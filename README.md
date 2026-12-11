@@ -81,7 +81,7 @@ En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dan
 
 ### 💬 Claude en chat, ou dans son terminal
 
-Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
+Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), et une fois son tour fini, **tout son travail replié en une ligne** au-dessus de sa réponse (« Travail · 48 s · 8 actions »), à ouvrir d'un clic, les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
 
 Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
 
@@ -91,7 +91,7 @@ Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude.
 
 <br />
 
-À droite, l'onglet **Plan** suit l'agent au premier plan : son plan et où il en est, les fichiers qu'il a modifiés, et les **points de retour**. **Revenir ici** ramène la conversation juste avant un de tes messages, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
+Survole un de tes messages : **Revenir ici** ramène la conversation juste avant ce message, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
 
 ### 🛡️ Les autorisations sous les yeux
 
@@ -186,7 +186,7 @@ La 1.0 et les suivantes s'installent par-dessus et reprennent ta liste de projet
 2. **Décris ta tâche** dans *Que veux-tu confier à Claude ?* sur l'accueil, ou ouvre un agent avec <kbd>⌘</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>.
 3. **Laisse-le travailler.** La session apparaît sous le projet, avec son statut, et Capitaine te prévient quand Claude a besoin de toi. 🎉
 
-Divise l'onglet pour lancer un deuxième agent à côté, et ouvre le panneau de droite (<kbd>⌘</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>) pour suivre son plan, ses fichiers et ses changements git.
+Divise l'onglet pour lancer un deuxième agent à côté, et ouvre le panneau de droite (<kbd>⌘</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>) pour suivre ses fichiers et ses changements git.
 
 ## 🧭 Comment Capitaine suit tes agents
 
@@ -236,7 +236,7 @@ Les essentiels : <kbd>⌘</kbd> <kbd>K</kbd> pour **tout chercher**, <kbd>⌘</k
 | Retrouver un fichier | <kbd>⌘</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> |
 | Ajouter un projet | <kbd>⌘</kbd> <kbd>O</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> |
 | Barre latérale | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> |
-| Panneau de droite (plan, git, fichiers) | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> |
+| Panneau de droite (git, fichiers) | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> |
 | Aperçu Markdown | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> |
 | Paramètres | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
@@ -324,7 +324,7 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 ├── Cargo.toml              Le workspace : version, dépendances et lints communs, profils
 ├── crates/
 │   ├── capitaine/          L'app : démarrage, la fenêtre (workspace/ : accueil, revue, palette,
-│   │   │                   plan…), actions et menus, notifications, mises à jour, copies isolées
+│   │   │                   panneaux…), actions et menus, notifications, mises à jour, copies isolées
 │   │   ├── src/bin/        L'outil de captures d'écran
 │   │   └── tests/          Le test de bout en bout (e2e.rs) et les faux Claude (fixtures/)
 │   ├── chat/               Claude en chat : processus, flux → messages (fold.rs), rendu (view/), recherche,

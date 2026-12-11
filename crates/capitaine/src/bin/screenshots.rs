@@ -116,9 +116,6 @@ fn main() {
     cx.update(|cx| chat.update(cx, |chat, cx| chat.answer_first(true, cx)));
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "08-chat-allowed");
-    cx.update(|cx| workspace.update(cx, |ws, cx| ws.show_plan(cx)));
-    settle(&mut cx, Duration::from_millis(500));
-    shot(&mut cx, window, &out, "08b-chat-plan");
 
     // The home screen: a second chat waiting on a permission, the first one done.
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.new_agent(true, window, cx))).unwrap();

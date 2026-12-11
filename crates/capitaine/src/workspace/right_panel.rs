@@ -99,11 +99,7 @@ impl Workspace {
             return None;
         }
         let project = project?;
-        let front_chat = self.front_chat();
-        // No chat in front: nothing to plan, the files show instead.
-        let view = if view == RightView::Plan && front_chat.is_none() { RightView::Files } else { view };
         let panel: AnyElement = match view {
-            RightView::Plan => self.render_plan(front_chat.clone()?, cx),
             RightView::Git => {
                 let panel = self.git_panel(&project, window, cx)?;
                 panel.update(cx, |panel, cx| panel.set_visible(true, cx));
@@ -145,7 +141,6 @@ impl Workspace {
                         cx.notify();
                     }))
             };
-        let plan_tab = front_chat.is_some().then(|| tab("right-plan", "list-checks", "Plan", RightView::Plan, cx));
         let files_tab = tab("right-files", "folder-open", "Fichiers", RightView::Files, cx);
         // How many files changed, like the sidebar's branch line.
         let changes = self.branches.get(&project).map(|b| b.changes).unwrap_or(0);
@@ -183,7 +178,6 @@ impl Workspace {
                         .border_color(theme::line())
                         .child(git_tab)
                         .child(files_tab)
-                        .children(plan_tab)
                         .child(div().flex_1())
                         .when(view == RightView::Git, |d| {
                             d.child(

@@ -157,6 +157,8 @@ pub struct ChatView {
     block_keys: Vec<Vec<(String, u64)>>,
     blocks: Vec<view::Block>,
     open_groups: HashSet<String>,
+    /// Finished turns whose work is shown (`steps:<first row id>`); the others show their answer.
+    open_steps: HashSet<String>,
     open_tools: HashSet<String>,
     /// The permission being refused, and what to tell Claude instead.
     refusing: Option<(String, Entity<InputState>)>,
@@ -256,6 +258,7 @@ impl ChatView {
             block_keys: Vec::new(),
             blocks: Vec::new(),
             open_groups: HashSet::new(),
+            open_steps: HashSet::new(),
             open_tools: HashSet::new(),
             refusing: None,
             question_picks: HashMap::new(),

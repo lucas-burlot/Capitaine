@@ -298,9 +298,14 @@ impl Render for TerminalView {
         let error = self.start_error.clone();
         let painted_bounds = self.bounds.clone();
         let link_cells = self.hovered_link.as_ref().map(|l| l.cells.clone()).unwrap_or_default();
+        let scrollbar = self.session.clone().map(|session| {
+            let handle = ScrollbackHandle { session, bounds: self.bounds.clone(), line: cell.height };
+            ui::widgets::vertical_scrollbar("terminal-scrollbar", &handle)
+        });
 
         div()
             .id("terminal")
+            .relative()
             .track_focus(&self.focus)
             .key_context("Terminal")
             .size_full()
@@ -466,6 +471,49 @@ impl Render for TerminalView {
                 )
                 .size_full(),
             )
+            .children(scrollbar)
+    }
+}
+
+/// The scrollback as the scrollbar sees it: the history above the screen is the content scrolled
+/// past, and alacritty's display offset (lines up from the bottom) is where the view is.
+#[derive(Clone)]
+struct ScrollbackHandle {
+    session: Arc<TerminalSession>,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    line: Pixels,
+}
+
+impl ScrollbackHandle {
+    /// Lines of history, and how far up from the bottom the view is.
+    fn lines(&self) -> (usize, usize) {
+        let term = self.session.term.lock();
+        (term.grid().history_size(), term.grid().display_offset())
+    }
+}
+
+impl gpui_kit::component::scroll::ScrollbarHandle for ScrollbackHandle {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.bounds.get()
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        let (history, offset) = self.lines();
+        point(px(0.), -(self.line * history.saturating_sub(offset) as f32))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let (history, current) = self.lines();
+        let top = ((-offset.y / self.line).round().max(0.) as usize).min(history);
+        let target = history - top;
+        if target != current {
+            self.session.term.lock().scroll_display(Scroll::Delta(target as i32 - current as i32));
+        }
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        let viewport = self.bounds.get().size;
+        size(viewport.width, viewport.height + self.line * self.lines().0 as f32)
     }
 }
 

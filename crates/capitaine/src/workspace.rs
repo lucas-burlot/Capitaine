@@ -41,7 +41,6 @@ mod palette;
 mod pane_grid;
 mod panes;
 mod persistence;
-mod plan;
 mod projects;
 mod rename;
 mod review;
@@ -101,8 +100,6 @@ enum Page {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RightView {
-    /// The chat in front: its plan, the files it changed, where it can go back to.
-    Plan,
     Files,
     Git,
 }
@@ -328,7 +325,6 @@ impl Workspace {
             git_panels: HashMap::new(),
             right_view: match ui.right_view.as_str() {
                 "git" => RightView::Git,
-                "plan" => RightView::Plan,
                 _ => RightView::Files,
             },
             explorers: HashMap::new(),
