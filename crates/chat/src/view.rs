@@ -174,6 +174,7 @@ impl Render for ChatView {
                     .flex_1()
                     .min_h_0()
                     .child(list)
+                    .when(!empty, |d| d.child(ui::widgets::vertical_scrollbar("chat-scrollbar", &self.list)))
                     .when(empty, |d| d.child(self.render_empty()))
                     .children(self.render_find(cx)),
             )

@@ -224,3 +224,16 @@ pub fn empty_state(icon: &'static str, title: impl Into<SharedString>, body: imp
         )
         .child(div().max_w(px(440.)).text_center().text_size(px(12.)).text_color(theme::muted()).child(body.into()))
 }
+
+/// A vertical scrollbar laid over a scroll area (its parent must be `relative`): shown while the
+/// pointer is over the area and while it scrolls, draggable.
+pub fn vertical_scrollbar<H>(id: impl Into<ElementId>, handle: &H) -> Div
+where
+    H: gpui_kit::component::scroll::ScrollbarHandle + Clone,
+{
+    use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+    div()
+        .absolute()
+        .inset_0()
+        .child(Scrollbar::vertical(handle).id(id).mode(ScrollbarMode::Hover).viewport_from_layout())
+}
