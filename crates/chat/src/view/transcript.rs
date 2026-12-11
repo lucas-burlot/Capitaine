@@ -182,13 +182,40 @@ impl ChatView {
     pub(crate) fn render_row(&mut self, index: usize, working: bool, cx: &mut Context<Self>) -> AnyElement {
         let item = self.fold.items[index].clone();
         match &item.kind {
-            ItemKind::User { text, images, state, .. } => {
+            ItemKind::User { text, images, state, uuid } => {
                 let queued = *state == UserState::Queued;
                 let cancelled = *state == UserState::Cancelled;
+                // "Revenir ici", on hover, for the messages the conversation can go back to.
+                let rewind = uuid
+                    .clone()
+                    .filter(|_| !matches!(self.status, Status::Working | Status::Starting))
+                    .filter(|uuid| self.digest(cx).checkpoints.iter().any(|c| &c.uuid == uuid))
+                    .map(|uuid| {
+                        div()
+                            .id(SharedString::from(format!("rewind-{uuid}")))
+                            .invisible()
+                            .group_hover("user-message", |d| d.visible())
+                            .px(px(8.))
+                            .py(px(1.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .text_color(theme::muted())
+                            .hover(|d| d.bg(theme::panel_2()).text_color(theme::fg()))
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(
+                                    "Ramène la conversation et les fichiers juste avant ce message",
+                                )
+                                .build(window, cx)
+                            })
+                            .child("Revenir ici")
+                            .on_click(cx.listener(move |this, _, _, cx| this.rewind_to(&uuid, cx)))
+                    });
                 div()
                     .flex()
                     .child(
                         div()
+                            .group("user-message")
                             .flex()
                             .flex_col()
                             .gap_1()
@@ -200,10 +227,18 @@ impl ChatView {
                             .text_size(px(14.5))
                             .child(
                                 div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme::accent())
-                                    .child("TOI"),
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .h(px(16.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme::accent())
+                                            .child("TOI"),
+                                    )
+                                    .children(rewind),
                             )
                             .when(cancelled, |d| d.opacity(0.5).line_through())
                             .when(!images.is_empty(), |d| d.child(self.render_images(&item.id, images, cx)))

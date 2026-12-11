@@ -76,13 +76,6 @@ impl Workspace {
         self.send_review_comments(&key, &project, window, cx);
     }
 
-    /// Shows the right panel on the chat's plan (the screenshot tool).
-    pub fn show_plan(&mut self, cx: &mut Context<Self>) {
-        self.right_open = true;
-        self.right_view = RightView::Plan;
-        cx.notify();
-    }
-
     /// Opens the search over everything, with `query` typed (the screenshot tool).
     /// An empty query closes it when it's open, as Ctrl K pressed again.
     pub fn show_palette(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
