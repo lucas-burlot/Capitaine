@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "agents"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "capitaine"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "agents",
  "async-channel",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "chat"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "agents",
  "anyhow",
@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "files"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "git",
  "gpui-kit",
@@ -2373,7 +2373,7 @@ checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
 
 [[package]]
 name = "git"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "agents",
  "libc",
@@ -2383,7 +2383,7 @@ dependencies = [
 
 [[package]]
 name = "git_ui"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "git",
  "gpui-kit",
@@ -5412,7 +5412,7 @@ dependencies = [
 
 [[package]]
 name = "pages"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "agents",
  "anyhow",
@@ -7138,7 +7138,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "store"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -7409,7 +7409,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "agents",
  "alacritty_terminal",
@@ -8195,7 +8195,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
