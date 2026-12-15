@@ -117,6 +117,22 @@ fn main() {
     settle(&mut cx, Duration::from_millis(1500));
     shot(&mut cx, window, &out, "08-chat-allowed");
 
+    // Rich mentions: what `@` offers, what `@terminal:` lists, then a terminal's text joined to a message.
+    let compose = |cx: &mut HeadlessAppContext, text: &str| {
+        cx.update_window(window, |_, window, cx| chat.update(cx, |chat, cx| chat.set_composer(text, window, cx)))
+            .unwrap();
+    };
+    compose(&mut cx, "Regarde @");
+    settle(&mut cx, Duration::from_millis(300));
+    shot(&mut cx, window, &out, "08b-chat-mentions");
+    compose(&mut cx, "Regarde @terminal:");
+    settle(&mut cx, Duration::from_millis(300));
+    shot(&mut cx, window, &out, "08c-chat-mention-terminal");
+    compose(&mut cx, "");
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.send("Que dit @terminal ?", cx)));
+    settle(&mut cx, Duration::from_millis(2000));
+    shot(&mut cx, window, &out, "08d-chat-mention-sent");
+
     // The home screen: a second chat waiting on a permission, the first one done.
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.new_agent(true, window, cx))).unwrap();
     settle(&mut cx, Duration::from_millis(1000));

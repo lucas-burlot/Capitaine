@@ -9,6 +9,7 @@ pub mod history;
 mod hooks;
 pub mod images;
 pub mod links;
+pub mod mentions;
 pub mod process;
 pub mod tools;
 
@@ -21,7 +22,8 @@ mod view;
 
 use options::carried_options;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -32,6 +34,7 @@ use serde_json::{Map, Value, json};
 use agents::sessions::SavedAgent;
 use agents::status::{AgentChild, AgentSession, AgentState, BlockKind};
 use fold::{ChatFold, ChatImage, ItemKind, Signals, Tone};
+pub use mentions::Terminals;
 use process::{ChatEvent, ChatProcess};
 use store::settings::AgentSettings;
 
@@ -167,7 +170,16 @@ pub struct ChatView {
     plan_feedback: Option<(String, Entity<InputState>)>,
     confirming_bypass: bool,
     suggestion: usize,
+    /// The composer's text when Échap closed its suggestions: they stay closed until it changes.
+    suggestions_closed: Option<String>,
     project_files: Option<Vec<String>>,
+    /// What the `@commit:`, `@diff:` and `@issue:` completions list, read once per message.
+    mention_lists: view::MentionLists,
+    /// The project's terminals, for `@terminal` (the workspace hands them over).
+    terminals: Option<Rc<dyn Terminals>>,
+    /// Messages sent, in order, until they reach Claude: (uuid, content), the content None while
+    /// their mentions are being read.
+    outbox: VecDeque<(String, Option<Value>)>,
     composer_placeholder: SharedString,
     /// Images to send with the next message.
     attachments: Vec<(ChatImage, Arc<Image>)>,
@@ -206,7 +218,7 @@ impl ChatView {
             TextareaState::new(window, cx)
                 .auto_grow(1, 12)
                 .submit_on_enter(true)
-                .placeholder("Écris à Claude…  ( / pour les commandes, @ pour un fichier )")
+                .placeholder("Écris à Claude…  ( / pour les commandes, @ pour un fichier, @diff, @issue… )")
         });
         let mut subscriptions =
             vec![cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -220,6 +232,12 @@ impl ChatView {
             })];
         let focus = cx.focus_handle();
         subscriptions.push(cx.on_focus(&focus, window, |_, _, cx| cx.emit(ChatViewEvent::Focused)));
+        // The message field binds ↑ ↓ Tab Échap itself (cursor, indent) before any listener of the
+        // chat hears them: while the suggestions are open, they're taken before it.
+        let chat = cx.entity().downgrade();
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            let _ = chat.update(cx, |this, cx| this.suggestion_key(&event.keystroke, window, cx));
+        }));
         let session_id = options.agent.as_ref().and_then(|a| a.session_id.clone());
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
@@ -266,7 +284,11 @@ impl ChatView {
             plan_feedback: None,
             confirming_bypass: false,
             suggestion: 0,
+            suggestions_closed: None,
             project_files: None,
+            mention_lists: Default::default(),
+            terminals: None,
+            outbox: VecDeque::new(),
             composer_placeholder: SharedString::default(),
             attachments: Vec::new(),
             drawn_images: HashMap::new(),
@@ -314,5 +336,10 @@ impl ChatView {
         let short = tools::short_path(&path.to_string_lossy(), &self.cwd);
         let quoted = if short.contains(char::is_whitespace) { format!("\"{short}\"") } else { short };
         self.insert(&format!("@{quoted} "), window, cx);
+    }
+
+    /// Where `@terminal` reads from: the project's terminals.
+    pub fn set_terminals(&mut self, terminals: Rc<dyn Terminals>) {
+        self.terminals = Some(terminals);
     }
 }

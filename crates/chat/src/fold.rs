@@ -556,6 +556,8 @@ impl ChatFold {
         if parent_id.is_some() {
             return;
         }
+        // What `@diff`, `@issue:42`… named went along with the message; the message is what's shown.
+        let text = crate::mentions::strip_context(text);
         let trimmed = text.trim();
         if trimmed.is_empty() && images.is_empty() {
             return;
@@ -913,6 +915,7 @@ fn text_of(content: &Value) -> String {
             .iter()
             .filter(|b| b["type"] == "text")
             .map(|b| s(&b["text"]).unwrap_or_default())
+            .filter(|t| !t.starts_with(crate::mentions::CONTEXT_OPEN))
             .collect::<Vec<_>>()
             .join("\n"),
         _ => String::new(),

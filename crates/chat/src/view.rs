@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use super::fold::{ChatImage, ChatItem, ItemKind, Outcome, Tone, UserState};
 use super::images;
+use super::mentions;
 use super::tools;
 use super::{ChatView, ChatViewEvent, Permission, Status};
 use store::settings::{PERMISSION_MODES, mode_label};
@@ -27,7 +28,7 @@ mod composer;
 mod permissions;
 mod transcript;
 
-pub(crate) use composer::quote_mention;
+pub(crate) use composer::{MentionLists, quote_mention};
 pub(crate) use transcript::file_edits;
 pub use transcript::{blocks_of, diff_view};
 use transcript::{markdown, pre};
@@ -95,7 +96,6 @@ impl Render for ChatView {
         let exited = (self.status == Status::Exited).then(|| self.error.clone()).flatten();
         let list =
             list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_block(ix, window, cx))).size_full();
-        let suggestions = self.suggestions(cx).len();
 
         div()
             .id("chat")
@@ -142,18 +142,6 @@ impl Render for ChatView {
                 }
                 let key = event.keystroke.key.as_str();
                 let plain = !event.keystroke.modifiers.modified();
-                if suggestions > 0 && plain && (key == "up" || key == "down" || key == "tab") {
-                    if key == "tab" {
-                        this.accept_suggestion(window, cx);
-                    } else if key == "up" {
-                        this.suggestion = this.suggestion.saturating_sub(1);
-                    } else {
-                        this.suggestion = (this.suggestion + 1).min(suggestions - 1);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
                 let composer_empty = this.composer.read(cx).value().trim().is_empty();
                 if let Some(first) = this.permissions.first().cloned()
                     && plain

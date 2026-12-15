@@ -408,6 +408,56 @@ fn parse_comments(pr: &Value, inline: &Value) -> Vec<Comment> {
     out
 }
 
+/// The open issues, the most recent first: (number, title).
+pub fn open_issues(repo_root: &str) -> GitResult<Vec<(u64, String)>> {
+    let json = gh_or_err(repo_root, &["issue", "list", "--state", "open", "--limit", "50", "--json", "number,title"])?;
+    let value: Value = serde_json::from_str(&json).map_err(|e| format!("Réponse de gh illisible : {e}"))?;
+    Ok(value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| Some((i["number"].as_u64()?, i["title"].as_str().unwrap_or_default().to_string())))
+        .collect())
+}
+
+/// Issue `number` as Markdown, for Claude: its title, state, labels, text and comments.
+pub fn issue(repo_root: &str, number: u64) -> GitResult<String> {
+    let number_arg = number.to_string();
+    let fields = "number,title,state,url,author,labels,body,comments";
+    let json = gh_or_err(repo_root, &["issue", "view", &number_arg, "--json", fields])?;
+    let value: Value = serde_json::from_str(&json).map_err(|e| format!("Réponse de gh illisible : {e}"))?;
+    Ok(format_issue(&value))
+}
+
+fn format_issue(issue: &Value) -> String {
+    let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    let mut out = format!(
+        "# #{} {}\n\nÉtat : {} · auteur : {} · {}\n",
+        issue["number"].as_u64().unwrap_or_default(),
+        text(&issue["title"]),
+        text(&issue["state"]),
+        issue["author"]["login"].as_str().unwrap_or("?"),
+        text(&issue["url"]),
+    );
+    let labels: Vec<&str> =
+        issue["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect();
+    if !labels.is_empty() {
+        out.push_str(&format!("Labels : {}\n", labels.join(", ")));
+    }
+    let body = text(&issue["body"]);
+    out.push_str(&format!("\n{}\n", if body.is_empty() { "(pas de description)" } else { &body }));
+    for comment in issue["comments"].as_array().into_iter().flatten() {
+        let body = text(&comment["body"]);
+        if !body.is_empty() {
+            out.push_str(&format!(
+                "\n## Commentaire de {}\n\n{body}\n",
+                comment["author"]["login"].as_str().unwrap_or("?")
+            ));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +537,19 @@ mod tests {
         assert!(tail(&"x".repeat(100), 10).ends_with("xxxxxxxxxx"));
         let log = "test\tRun tests\t\u{feff}2026-12-11T11:04:53.2789113Z ##[group]Run cargo test\ntest\tRun tests\t2026-12-11T11:04:54.1Z ##[error]test foo failed\ntest\tRun tests\t2026-12-11T11:04:54.2Z \tat src/a.rs:3";
         assert_eq!(clean_log(log), "test foo failed\n\tat src/a.rs:3");
+    }
+
+    #[test]
+    fn formats_an_issue() {
+        let text = format_issue(&json!({
+            "number": 42, "title": "Le chat plante", "state": "OPEN", "url": "https://github.com/o/r/issues/42",
+            "author": {"login": "ana"}, "labels": [{"name": "bug"}], "body": "Il plante au démarrage.",
+            "comments": [{"author": {"login": "bob"}, "body": "Pareil ici."}, {"author": {"login": "eve"}, "body": " "}]
+        }));
+        assert!(text.starts_with("# #42 Le chat plante\n"));
+        assert!(text.contains("Labels : bug"));
+        assert!(text.contains("Il plante au démarrage."));
+        assert!(text.contains("## Commentaire de bob\n\nPareil ici."));
+        assert!(!text.contains("eve"));
     }
 }

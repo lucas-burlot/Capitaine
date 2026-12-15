@@ -83,6 +83,19 @@ En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dan
 
 Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), et une fois son tour fini, **tout son travail replié en une ligne** au-dessus de sa réponse (« Travail · 48 s · 8 actions »), à ouvrir d'un clic, les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
 
+Les **mentions enrichies** joignent du contexte au message, lu par Capitaine au moment de l'envoi : tape `@` pour les voir, <kbd>↑</kbd> <kbd>↓</kbd> pour te déplacer, <kbd>Tab</kbd> ou <kbd>Entrée</kbd> pour compléter, <kbd>Échap</kbd> pour fermer la liste.
+
+| Mention | Ce que Claude reçoit |
+|---|---|
+| `@diff` | tes modifications non commitées (et les fichiers nouveaux) |
+| `@diff:main` | tout ce qui a changé depuis que ta branche a quitté `main` |
+| `@commit`, `@commit:abc123` | le dernier commit, ou celui-là, avec son patch |
+| `@terminal`, `@terminal:2` | les dernières lignes du terminal le plus proche du chat, ou du terminal n° 2 |
+| `@issue:42` | l'issue GitHub n° 42, avec ses commentaires (via `gh`) |
+| `@url:https://…` | le texte de la page web |
+
+Le fil n'affiche que ton message, avec une ligne « Joint au message : @diff (12 ko) » ; une mention illisible (pas de `gh`, page injoignable) est signalée, et le message part quand même. Un contenu trop long est coupé à 60 000 caractères.
+
 Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
 
 <img src="docs/images/split.png" alt="Deux agents côte à côte : à gauche, un chat où Claude pose une question à choix ; à droite, Claude Code dans un terminal qui fait travailler deux sous-agents, listés dans la barre latérale" width="100%" />
@@ -253,7 +266,8 @@ Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <
 
 - **Claude passe par ta CLI Claude Code**, en chat comme en terminal : ton code part chez Anthropic exactement comme dans une session Claude Code, avec ta connexion.
 - **Les fonctions IA du panneau Git** (message de commit, description de pull request, résolution de conflit) ne partent que quand tu cliques, via `claude -p` sans outils.
-- **Les pull requests** passent par ta CLI GitHub (`gh`) et sa connexion : Capitaine ne voit jamais ton jeton GitHub.
+- **Les pull requests** et les mentions `@issue` passent par ta CLI GitHub (`gh`) et sa connexion : Capitaine ne voit jamais ton jeton GitHub.
+- **Une mention `@url`** fait télécharger la page par Capitaine, depuis ta machine, au moment où tu envoies le message.
 - **Le quota** est lu avec la connexion de Claude Code. Le jeton ne quitte pas l'application et n'est envoyé qu'à `api.anthropic.com`. Son coût au tarif de l'API est calculé sur ta machine, à partir des transcripts de Claude Code (`~/.claude/projects`) : rien n'est envoyé.
 - **Les mises à jour** n'interrogent que les releases GitHub de ce dépôt.
 

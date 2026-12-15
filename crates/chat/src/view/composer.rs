@@ -4,9 +4,13 @@
 use super::*;
 
 impl ChatView {
-    /// Completions for what's being typed: `/commands` while it's the only word, `@files` at the end.
+    /// Completions for what's being typed: `/commands` while it's the only word, `@files` and the
+    /// rich mentions (`@diff`, `@commit:`…) at the end.
     pub(crate) fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<(String, String, String)> {
         let text = self.composer.read(cx).value().to_string();
+        if self.suggestions_closed.as_ref() == Some(&text) {
+            return Vec::new();
+        }
         if let Some(query) = text.strip_prefix('/').filter(|q| !q.contains(char::is_whitespace)) {
             let query = query.to_lowercase();
             let mut matches: Vec<(String, String, String)> = self
@@ -21,19 +25,136 @@ impl ChatView {
         }
         let last = text.rsplit(char::is_whitespace).next().unwrap_or_default();
         if let Some(query) = last.strip_prefix('@') {
-            let files = self.project_files.get_or_insert_with(|| list_files(&self.cwd));
+            let prefix = &text[..text.len() - last.len()];
+            if let Some(list) = self.mention_suggestions(query, prefix, cx) {
+                return list;
+            }
             let query = query.to_lowercase();
+            let mut out: Vec<(String, String, String)> = mentions::KINDS
+                .iter()
+                .filter(|(kind, _)| kind[1..].starts_with(&query))
+                .map(|(kind, description)| {
+                    let space = if kind.ends_with(':') { "" } else { " " };
+                    (kind.to_string(), description.to_string(), format!("{prefix}{kind}{space}"))
+                })
+                .collect();
+            let room = 10usize.saturating_sub(out.len()).max(3);
+            let files = self.project_files.get_or_insert_with(|| list_files(&self.cwd));
             let mut scored: Vec<(usize, &String)> =
                 files.iter().filter_map(|f| fuzzy_score(&f.to_lowercase(), &query).map(|s| (s, f))).collect();
             scored.sort_by_key(|(s, f)| (*s, f.len()));
-            let prefix = &text[..text.len() - last.len()];
-            return scored
-                .into_iter()
-                .take(8)
-                .map(|(_, f)| (f.clone(), String::new(), format!("{prefix}@{} ", quote_mention(f))))
-                .collect();
+            out.extend(
+                scored
+                    .into_iter()
+                    .take(room)
+                    .map(|(_, f)| (f.clone(), String::new(), format!("{prefix}@{} ", quote_mention(f)))),
+            );
+            return out;
         }
         Vec::new()
+    }
+
+    /// After `@commit:`, `@diff:`, `@terminal:` or `@issue:`: what can follow. None for anything else.
+    fn mention_suggestions(
+        &mut self,
+        query: &str,
+        prefix: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<(String, String, String)>> {
+        let (kind, arg) = query.split_once([':', '#'])?;
+        let arg = arg.to_lowercase();
+        let entry = |token: String, description: String| {
+            let replacement = format!("{prefix}{token} ");
+            (token, description, replacement)
+        };
+        let list: Vec<(String, String, String)> = match kind {
+            "commit" => {
+                let cwd = self.cwd.clone();
+                self.mention_lists
+                    .commits
+                    .get_or_insert_with(|| recent_commits(&cwd))
+                    .iter()
+                    .filter(|(sha, subject)| sha.starts_with(&arg) || subject.to_lowercase().contains(&arg))
+                    .map(|(sha, subject)| entry(format!("@commit:{sha}"), subject.clone()))
+                    .collect()
+            }
+            "diff" => {
+                let cwd = self.cwd.clone();
+                self.mention_lists
+                    .branches
+                    .get_or_insert_with(|| branches(&cwd))
+                    .iter()
+                    .filter(|b| b.to_lowercase().contains(&arg))
+                    .map(|b| entry(format!("@diff:{b}"), format!("Ce qui a changé depuis {b}")))
+                    .collect()
+            }
+            "terminal" => {
+                let terminals = self.terminals.as_ref().map(|t| t.list(cx)).unwrap_or_default();
+                terminals
+                    .into_iter()
+                    .filter(|(n, label)| n.to_string().starts_with(&arg) || label.to_lowercase().contains(&arg))
+                    .map(|(n, label)| entry(format!("@terminal:{n}"), label))
+                    .collect()
+            }
+            "issue" => {
+                let arg = arg.trim_start_matches('#');
+                self.load_issues(cx);
+                match &self.mention_lists.issues {
+                    Some(Ok(issues)) => issues
+                        .iter()
+                        .filter(|(n, title)| n.to_string().starts_with(arg) || title.to_lowercase().contains(arg))
+                        .map(|(n, title)| entry(format!("@issue:{n}"), title.clone()))
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            }
+            _ => return None,
+        };
+        Some(list.into_iter().take(10).collect())
+    }
+
+    /// The open issues, read once in the background for the `@issue:` completions.
+    fn load_issues(&mut self, cx: &mut Context<Self>) {
+        if self.mention_lists.issues.is_some() || self.mention_lists.issues_loading {
+            return;
+        }
+        self.mention_lists.issues_loading = true;
+        let cwd = self.cwd.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let issues = cx.background_executor().spawn(async move { git::github::open_issues(&cwd) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.mention_lists.issues = Some(issues);
+                this.mention_lists.issues_loading = false;
+                cx.notify();
+            });
+        });
+        self._tasks.push(task);
+    }
+
+    /// ↑ ↓ move through the open suggestions, Tab takes the chosen one, Échap closes them. Other
+    /// keys, and these when no suggestion is open, go on to the message field.
+    pub(crate) fn suggestion_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let key = keystroke.key.as_str();
+        if keystroke.modifiers.modified() || !matches!(key, "up" | "down" | "tab" | "escape") {
+            return;
+        }
+        if !self.composer.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let count = self.suggestions(cx).len();
+        if count == 0 {
+            return;
+        }
+        match key {
+            "up" => self.suggestion = self.suggestion.min(count - 1).checked_sub(1).unwrap_or(count - 1),
+            "down" => self.suggestion = (self.suggestion.min(count - 1) + 1) % count,
+            "tab" => {
+                self.accept_suggestion(window, cx);
+            }
+            _ => self.suggestions_closed = Some(self.composer.read(cx).value().to_string()),
+        }
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(crate) fn accept_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -44,8 +165,9 @@ impl ChatView {
             return false;
         };
         let text = self.composer.read(cx).value().to_string();
-        // A full command typed and Enter pressed: send it rather than completing it again.
-        if text.trim() == label {
+        // Already written out (a full command, a mention) and Enter pressed: send it rather than
+        // completing it again.
+        if text.trim() == label || text.trim_end() == replacement.trim_end() {
             return false;
         }
         self.composer.update(cx, |state, cx| state.set_value(replacement, window, cx));
@@ -64,7 +186,7 @@ impl ChatView {
         } else if working {
             "Claude travaille — ton message sera lu ensuite (Échap pour interrompre)".into()
         } else {
-            "Écris à Claude…  ( / pour les commandes, @ pour un fichier )".into()
+            "Écris à Claude…  ( / pour les commandes, @ pour un fichier, @diff, @issue… )".into()
         };
         if self.composer_placeholder != placeholder {
             self.composer_placeholder = placeholder.clone();
@@ -253,6 +375,40 @@ impl ChatView {
             ),
         )
     }
+}
+
+/// What the `@commit:`, `@diff:` and `@issue:` completions list, read once per message.
+#[derive(Default)]
+pub(crate) struct MentionLists {
+    /// (short hash, subject), the most recent first.
+    commits: Option<Vec<(String, String)>>,
+    branches: Option<Vec<String>>,
+    issues: Option<Result<Vec<(u64, String)>, String>>,
+    issues_loading: bool,
+}
+
+fn recent_commits(cwd: &str) -> Vec<(String, String)> {
+    git::git(cwd, &["log", "-40", "--format=%h%x09%s"])
+        .map(|out| {
+            out.lines()
+                .filter_map(|l| l.split_once('\t'))
+                .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Local branches, then remote ones.
+fn branches(cwd: &str) -> Vec<String> {
+    git::git(cwd, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])
+        .map(|out| {
+            out.lines()
+                .filter(|r| !r.ends_with("/HEAD"))
+                .filter_map(|r| r.strip_prefix("refs/heads/").or(r.strip_prefix("refs/remotes/")))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The project's files for `@` mentions: tracked and untracked, minus what git ignores.

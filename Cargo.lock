@@ -1098,6 +1098,7 @@ dependencies = [
  "similar",
  "store",
  "ui",
+ "ureq",
  "uuid",
 ]
 
