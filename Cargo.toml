@@ -24,6 +24,7 @@ terminal = { path = "crates/terminal" }
 chat = { path = "crates/chat" }
 files = { path = "crates/files" }
 pages = { path = "crates/pages" }
+lsp = { path = "crates/lsp" }
 
 gpui-kit = { version = "0.12", features = ["tree-sitter-languages"] }
 alacritty_terminal = "0.26"
@@ -48,6 +49,8 @@ libc = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tree-sitter = "0.26"
 tree-sitter-xml = "0.7"
+# The same version as the editor's (gpui-component): its positions and answers are these types.
+lsp-types = { version = "0.97", features = ["proposed"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

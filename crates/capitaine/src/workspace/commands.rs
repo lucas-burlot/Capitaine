@@ -105,6 +105,12 @@ impl Workspace {
         }
     }
 
+    pub(super) fn on_next_problem(&mut self, _: &NextProblem, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.current_tab().and_then(|t| t.editor.clone()) {
+            editor.update(cx, |e, cx| e.next_problem(window, cx));
+        }
+    }
+
     pub(super) fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
         self.sidebar_open = !self.sidebar_open;
         self.schedule_save(cx);

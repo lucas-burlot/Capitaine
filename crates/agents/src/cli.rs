@@ -28,7 +28,7 @@ pub struct ClaudeCli {
 }
 
 /// The login shell's PATH, then the app's own: where the user's command-line tools are.
-fn user_path() -> &'static str {
+pub fn user_path() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| {
         let login = login_shell_path();
@@ -81,7 +81,7 @@ fn find_claude(path_value: &str) -> Option<PathBuf> {
 }
 
 /// The first of `names` in the PATH, or where installers usually put them.
-fn find_program(names: &[&str], path_value: &str) -> Option<PathBuf> {
+pub fn find_program(names: &[&str], path_value: &str) -> Option<PathBuf> {
     let home = store::paths::home_dir();
     let sep = if cfg!(windows) { ';' } else { ':' };
     let mut dirs: Vec<PathBuf> = path_value.split(sep).filter(|d| !d.is_empty()).map(PathBuf::from).collect();
@@ -89,6 +89,8 @@ fn find_program(names: &[&str], path_value: &str) -> Option<PathBuf> {
         home.join(".local/bin"),
         home.join(".claude/local"),
         home.join(".npm-global/bin"),
+        home.join(".cargo/bin"),
+        home.join("go/bin"),
         "/opt/homebrew/bin".into(),
         "/usr/local/bin".into(),
     ]);

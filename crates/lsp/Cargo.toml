@@ -1,0 +1,18 @@
+[package]
+name = "lsp"
+description = "Les serveurs de langue (LSP) de l’éditeur : diagnostics, survol, aller à la définition"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+agents.workspace = true
+lsp-types.workspace = true
+serde_json.workspace = true
+async-channel.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

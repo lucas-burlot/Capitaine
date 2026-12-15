@@ -1,6 +1,8 @@
 //! App-wide actions and their shortcuts. On Windows and Linux, Ctrl + letter stays with the shell
 //! (Ctrl-C, Ctrl-R…), hence the Ctrl-Shift shortcuts there.
 
+/// The editor's own action, bound here with the others.
+pub use gpui_kit::component::input::GoToDefinition;
 use gpui_kit::{App, KeyBinding};
 
 gpui_kit::actions!(
@@ -21,6 +23,7 @@ gpui_kit::actions!(
         ToggleRightPanel,
         FindFile,
         TogglePreview,
+        NextProblem,
         Copy,
         Paste,
         CheckForUpdates,
@@ -107,6 +110,8 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-shift-g", OpenReview, None),
             KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-shift-v", TogglePreview, Some("FileEditor")),
+            KeyBinding::new("f12", GoToDefinition, Some("FileEditor")),
+            KeyBinding::new("f8", NextProblem, Some("FileEditor")),
             KeyBinding::new("cmd-c", Copy, Some("Terminal")),
             KeyBinding::new("cmd-v", Paste, Some("Terminal")),
             KeyBinding::new("cmd-q", Quit, None),
@@ -134,6 +139,8 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-shift-g", OpenReview, None),
             KeyBinding::new("ctrl-,", OpenSettings, None),
             KeyBinding::new("ctrl-shift-v", TogglePreview, Some("FileEditor")),
+            KeyBinding::new("f12", GoToDefinition, Some("FileEditor")),
+            KeyBinding::new("f8", NextProblem, Some("FileEditor")),
             KeyBinding::new("ctrl-shift-c", Copy, Some("Terminal")),
             KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),
             KeyBinding::new("ctrl-q", Quit, None),

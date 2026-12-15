@@ -125,10 +125,16 @@ impl Workspace {
     ) -> String {
         let tab_id = tab_id.unwrap_or_else(new_id);
         let editor = cx.new(|cx| EditorView::new(path, window, cx));
-        let subscription = cx.subscribe_in(&editor, window, |_, _, event: &EditorEvent, _, cx| match event {
-            EditorEvent::DirtyChanged => cx.notify(),
-            EditorEvent::Focused => {}
-        });
+        let project = project_id.to_string();
+        let subscription =
+            cx.subscribe_in(&editor, window, move |this, _, event: &EditorEvent, window, cx| match event {
+                EditorEvent::DirtyChanged => cx.notify(),
+                EditorEvent::Focused => {}
+                // A definition in another file (F12, Ctrl+click).
+                EditorEvent::OpenAt { path, line, column } => {
+                    this.open_file_at(&project, path.clone(), Some(*line), Some(*column), window, cx);
+                }
+            });
         self.editor_subscriptions.insert(tab_id.clone(), subscription);
         self.tabs.insert(
             tab_id.clone(),
