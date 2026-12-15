@@ -14,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use agents::config::{self as claude_config, Item, Kind, Meta, Scope};
+use agents::cost::{self, Estimate, Spend};
 use agents::usage::{self, Usage, UsageStatus};
 use docker::{Container, ListResult};
 use ui::{icons, theme};
@@ -27,10 +28,10 @@ pub enum PageEvent {
     },
 }
 
-fn local_time(epoch: i64) -> String {
-    // Local hours: the offset is the one of the machine (read from `date` once).
+/// The machine's offset from UTC, in seconds (read from `date` once).
+fn local_offset() -> i64 {
     static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
-    let offset = *OFFSET.get_or_init(|| {
+    *OFFSET.get_or_init(|| {
         std::process::Command::new("date")
             .arg("+%z")
             .output()
@@ -43,7 +44,33 @@ fn local_time(epoch: i64) -> String {
                 Some(sign * (h * 3600 + m * 60))
             })
             .unwrap_or(0)
-    });
+    })
+}
+
+/// `3 nov.`, or `3 nov. 2025` another year, in local time.
+fn local_date(epoch: i64) -> String {
+    const MONTHS: [&str; 12] =
+        ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+    // Civil date from days (Howard Hinnant's algorithm).
+    let civil = |epoch: i64| {
+        let z = (epoch + local_offset()).div_euclid(86_400) + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        (yoe + era * 400 + i64::from(month <= 2), month, day)
+    };
+    let (year, month, day) = civil(epoch);
+    let month = MONTHS[(month - 1) as usize];
+    if year == civil(cost::now()).0 { format!("{day} {month}") } else { format!("{day} {month} {year}") }
+}
+
+fn local_time(epoch: i64) -> String {
+    // Local hours: the offset is the one of the machine.
+    let offset = local_offset();
     let t = epoch + offset;
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -60,9 +87,11 @@ fn local_time(epoch: i64) -> String {
 // ---- Quota ----------------------------------------------------------------------------------
 
 /// The Claude quota, at the bottom of the sidebar: the session and the week, and every window in a
-/// popover on click.
+/// popover on click, with what it would have cost at API prices.
 pub struct UsageFooter {
     usage: Option<Usage>,
+    /// Priced while the popover is open: reading the transcripts is only worth it then.
+    cost: Option<Estimate>,
     loading: bool,
     open: bool,
     _poll: Task<()>,
@@ -80,7 +109,14 @@ impl UsageFooter {
                 cx.background_executor().timer(USAGE_POLL).await;
             }
         });
-        Self { usage: None, loading: false, open: false, _poll: poll }
+        Self { usage: None, cost: None, loading: false, open: false, _poll: poll }
+    }
+
+    /// Opens the popover, as a click on the card does, and reads the quota again.
+    pub fn open_detail(&mut self, cx: &mut Context<Self>) {
+        self.open = true;
+        self.refresh(cx);
+        cx.notify();
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -90,14 +126,158 @@ impl UsageFooter {
         self.loading = true;
         cx.spawn(async move |this, cx| {
             let next = cx.background_executor().spawn(async { usage::fetch() }).await;
+            let windows = this
+                .update(cx, |this, cx| {
+                    this.usage = Some(usage::merge(this.usage.as_ref(), next));
+                    cx.notify();
+                    this.open.then(|| cost_windows(this.usage.as_ref()))
+                })
+                .ok()
+                .flatten();
+            let estimate = match windows {
+                Some((session, week)) => {
+                    Some(cx.background_executor().spawn(async move { cost::estimate(session, week) }).await)
+                }
+                None => None,
+            };
             let _ = this.update(cx, |this, cx| {
                 this.loading = false;
-                this.usage = Some(usage::merge(this.usage.as_ref(), next));
+                if estimate.is_some() {
+                    this.cost = estimate;
+                }
                 cx.notify();
             });
         })
         .detach();
     }
+}
+
+/// When the current session and week started (seconds since the epoch), from when they reset. No
+/// session when none is running; without a reading, the last seven days.
+fn cost_windows(usage: Option<&Usage>) -> (Option<i64>, i64) {
+    let now = cost::now();
+    let reset = |w: Option<&usage::Window>| w.and_then(|w| w.resets_at).filter(|t| *t > now);
+    let session = reset(usage.and_then(|u| u.session.as_ref())).map(|t| t - 5 * 3600);
+    let week = reset(usage.and_then(|u| u.weekly.as_ref())).map_or(now - 7 * 86_400, |t| t - 7 * 86_400);
+    (session, week)
+}
+
+/// `12,40 $`, `1 240 $`.
+fn dollars(usd: f64) -> String {
+    if usd < 100. {
+        return format!("{}\u{a0}$", format!("{usd:.2}").replace('.', ","));
+    }
+    let digits = format!("{}", usd.round() as u64);
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('\u{a0}');
+        }
+        out.push(c);
+    }
+    format!("{out}\u{a0}$")
+}
+
+/// Under a window: the whole of it at this pace, at API prices.
+fn projection(spend: &Spend, window: &usage::Window) -> Option<String> {
+    cost::full_window(spend.usd, window.used_percent).map(|full| format!("quota entier ≈ {}", dollars(full)))
+}
+
+/// One color per model, the most expensive first.
+fn series_color(index: usize) -> Hsla {
+    match index {
+        0 => theme::accent(),
+        1 => theme::working(),
+        2 => theme::done(),
+        3 => theme::muted(),
+        _ => theme::faint(),
+    }
+}
+
+/// One figure of the cost section: what a window cost.
+fn cost_tile(label: String, spend: Option<&Spend>) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(8.))
+        .bg(theme::panel_2())
+        .child(div().text_size(px(11.)).text_color(theme::muted()).truncate().child(label))
+        .child(
+            div()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if spend.is_some() { theme::fg() } else { theme::faint() })
+                .child(spend.map_or_else(|| "—".to_string(), |s| dollars(s.usd))),
+        )
+}
+
+/// What Claude Code used on this machine, at API prices: the session, the week and everything
+/// still on disk, then the models that made up that total.
+fn cost_section(estimate: &Estimate) -> Div {
+    let total = &estimate.total;
+    let scope =
+        estimate.since.map_or_else(|| "sur cet ordi".to_string(), |t| format!("cet ordi, depuis le {}", local_date(t)));
+    let share = |usd: f64| if total.usd > 0. { usd / total.usd } else { 0. };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .pt_3()
+        .border_t_1()
+        .border_color(theme::line())
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::muted())
+                        .child("ÉQUIVALENT AU TARIF API"),
+                )
+                .child(div().text_size(px(11.)).text_color(theme::faint()).child(scope)),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(6.))
+                .child(cost_tile("Session".into(), estimate.session.as_ref()))
+                .child(cost_tile("Semaine".into(), Some(&estimate.weekly)))
+                .child(cost_tile("Total".into(), Some(total))),
+        )
+        .when(!total.by_model.is_empty(), |d| {
+            d.child(div().flex().gap(px(2.)).h(px(6.)).rounded_full().overflow_hidden().children(
+                total.by_model.iter().enumerate().map(|(i, (_, usd))| {
+                    div().h_full().min_w(px(3.)).w(relative(share(*usd) as f32)).bg(series_color(i))
+                }),
+            ))
+            .child(div().flex().flex_col().gap(px(5.)).children(total.by_model.iter().enumerate().map(
+                |(i, (model, usd))| {
+                    let percent = share(*usd) * 100.;
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(px(12.5))
+                        .child(div().flex_shrink_0().size(px(8.)).rounded(px(2.)).bg(series_color(i)))
+                        .child(div().flex_1().truncate().child(model.clone()))
+                        .child(div().text_size(px(11.5)).text_color(theme::muted()).child(if percent < 1. {
+                            "< 1 %".to_string()
+                        } else {
+                            format!("{} %", percent.round())
+                        }))
+                        .child(div().flex_shrink_0().w(px(72.)).text_right().child(dollars(*usd)))
+                },
+            )))
+        })
 }
 
 fn meter_color(pct: f64) -> Hsla {
@@ -135,8 +315,8 @@ fn meter(window: &usage::Window) -> Div {
         )
 }
 
-/// One window in the popover: label and percentage, the bar, when it resets.
-fn meter_detail(window: &usage::Window) -> Div {
+/// One window in the popover: label and percentage, the bar, when it resets, its projected cost.
+fn meter_detail(window: &usage::Window, cost: Option<String>) -> Div {
     let pct = window.used_percent;
     div()
         .flex()
@@ -152,9 +332,18 @@ fn meter_detail(window: &usage::Window) -> Div {
                 .child(format!("{} %", pct.round())),
         )
         .child(div().flex().child(bar(pct)))
-        .when_some(window.resets_at, |d, t| {
+        .when(window.resets_at.is_some() || cost.is_some(), |d| {
             d.child(
-                div().text_size(px(11.5)).text_color(theme::muted()).child(format!("remise à zéro {}", local_time(t))),
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .text_size(px(11.5))
+                    .text_color(theme::muted())
+                    .child(
+                        div().flex_1().children(window.resets_at.map(|t| format!("remise à zéro {}", local_time(t)))),
+                    )
+                    .children(cost),
             )
         })
 }
@@ -174,10 +363,20 @@ impl Render for UsageFooter {
         });
         let main: Vec<usage::Window> =
             self.usage.as_ref().map(|u| u.session.iter().chain(u.weekly.iter()).cloned().collect()).unwrap_or_default();
-        let all: Vec<usage::Window> = self
+        let estimate = self.cost.as_ref();
+        let all: Vec<(usage::Window, Option<String>)> = self
             .usage
             .as_ref()
-            .map(|u| u.session.iter().chain(u.weekly.iter()).chain(u.weekly_by_model.iter()).cloned().collect())
+            .map(|u| {
+                let session = u.session.iter().map(|w| (w, estimate.and_then(|e| e.session.as_ref())));
+                let weekly = u.weekly.iter().map(|w| (w, estimate.map(|e| &e.weekly)));
+                let by_model = u.weekly_by_model.iter().map(|w| (w, None));
+                session
+                    .chain(weekly)
+                    .chain(by_model)
+                    .map(|(w, spend)| (w.clone(), spend.and_then(|s| projection(s, w))))
+                    .collect()
+            })
             .unwrap_or_default();
         let resets = self.usage.as_ref().and_then(|u| u.session.as_ref()).and_then(|w| w.resets_at);
         let extra = self.usage.as_ref().and_then(|u| u.extra_usage_percent);
@@ -193,7 +392,7 @@ impl Render for UsageFooter {
                         div()
                             .id("usage-popover")
                             .occlude()
-                            .w(px(304.))
+                            .w(px(328.))
                             .flex()
                             .flex_col()
                             .gap_3()
@@ -241,7 +440,7 @@ impl Render for UsageFooter {
                                             }),
                                     ),
                             )
-                            .children(all.iter().map(meter_detail))
+                            .children(all.into_iter().map(|(w, cost)| meter_detail(&w, cost)))
                             .when_some(extra, |d, p| {
                                 d.child(
                                     div()
@@ -253,11 +452,17 @@ impl Render for UsageFooter {
                             .when_some(note.clone(), |d, n| {
                                 d.child(div().text_size(px(12.5)).text_color(theme::waiting()).child(n))
                             })
+                            .children(estimate.map(cost_section))
                             .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(theme::muted())
-                                    .child("Lu avec la connexion de Claude Code, envoyé nulle part ailleurs."),
+                                div().text_size(px(11.5)).text_color(theme::muted()).text_color(theme::faint()).child(
+                                    if estimate.is_some() {
+                                        "Quota lu avec la connexion de Claude Code. Coûts calculés ici, d'après \
+                                         les sessions Claude Code de cet ordi : claude.ai et tes autres \
+                                         appareils n'y figurent pas."
+                                    } else {
+                                        "Lu avec la connexion de Claude Code, envoyé nulle part ailleurs."
+                                    },
+                                ),
                             ),
                     ),
             )

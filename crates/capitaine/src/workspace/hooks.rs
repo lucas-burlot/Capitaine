@@ -91,6 +91,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the quota's detail at the bottom of the sidebar (the screenshot tool).
+    pub fn show_usage(&mut self, cx: &mut Context<Self>) {
+        self.usage.update(cx, |usage, cx| usage.open_detail(cx));
+    }
+
     /// Checks for an update now (the screenshot tool, with a fixture).
     pub fn check_update(&mut self, cx: &mut Context<Self>) {
         self.update_card.update(cx, |card, cx| card.check_now(cx));

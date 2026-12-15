@@ -103,7 +103,7 @@ fn reset_time(value: &Value) -> Option<i64> {
 }
 
 /// `2026-12-04T15:00:00Z` / `+01:00`, to seconds since the epoch.
-fn parse_rfc3339(s: &str) -> Option<i64> {
+pub(crate) fn parse_rfc3339(s: &str) -> Option<i64> {
     let (date, time) = s.split_once('T')?;
     let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, day) = (d.next()??, d.next()??, d.next()??);

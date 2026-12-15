@@ -248,5 +248,10 @@ fn main() {
         settle(&mut cx, Duration::from_millis(1500));
         shot(&mut cx, window, &out, "12-git-conflict-diff");
     }
+
+    // The quota's detail, priced at API rates (CAPITAINE_USAGE_FIXTURE for the percentages).
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.show_usage(cx)));
+    settle(&mut cx, Duration::from_millis(2500));
+    shot(&mut cx, window, &out, "23-usage");
     cx.update(|cx| cx.quit());
 }
