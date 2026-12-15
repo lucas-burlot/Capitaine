@@ -42,7 +42,7 @@ impl<'a> Lines<'a> {
     }
 
     /// The server's position, with its column in characters.
-    pub fn from_server(&self, position: Position, encoding: Encoding) -> Position {
+    pub fn to_editor(&self, position: Position, encoding: Encoding) -> Position {
         if encoding == Encoding::Utf32 {
             return position;
         }
@@ -58,8 +58,8 @@ impl<'a> Lines<'a> {
         Position::new(position.line, chars)
     }
 
-    pub fn range_from_server(&self, range: Range, encoding: Encoding) -> Range {
-        Range::new(self.from_server(range.start, encoding), self.from_server(range.end, encoding))
+    pub fn range_to_editor(&self, range: Range, encoding: Encoding) -> Range {
+        Range::new(self.to_editor(range.start, encoding), self.to_editor(range.end, encoding))
     }
 }
 
@@ -118,10 +118,10 @@ mod tests {
         let x = Position::new(1, 14);
         let server = lines.to_server(x, Encoding::Utf16);
         assert_eq!(server, Position::new(1, 15));
-        assert_eq!(lines.from_server(server, Encoding::Utf16), x);
+        assert_eq!(lines.to_editor(server, Encoding::Utf16), x);
         assert_eq!(lines.to_server(x, Encoding::Utf32), x);
         // Past the end of a line or of the text: left as it is.
-        assert_eq!(lines.from_server(Position::new(0, 99), Encoding::Utf16), Position::new(0, 9));
+        assert_eq!(lines.to_editor(Position::new(0, 99), Encoding::Utf16), Position::new(0, 9));
         assert_eq!(lines.to_server(Position::new(9, 3), Encoding::Utf16), Position::new(9, 3));
     }
 

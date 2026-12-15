@@ -55,7 +55,7 @@ impl DocShared {
             .into_iter()
             .filter_map(|d| serde_json::from_value::<Diagnostic>(d).ok())
             .map(|mut d| {
-                d.range = lines.range_from_server(d.range, self.encoding);
+                d.range = lines.range_to_editor(d.range, self.encoding);
                 d
             })
             .collect();
@@ -226,7 +226,7 @@ impl Document {
             let Ok(Some(mut hover)) = serde_json::from_value::<Option<Hover>>(value) else { return Ok(None) };
             if let Some(range) = hover.range {
                 let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-                hover.range = Some(Lines::new(&state.text).range_from_server(range, shared.encoding));
+                hover.range = Some(Lines::new(&state.text).range_to_editor(range, shared.encoding));
             }
             Ok(Some(hover))
         }
@@ -257,10 +257,10 @@ impl Document {
                 .map(|mut link| {
                     if let Some(range) = link.origin_selection_range {
                         let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-                        link.origin_selection_range = Some(Lines::new(&state.text).range_from_server(range, encoding));
+                        link.origin_selection_range = Some(Lines::new(&state.text).range_to_editor(range, encoding));
                     }
                     let Some(target) = uri_to_path(link.target_uri.as_str()) else { return link };
-                    let convert = |range: Range, text: &str| Lines::new(text).range_from_server(range, encoding);
+                    let convert = |range: Range, text: &str| Lines::new(text).range_to_editor(range, encoding);
                     if target == path {
                         let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                         link.target_range = convert(link.target_range, &state.text);
