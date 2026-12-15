@@ -13,6 +13,9 @@ headless = []
 
 [dependencies]
 git.workspace = true
+lsp.workspace = true
+lsp-types.workspace = true
+anyhow.workspace = true
 store.workspace = true
 ui.workspace = true
 gpui-kit.workspace = true

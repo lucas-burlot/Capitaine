@@ -502,6 +502,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_right_panel))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_toggle_preview))
+            .on_action(cx.listener(Self::on_next_problem))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.toggle_page(Page::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &GoHome, window, cx| this.go_home(window, cx)))
             .on_action(cx.listener(|this, _: &OpenReview, window, cx| this.open_review(window, cx)))
