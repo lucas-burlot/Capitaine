@@ -343,6 +343,59 @@ fn main() {
         ensure(ok && images.last() == Some(&1), || format!("réponse : {ok}, images par message : {images:?}")),
     );
 
+    run.cx.update(|cx| chat.update(cx, |c, cx| c.send("Que dit @terminal ?", cx)));
+    let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &chat).contains("Réponse à : <capitaine-context>"));
+    let text = transcript(&mut run.cx, &chat);
+    let joined =
+        text.contains("<mention name=\"@terminal\">\nTerminal « ") && text.contains("Joint au message : @terminal");
+    let hidden = text.lines().any(|l| l == "> Que dit @terminal ?");
+    run.check(
+        "@terminal joint au message ce qu’affiche un terminal du projet, sans l’afficher dans le fil",
+        ensure(ok && joined && hidden, || format!("fil : {text:?}")),
+    );
+
+    // The suggestions under the keyboard: ↓ ↑ move, Tab takes, Échap closes.
+    let compose = |run: &mut Run, text: &'static str| {
+        run.ws(|_, window, cx| {
+            chat.update(cx, |c, cx| {
+                c.set_composer(text, window, cx);
+                c.focus(window, cx);
+            })
+        });
+        run.settle(Duration::from_millis(100));
+    };
+    let composer = |run: &mut Run| run.cx.update(|cx| chat.read(cx).composer_text(cx));
+    compose(&mut run, "Regarde @");
+    run.press("down down down up tab");
+    let picked = composer(&mut run);
+    compose(&mut run, "Regarde @");
+    run.press("up tab");
+    let last = composer(&mut run);
+    compose(&mut run, "Regarde @terminal:");
+    run.press("tab");
+    let terminal = composer(&mut run);
+    compose(&mut run, "Regarde @");
+    run.press("escape");
+    let closed = run.cx.update(|cx| chat.update(cx, |c, cx| c.suggestion_count(cx)));
+    compose(&mut run, "");
+    run.check(
+        "↓ ↑ choisissent une mention, Tab la complète, Échap ferme la liste",
+        ensure(
+            picked == "Regarde @commit "
+                && last.starts_with("Regarde @")
+                && last != "Regarde @"
+                && terminal.starts_with("Regarde @terminal:")
+                && terminal.ends_with(' ')
+                && terminal.len() > "Regarde @terminal: ".len()
+                && closed == 0,
+            || {
+                format!(
+                    "↓↓↓↑ Tab : {picked:?}, ↑ Tab : {last:?}, @terminal: Tab : {terminal:?}, après Échap : {closed}"
+                )
+            },
+        ),
+    );
+
     run.cx.update(|cx| chat.update(cx, |c, cx| c.send("Lance les tests", cx)));
     let asked = run.wait(Duration::from_secs(15), |cx| cx.update(|cx| chat.read(cx).pending_permissions()) == 1);
     run.shot("2-chat-permission");

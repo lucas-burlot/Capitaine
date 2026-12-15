@@ -55,6 +55,7 @@ impl ChatView {
             return;
         }
         self.composer.update(cx, |state, cx| state.set_value("", window, cx));
+        self.mention_lists = Default::default();
         let images = std::mem::take(&mut self.attachments).into_iter().map(|(image, _)| image).collect();
         self.send_with(&text, images, cx);
     }
@@ -76,11 +77,10 @@ impl ChatView {
             return self.run_model_command(model.to_string(), cx);
         }
         let uuid = uuid::Uuid::new_v4().to_string();
-        // Images first, then one text block: Claude reads slash commands from the last text block.
+        // Images first, then the mentions' content, then the message: Claude reads slash commands
+        // from the last text block.
         let mut blocks: Vec<Value> = images.iter().map(ChatImage::block).collect();
-        if !text.trim().is_empty() {
-            blocks.push(json!({"type": "text", "text": text}));
-        }
+        let message = (!text.trim().is_empty()).then(|| json!({"type": "text", "text": text}));
         self.fold.add_user(text, images, &uuid);
         self.flush(cx);
         self.set_title_from(text, cx);
@@ -89,7 +89,108 @@ impl ChatView {
         if self.status == Status::Ready {
             self.status = Status::Working;
         }
-        let content = Value::Array(blocks);
+        let named = mentions::parse(text, &self.cwd);
+        if named.is_empty() {
+            blocks.extend(message);
+            self.outbox.push_back((uuid, Some(Value::Array(blocks))));
+            self.flush_outbox(cx);
+        } else {
+            self.outbox.push_back((uuid.clone(), None));
+            self.read_mentions(uuid, named, blocks, message, cx);
+        }
+        cx.emit(ChatViewEvent::StatusChanged);
+        cx.notify();
+    }
+
+    /// Reads what the message's mentions name, then lets it go (after the messages sent before it).
+    fn read_mentions(
+        &mut self,
+        uuid: String,
+        named: Vec<mentions::Mention>,
+        mut blocks: Vec<Value>,
+        message: Option<Value>,
+        cx: &mut Context<Self>,
+    ) {
+        let reading = format!("Lecture de {}…", named.iter().map(|m| m.token()).collect::<Vec<_>>().join(", "));
+        self.activity = Some(reading.clone());
+        let cwd = self.cwd.clone();
+        let task = cx.spawn(async move |this, cx| {
+            // Terminals live in the app: they're read here, the rest away from the interface.
+            let read_here: Vec<Option<Result<String, String>>> = this
+                .update(cx, |this, cx| named.iter().map(|m| this.read_terminal(m, cx)).collect())
+                .unwrap_or_default();
+            let resolved: Vec<(String, Result<String, String>)> = cx
+                .background_executor()
+                .spawn(async move {
+                    named
+                        .iter()
+                        .zip(read_here.into_iter().chain(std::iter::repeat(None)))
+                        .map(|(m, here)| (m.token(), here.unwrap_or_else(|| mentions::resolve(m, &cwd))))
+                        .collect()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.activity.as_deref() == Some(reading.as_str()) {
+                    this.activity = None;
+                }
+                let (read, failed): (Vec<_>, Vec<_>) = resolved.iter().partition(|(_, r)| r.is_ok());
+                if !read.is_empty() {
+                    let names: Vec<String> = read
+                        .iter()
+                        .map(|(token, r)| format!("{token} ({})", mentions::size_label(r.as_deref().unwrap_or(""))))
+                        .collect();
+                    this.fold.add_notice(Tone::Info, &format!("Joint au message : {}", names.join(" · ")), false);
+                }
+                for (token, error) in failed {
+                    let error = error.as_ref().err().cloned().unwrap_or_default();
+                    this.fold.add_notice(Tone::Warning, &format!("{token} illisible : {error}"), false);
+                }
+                this.flush(cx);
+                blocks.push(json!({"type": "text", "text": mentions::context_block(&resolved)}));
+                blocks.extend(message);
+                if let Some(entry) = this.outbox.iter_mut().find(|(u, _)| *u == uuid) {
+                    entry.1 = Some(Value::Array(blocks));
+                }
+                this.flush_outbox(cx);
+                cx.emit(ChatViewEvent::StatusChanged);
+                cx.notify();
+            });
+        });
+        self._tasks.push(task);
+    }
+
+    /// `@terminal`'s text, read from the workspace; None for the other mentions.
+    fn read_terminal(&self, mention: &mentions::Mention, cx: &App) -> Option<Result<String, String>> {
+        let mentions::Mention::Terminal(number) = mention else { return None };
+        let Some(terminals) = &self.terminals else { return Some(Err("pas de terminal ici".into())) };
+        let list = terminals.list(cx);
+        let found = match number {
+            Some(n) => list.into_iter().find(|(m, _)| m == n),
+            None => list.into_iter().next(),
+        };
+        let Some((n, label)) = found else {
+            return Some(Err(match number {
+                Some(n) => format!("pas de terminal n° {n} dans ce projet"),
+                None => "aucun terminal ouvert dans ce projet".into(),
+            }));
+        };
+        Some(match terminals.read(n, cx) {
+            Some(text) if text.trim().is_empty() => Ok(format!("Terminal « {label} » : rien d’affiché.")),
+            Some(text) => Ok(format!("Terminal « {label} », ses dernières lignes :\n\n{text}")),
+            None => Err(format!("le terminal « {label} » est fermé")),
+        })
+    }
+
+    /// Sends the messages at the head of the outbox whose content is ready, in order.
+    fn flush_outbox(&mut self, cx: &mut Context<Self>) {
+        while self.outbox.front().is_some_and(|(_, content)| content.is_some()) {
+            let Some((uuid, Some(content))) = self.outbox.pop_front() else { break };
+            self.deliver(uuid, content, cx);
+        }
+    }
+
+    /// Hands a message to Claude, starting it first if needed.
+    fn deliver(&mut self, uuid: String, content: Value, cx: &mut Context<Self>) {
         match &self.process {
             Some(process) if matches!(self.status, Status::Ready | Status::Working) => {
                 self.status = Status::Working;
@@ -125,8 +226,6 @@ impl ChatView {
                 self._tasks.push(task);
             }
         }
-        cx.emit(ChatViewEvent::StatusChanged);
-        cx.notify();
     }
 
     /// `/model <name>` goes through `set_model`, like the picker, for this conversation only.

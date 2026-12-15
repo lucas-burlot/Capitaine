@@ -3,6 +3,43 @@
 
 use super::*;
 
+/// The terminals a chat's `@terminal` reads: its project's, the ones beside it first.
+struct ProjectTerminals {
+    workspace: WeakEntity<Workspace>,
+    pane_id: String,
+}
+
+impl ProjectTerminals {
+    fn terminals<'a>(&self, workspace: &'a Workspace) -> Vec<&'a Pane> {
+        let Some(chat) = workspace.panes.get(&self.pane_id) else { return Vec::new() };
+        let order = workspace.pane_order.get(&chat.project_id).cloned().unwrap_or_default();
+        let mut terminals: Vec<&Pane> = order
+            .iter()
+            .filter_map(|id| workspace.panes.get(id))
+            .filter(|p| matches!(p.view, PaneView::Terminal(_)))
+            .collect();
+        // Same tab first, then the most recent.
+        terminals.reverse();
+        terminals.sort_by_key(|p| p.tab_id != chat.tab_id);
+        terminals
+    }
+}
+
+impl chat::Terminals for ProjectTerminals {
+    fn list(&self, cx: &App) -> Vec<(u32, String)> {
+        let Some(workspace) = self.workspace.upgrade() else { return Vec::new() };
+        self.terminals(workspace.read(cx)).iter().map(|p| (p.number, p.label())).collect()
+    }
+
+    fn read(&self, number: u32, cx: &App) -> Option<String> {
+        let workspace = self.workspace.upgrade()?;
+        let workspace = workspace.read(cx);
+        let pane = self.terminals(workspace).into_iter().find(|p| p.number == number)?;
+        let PaneView::Terminal(view) = &pane.view else { return None };
+        view.read(cx).text(chat::mentions::TERMINAL_LINES)
+    }
+}
+
 impl Workspace {
     pub(super) fn create_pane(
         &mut self,
@@ -96,6 +133,8 @@ impl Workspace {
             PaneStart::Chat { agent, not_before } => {
                 let options = ChatOptions { cwd: project_path.to_string(), agent, not_before };
                 let view = cx.new(|cx| ChatView::new(options, window, cx));
+                let terminals = ProjectTerminals { workspace: cx.entity().downgrade(), pane_id: pane_id.clone() };
+                view.update(cx, |view, _| view.set_terminals(std::rc::Rc::new(terminals)));
                 let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
                     this.on_chat_event(&pane_id, event, window, cx)
                 });

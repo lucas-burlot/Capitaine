@@ -128,6 +128,42 @@ pub fn serialize<T>(term: &Term<T>, max_lines: usize) -> Option<String> {
     Some(out)
 }
 
+/// The last `max_lines` lines (scrollback then screen) as plain text, wrapped lines joined: what
+/// the terminal shows, to hand Claude. A full-screen program's screen is read too.
+pub fn plain_text<T>(term: &Term<T>, max_lines: usize) -> String {
+    let grid = term.grid();
+    let top = -(grid.history_size() as i32);
+    let mut bottom = grid.screen_lines() as i32 - 1;
+    let cols = grid.columns();
+    while bottom > top && (0..cols).all(|c| is_blank(&grid[Line(bottom)][Column(c)])) {
+        bottom -= 1;
+    }
+    let first = (bottom - max_lines as i32 + 1).max(top);
+    let mut out = String::new();
+    for line in first..=bottom {
+        let row = &grid[Line(line)];
+        let mut text = String::new();
+        for col in 0..cols {
+            let cell = &row[Column(col)];
+            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                continue;
+            }
+            text.push(if cell.c == '\0' { ' ' } else { cell.c });
+            if let Some(extra) = cell.zerowidth() {
+                text.extend(extra);
+            }
+        }
+        let wrapped = cols > 0 && row[Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+        if wrapped {
+            out.push_str(&text);
+        } else {
+            out.push_str(text.trim_end());
+            out.push('\n');
+        }
+    }
+    out.trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +183,14 @@ mod tests {
         let mut copy = Term::new(Config::default(), &TermSize::new(20, 5), VoidListener);
         processor.advance(&mut copy, text.as_bytes());
         assert_eq!(serialize(&copy, 100).unwrap(), text);
+    }
+
+    #[test]
+    fn reads_plain_text() {
+        let mut term = Term::new(Config::default(), &TermSize::new(10, 5), VoidListener);
+        let mut processor: Processor = Processor::new();
+        processor.advance(&mut term, b"$ ls\r\n\x1b[34msrc\x1b[0m   Cargo.toml\r\n$ ");
+        assert_eq!(plain_text(&term, 100), "$ ls\nsrc   Cargo.toml\n$");
+        assert_eq!(plain_text(&term, 1), "$");
     }
 }

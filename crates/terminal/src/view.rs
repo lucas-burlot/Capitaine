@@ -167,6 +167,12 @@ impl TerminalView {
         self.snapshot.clone().unwrap_or_default()
     }
 
+    /// Its last `max_lines` lines as plain text (an `@terminal` mention in a chat).
+    pub fn text(&self, max_lines: usize) -> Option<String> {
+        let session = self.session.as_ref()?;
+        Some(super::serialize::plain_text(&*session.term.lock(), max_lines))
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
     }

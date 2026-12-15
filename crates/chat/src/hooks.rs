@@ -9,6 +9,23 @@ impl ChatView {
         self.attach(images, cx);
     }
 
+    /// Replaces what the composer holds, as if typed.
+    pub fn set_composer(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
+        self.suggestion = 0;
+        cx.notify();
+    }
+
+    /// What the composer holds.
+    pub fn composer_text(&self, cx: &App) -> String {
+        self.composer.read(cx).value().to_string()
+    }
+
+    /// How many suggestions the composer shows.
+    pub fn suggestion_count(&mut self, cx: &mut Context<Self>) -> usize {
+        self.suggestions(cx).len()
+    }
+
     /// Sends what the composer holds (Enter).
     pub fn submit_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.submit(window, cx);
