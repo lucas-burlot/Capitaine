@@ -136,7 +136,7 @@ Change de branche, indexe, commite, pousse, récupère, **merge** dans la branch
 | 🌳 **Explorateur de fichiers** | Coloré selon git, une icône par langage. Retrouve un fichier en quelques lettres, glisse-le dans un terminal ou un chat pour le donner à Claude. |
 | 🧩 **Skills et agents** | Les skills, agents, commands, rules et `CLAUDE.md` que Claude Code charge pour le projet, qu'ils viennent du projet, de `~/.claude` ou de tes plugins. |
 | 🐳 **Docker** | Les conteneurs du projet en premier : démarrer, arrêter, ouvrir un port, un shell, et leurs logs en direct. |
-| 📊 **Ton quota Claude** | La session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, en bas de la barre latérale. |
+| 📊 **Ton quota Claude** | La session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, en bas de la barre latérale. Au clic, ce que ça coûterait au tarif de l'API, modèle par modèle, et le quota entier à ce rythme. |
 | 🔗 **Terminal** | Les URL et les liens que les programmes affichent sont cliquables. |
 | ⚙️ **Paramètres** | Le thème, l'ouverture des nouveaux agents (chat ou terminal) et la liste des raccourcis clavier. |
 | 🔄 **Mises à jour** | Un clic sur la version cherche les mises à jour ; une carte annonce chaque nouvelle version et ses nouveautés. Tu choisis quand l'installer. |
@@ -254,7 +254,7 @@ Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <
 - **Claude passe par ta CLI Claude Code**, en chat comme en terminal : ton code part chez Anthropic exactement comme dans une session Claude Code, avec ta connexion.
 - **Les fonctions IA du panneau Git** (message de commit, description de pull request, résolution de conflit) ne partent que quand tu cliques, via `claude -p` sans outils.
 - **Les pull requests** passent par ta CLI GitHub (`gh`) et sa connexion : Capitaine ne voit jamais ton jeton GitHub.
-- **Le quota** est lu avec la connexion de Claude Code. Le jeton ne quitte pas l'application et n'est envoyé qu'à `api.anthropic.com`.
+- **Le quota** est lu avec la connexion de Claude Code. Le jeton ne quitte pas l'application et n'est envoyé qu'à `api.anthropic.com`. Son coût au tarif de l'API est calculé sur ta machine, à partir des transcripts de Claude Code (`~/.claude/projects`) : rien n'est envoyé.
 - **Les mises à jour** n'interrogent que les releases GitHub de ce dépôt.
 
 ## ❓ FAQ
@@ -338,7 +338,7 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 │   ├── pages/              Pages Skills et agents, Docker, carte du quota
 │   ├── ui/                 Palette, icônes (app et fichiers), boutons partagés (widgets.rs)
 │   ├── git/                Git en CLI : statut, branches, merge, stash, conflits, blame, IA   (sans GPUI)
-│   ├── agents/             Statut OSC 7501, sessions Claude, configuration, quota, CLI claude (sans GPUI)
+│   ├── agents/             Statut OSC 7501, sessions Claude, configuration, quota et son coût, CLI claude (sans GPUI)
 │   └── store/              Dossier de données : projets, session, disposition, préférences    (sans GPUI)
 ├── assets/                 Icônes de l'app (installeurs), icônes de fichiers (Material Icon Theme), police Geist
 ├── docs/images/            Images du README
