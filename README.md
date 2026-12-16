@@ -134,7 +134,7 @@ Change de branche, indexe, commite, pousse, récupère, **merge** dans la branch
   <img src="docs/images/editor.png" alt="L'éditeur intégré : le README de boussole en Markdown, avec son aperçu côte à côte et l'explorateur de fichiers" width="49%" />
 </p>
 
-**Rechercher partout** : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste. Et un **éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, le **blame** de la ligne du curseur, et les **serveurs de langue** (LSP) installés sur ta machine : erreurs soulignées et comptées dans l'en-tête (<kbd>F8</kbd> pour aller à la suivante), description du symbole sous la souris, définition en <kbd>F12</kbd> ou <kbd>Ctrl</kbd>+clic, même dans un autre fichier. rust-analyzer, typescript-language-server, pyright, gopls, clangd, csharp-ls… : l'en-tête dit lequel manque et comment l'installer.
+**Rechercher partout** : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste. Et un **éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, le **blame** de la ligne du curseur, et les **serveurs de langue** (LSP) : erreurs soulignées et comptées dans l'en-tête (<kbd>F8</kbd> pour aller à la suivante), description du symbole sous la souris, définition en <kbd>F12</kbd> ou <kbd>Ctrl</kbd>+clic, même dans un autre fichier. rust-analyzer, typescript-language-server, pyright, gopls, clangd, csharp-ls… : celui de ta machine passe en premier, et sinon Capitaine l'installe lui-même dans son dossier, comme Zed (désactivable dans Paramètres → Éditeur).
 
 ### 🎨 Quatre thèmes
 
@@ -352,7 +352,7 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 │   ├── pages/              Pages Skills et agents, Docker, carte du quota
 │   ├── ui/                 Palette, icônes (app et fichiers), boutons partagés (widgets.rs)
 │   ├── git/                Git en CLI : statut, branches, merge, stash, conflits, blame, IA   (sans GPUI)
-│   ├── lsp/                Serveurs de langue : client JSON-RPC, un serveur par langage et projet (sans GPUI)
+│   ├── lsp/                Serveurs de langue : client JSON-RPC, un serveur par langage et projet, installation (sans GPUI)
 │   ├── agents/             Statut OSC 7501, sessions Claude, configuration, quota et son coût, CLI claude (sans GPUI)
 │   └── store/              Dossier de données : projets, session, disposition, préférences    (sans GPUI)
 ├── assets/                 Icônes de l'app (installeurs), icônes de fichiers (Material Icon Theme), police Geist

@@ -367,7 +367,7 @@ impl EditorView {
         let language = language_for(&self.path);
         let Some(spec) = lsp::server_for(language) else { return };
         self.lsp = LspStatus::Starting(spec.name);
-        let open = lsp::open(self.path.clone(), language, text);
+        let open = lsp::open(self.path.clone(), language, text, UiState::load().lsp_auto_install);
         self._lsp_open = cx.spawn(async move |this, cx| {
             let result = open.await;
             let _ = this.update(cx, |this, cx| this.lsp_opened(result, cx));
@@ -492,6 +492,23 @@ impl EditorView {
 
     /// Follows the server's state: busy (indexing…), or stopped.
     fn check_lsp(&mut self, cx: &mut Context<Self>) {
+        // The installation was just turned on in the settings: this file gets its server now.
+        if matches!(self.lsp, LspStatus::Unavailable(lsp::Unavailable::Missing { .. }))
+            && self.pending_text.is_none()
+            && lsp::server_for(language_for(&self.path)).is_some_and(|s| s.managed.is_some())
+            && UiState::load().lsp_auto_install
+        {
+            let text = self.state.read(cx).value().to_string();
+            self.start_lsp(text, cx);
+            return;
+        }
+        if let LspStatus::Starting(server) = &self.lsp {
+            // Starting turns into installing when the machine has no server.
+            if lsp::installing(server) {
+                cx.notify();
+            }
+            return;
+        }
         let LspStatus::Ready(document) = &self.lsp else { return };
         if !document.alive() {
             let server = document.server();
@@ -546,10 +563,19 @@ impl EditorView {
                 gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
             }
         };
-        let install = lsp::server_for(language_for(&self.path)).map(|s| s.install).unwrap_or_default();
+        let spec = lsp::server_for(language_for(&self.path));
+        let install = spec.map(|s| s.install).unwrap_or_default();
+        let installable = spec.is_some_and(|s| s.managed.is_some());
         let base = || div().id("lsp").flex().flex_shrink_0().items_center().gap_1().px_2().py(px(2.)).rounded_md();
         let badge = match &self.lsp {
             LspStatus::Off => return None,
+            LspStatus::Starting(server) if lsp::installing(server) => base()
+                .text_color(theme::faint())
+                .tooltip(tooltip(format!(
+                    "Ta machine n’a pas {server} : Capitaine l’installe dans son dossier, une fois pour tous tes projets.\n(Paramètres → Éditeur pour ne plus le faire.)"
+                )))
+                .child(icons::icon("loader-circle").size(px(12.)).text_color(theme::faint()))
+                .child(format!("installation de {server}…")),
             LspStatus::Starting(server) => base()
                 .text_color(theme::faint())
                 .tooltip(tooltip(format!("Démarrage de {server}…")))
@@ -558,7 +584,8 @@ impl EditorView {
             LspStatus::Unavailable(lsp::Unavailable::Missing { server }) => base()
                 .text_color(theme::faint())
                 .tooltip(tooltip(format!(
-                    "{server} n’est pas installé : sans lui, pas d’erreurs, de survol ni de définition dans ce fichier.\nPour l’installer : {install}"
+                    "{server} n’est pas installé : sans lui, pas d’erreurs, de survol ni de définition dans ce fichier.\nPour l’installer : {install}{}",
+                    if installable { "\nOu laisse Capitaine l’installer : Paramètres → Éditeur." } else { "" }
                 )))
                 .child(format!("{server} absent")),
             LspStatus::Unavailable(lsp::Unavailable::Failed { server, message }) => base()
