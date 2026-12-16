@@ -1,6 +1,6 @@
 //! The window's layout and the view toggles, remembered across launches (`ui.json`): the
 //! sidebar and right panel (open, width, Fichiers or Git), the window's size, the editor's blame,
-//! how the Git panel lists changes and the theme.
+//! how the Git panel lists changes, the theme, and whether the editor installs language servers.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,8 @@ pub struct UiState {
     pub merge_fast_forward: bool,
     /// The interface's theme, by id (`ui::theme::THEMES`).
     pub theme: String,
+    /// The editor installs the language server a file needs when the machine has none.
+    pub lsp_auto_install: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,6 +50,7 @@ impl Default for UiState {
             git_tree: true,
             merge_fast_forward: false,
             theme: "capitaine".into(),
+            lsp_auto_install: true,
         }
     }
 }

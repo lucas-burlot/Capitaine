@@ -365,6 +365,52 @@ impl Workspace {
                 ),
         );
 
+        let auto_install = UiState::load().lsp_auto_install;
+        let editor = section(
+            "file-pen",
+            "Éditeur",
+            "Les serveurs de langue (LSP) soulignent les erreurs, décrivent un symbole au survol et trouvent sa définition.",
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_4()
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme::line())
+                .bg(theme::panel())
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child("Installer les serveurs de langue automatiquement"),
+                        )
+                        .child(div().text_size(px(12.)).text_color(theme::muted()).child(format!(
+                            "Quand ta machine n'a pas celui d'un fichier ouvert, Capitaine le télécharge dans {} \
+                             (rust-analyzer, typescript-language-server, pyright…). Celui de ta machine passe toujours en premier.",
+                            store::paths::tildify(&lsp::install::root().to_string_lossy())
+                        ))),
+                )
+                .child(
+                    gpui_kit::component::switch::Switch::new("lsp-auto-install").checked(auto_install).on_click(
+                        cx.listener(|_, on: &bool, _, cx| {
+                            let on = *on;
+                            UiState::update(|s| s.lsp_auto_install = on);
+                            cx.notify();
+                        }),
+                    ),
+                ),
+        );
+
         let shortcuts = section(
             "keyboard",
             "Raccourcis clavier",
@@ -432,17 +478,15 @@ impl Workspace {
             .size_full()
             .bg(theme::bg())
             .child(div().px_8().pt_6().pb_5().border_b_1().border_color(theme::line()).child(page_column(WIDTH).child(
-                page_header("settings", "Paramètres", "Le thème, l'ouverture des agents et les raccourcis clavier."),
+                page_header(
+                    "settings",
+                    "Paramètres",
+                    "Le thème, l'ouverture des agents, l'éditeur et les raccourcis clavier.",
+                ),
             )))
-            .child(
-                div()
-                    .id("settings-body")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .px_8()
-                    .py_6()
-                    .child(page_column(WIDTH).gap_8().child(themes).child(agents).child(shortcuts).child(footer)),
-            )
+            .child(div().id("settings-body").flex_1().overflow_y_scroll().px_8().py_6().child(
+                page_column(WIDTH).gap_8().child(themes).child(agents).child(editor).child(shortcuts).child(footer),
+            ))
             .into_any_element()
     }
 }

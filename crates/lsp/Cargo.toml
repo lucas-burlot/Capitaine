@@ -9,6 +9,11 @@ publish = false
 
 [dependencies]
 agents.workspace = true
+store.workspace = true
+ureq.workspace = true
+flate2.workspace = true
+tar.workspace = true
+zip.workspace = true
 lsp-types.workspace = true
 serde_json.workspace = true
 async-channel.workspace = true

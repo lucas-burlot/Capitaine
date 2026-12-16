@@ -143,12 +143,14 @@ fn speaks_with_a_server_in_utf16() {
     std::thread::spawn(move || stand_in(server_reads, server_writes, seen_tx));
 
     let root = std::env::temp_dir();
-    let client = Client::connect("stand-in", &root, Box::new(client_reads), Box::new(client_writes)).unwrap();
+    let client =
+        Client::connect("stand-in", &root, json!({ "a": 1 }), Box::new(client_reads), Box::new(client_writes)).unwrap();
     assert!(client.hover && client.definition);
     assert_eq!(client.encoding, text::Encoding::Utf16);
     let client = Arc::new(client);
     let initialized = next(&seen, |m| m["method"] == "initialized" || m["method"] == "initialize");
     assert_eq!(initialized["params"]["capabilities"]["general"]["positionEncodings"][0], "utf-32");
+    assert_eq!(initialized["params"]["initializationOptions"], json!({ "a": 1 }));
 
     let path = root.join("capitaine lsp test.rs");
     let document = Document::attach(client.clone(), path.clone(), "rust", "fn main() {}\nlet 😀 bad;\n".into());

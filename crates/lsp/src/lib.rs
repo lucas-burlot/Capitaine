@@ -6,6 +6,7 @@
 //! and from what the server counts.
 
 mod client;
+pub mod install;
 pub mod servers;
 pub mod text;
 
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 use client::Client;
 use text::{Lines, path_to_uri, uri_to_path};
 
+pub use install::installing;
 pub use servers::{ServerSpec, server_for};
 
 /// Why a file has no language server.
@@ -82,18 +84,20 @@ static CLIENTS: LazyLock<Mutex<HashMap<(&'static str, PathBuf), ClientSlot>>> = 
 /// rather than starting another one on the library.
 static ADOPTED: LazyLock<Mutex<HashMap<PathBuf, Weak<Client>>>> = LazyLock::new(Default::default);
 
-/// Opens `path` in its language's server, starting it if needed. The server starts in a thread of
-/// its own: this is safe to await anywhere.
+/// Opens `path` in its language's server, starting it if needed. With `auto_install`, a server
+/// the machine doesn't have is installed first ([`install`]). The work runs in a thread of its
+/// own: this is safe to await anywhere.
 pub fn open(
     path: PathBuf,
     language: &'static str,
     text: String,
+    auto_install: bool,
 ) -> impl Future<Output = Result<Document, Unavailable>> {
     let (tx, rx) = async_channel::bounded(1);
     let spawned = std::thread::Builder::new()
         .name("lsp open".into())
         .spawn(move || {
-            let _ = tx.send_blocking(open_blocking(path, language, text));
+            let _ = tx.send_blocking(open_blocking(path, language, text, auto_install));
         })
         .is_ok();
     async move {
@@ -104,7 +108,12 @@ pub fn open(
     }
 }
 
-fn open_blocking(path: PathBuf, language: &'static str, text: String) -> Result<Document, Unavailable> {
+fn open_blocking(
+    path: PathBuf,
+    language: &'static str,
+    text: String,
+    auto_install: bool,
+) -> Result<Document, Unavailable> {
     let spec = server_for(language).ok_or(Unavailable::NoServer)?;
     let adopted = ADOPTED
         .lock()
@@ -114,25 +123,43 @@ fn open_blocking(path: PathBuf, language: &'static str, text: String) -> Result<
         .filter(|c| c.name == spec.name && c.shared.alive());
     let client = match adopted {
         Some(client) => client,
-        None => client_for(spec, servers::find_root(&path, spec))?,
+        None => client_for(spec, servers::find_root(&path, spec), auto_install)?,
     };
     let language_id = servers::language_id(&path, language);
     Ok(Document::attach(client, path, language_id, text))
 }
 
-fn client_for(spec: &'static ServerSpec, root: PathBuf) -> Result<Arc<Client>, Unavailable> {
+fn client_for(spec: &'static ServerSpec, root: PathBuf, auto_install: bool) -> Result<Arc<Client>, Unavailable> {
     let slot = CLIENTS.lock().unwrap_or_else(|e| e.into_inner()).entry((spec.name, root.clone())).or_default().clone();
     // One start at a time per server and folder; other servers don't wait on this one.
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(client) = slot.upgrade().filter(|c| c.shared.alive()) {
         return Ok(client);
     }
-    let (program, args) = servers::resolve(spec).ok_or(Unavailable::Missing { server: spec.name })?;
-    let client = Client::start(spec.name, &program, args, &root)
+    let program = program_for(spec, auto_install)?;
+    let options = spec.initialization.map(|f| f(&program.path)).unwrap_or(Value::Null);
+    let client = Client::start(spec.name, &program, &root, options)
         .map_err(|message| Unavailable::Failed { server: spec.name, message })?;
     let client = Arc::new(client);
     *slot = Arc::downgrade(&client);
     Ok(client)
+}
+
+/// The machine's server first, then the one Capitaine installed, then one it installs now.
+fn program_for(spec: &'static ServerSpec, auto_install: bool) -> Result<install::Program, Unavailable> {
+    if let Some((path, args)) = servers::resolve_system(spec) {
+        return Ok(install::Program { path, args, path_dirs: Vec::new() });
+    }
+    if let Some(program) = install::installed(spec) {
+        return Ok(program);
+    }
+    if !auto_install || spec.managed.is_none() {
+        return Err(Unavailable::Missing { server: spec.name });
+    }
+    install::install(spec).map_err(|error| Unavailable::Failed {
+        server: spec.name,
+        message: format!("L’installation de {} a échoué : {error}", spec.name),
+    })
 }
 
 impl Document {

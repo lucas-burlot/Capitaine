@@ -221,15 +221,27 @@ fn supports(capabilities: &Value, name: &str) -> bool {
 
 impl Client {
     /// Starts the server in `root` and shakes hands with it. Blocks.
-    pub(crate) fn start(name: &'static str, program: &Path, args: &[&str], root: &Path) -> Result<Client, String> {
-        let mut command = Command::new(program);
+    pub(crate) fn start(
+        name: &'static str,
+        program: &crate::install::Program,
+        root: &Path,
+        options: Value,
+    ) -> Result<Client, String> {
+        let mut command = Command::new(&program.path);
         let sep = if cfg!(windows) { ";" } else { ":" };
-        let dir = program.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+        // Node servers need `node` on the PATH, which a dock-launched app doesn't have.
+        let mut path: Vec<String> = program
+            .path
+            .parent()
+            .into_iter()
+            .chain(program.path_dirs.iter().map(PathBuf::as_path))
+            .map(|d| d.to_string_lossy().into_owned())
+            .collect();
+        path.push(agents::cli::user_path().to_string());
         command
-            .args(args)
+            .args(program.args)
             .current_dir(root)
-            // Node servers need `node` on the PATH, which a dock-launched app doesn't have.
-            .env("PATH", format!("{dir}{sep}{}", agents::cli::user_path()))
+            .env("PATH", path.join(sep))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -243,7 +255,7 @@ impl Client {
             let _ = child.kill();
             return Err(format!("{name} ne démarre pas"));
         };
-        match Self::connect(name, root, Box::new(stdout), Box::new(stdin)) {
+        match Self::connect(name, root, options, Box::new(stdout), Box::new(stdin)) {
             Ok(mut client) => {
                 client.child = Some(child);
                 Ok(client)
@@ -260,6 +272,7 @@ impl Client {
     pub(crate) fn connect(
         name: &'static str,
         root: &Path,
+        options: Value,
         reader: Box<dyn Read + Send>,
         writer: Box<dyn Write + Send>,
     ) -> Result<Client, String> {
@@ -281,6 +294,7 @@ impl Client {
             "processId": std::process::id(),
             "clientInfo": { "name": "Capitaine", "version": env!("CARGO_PKG_VERSION") },
             "rootUri": path_to_uri(root),
+            "initializationOptions": options,
             "rootPath": root.to_string_lossy(),
             "workspaceFolders": [folder(root)],
             "capabilities": {
