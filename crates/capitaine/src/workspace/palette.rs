@@ -25,6 +25,7 @@ enum Command {
     Skills,
     Docker,
     Settings,
+    Schedules,
     AddProject,
     FindFile,
     Sidebar,
@@ -33,13 +34,14 @@ enum Command {
     Updates,
 }
 
-const COMMANDS: [(&str, Command); 13] = [
+const COMMANDS: [(&str, Command); 14] = [
     ("Accueil", Command::Home),
     ("Nouvel agent Claude", Command::NewAgent),
     ("Nouveau terminal", Command::NewTerminal),
     ("Revue Git du projet", Command::Review),
     ("Skills et agents", Command::Skills),
     ("Docker", Command::Docker),
+    ("Tâches planifiées", Command::Schedules),
     ("Paramètres", Command::Settings),
     ("Ajouter un projet", Command::AddProject),
     ("Retrouver un fichier", Command::FindFile),
@@ -235,6 +237,7 @@ impl Workspace {
                 Command::Skills => self.toggle_page(Page::ClaudeConfig, window, cx),
                 Command::Docker => self.toggle_page(Page::Docker, window, cx),
                 Command::Settings => self.toggle_page(Page::Settings, window, cx),
+                Command::Schedules => self.open_schedules(window, cx),
                 Command::AddProject => self.add_project(&AddProject, window, cx),
                 Command::FindFile => self.on_find_file(&FindFile, window, cx),
                 Command::Sidebar => self.on_toggle_sidebar(&ToggleSidebar, window, cx),

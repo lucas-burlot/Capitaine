@@ -1,4 +1,4 @@
-//! The sidebar: projects with their branch and agents, and the page buttons.
+//! The sidebar: Accueil and Tâches planifiées, then the projects with their branch and agents.
 
 use super::*;
 
@@ -8,6 +8,8 @@ impl Workspace {
         let waiting =
             self.panes.values().filter(|p| p.agent.as_ref().is_some_and(|a| a.state == AgentState::Blocked)).count();
         let home = self.page == Some(Page::Home);
+        let schedules = self.page == Some(Page::Schedules);
+        let active_schedules = self.schedules.list().iter().filter(|t| t.enabled).count();
 
         div()
             .id("sidebar")
@@ -52,6 +54,35 @@ impl Workspace {
                             }))
                             .child(div().flex_1().child("Accueil"))
                             .when(waiting > 0, |d| d.child(count_badge(waiting, theme::waiting()))),
+                    )
+                    .child(
+                        div()
+                            .id("nav-schedules")
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .h(px(34.))
+                            .px(px(10.))
+                            .rounded(px(9.))
+                            .cursor_pointer()
+                            .font_weight(FontWeight::MEDIUM)
+                            .when(schedules, |d| d.bg(theme::raised()))
+                            .hover(|d| d.bg(theme::panel_2()))
+                            .on_click(cx.listener(|this, _, window, cx| this.open_schedules(window, cx)))
+                            .child(icons::icon("alarm-clock").size(px(16.)).text_color(if schedules {
+                                theme::accent()
+                            } else {
+                                theme::fg()
+                            }))
+                            .child(div().flex_1().child("Tâches planifiées"))
+                            .when(active_schedules > 0, |d| {
+                                d.child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme::muted())
+                                        .child(active_schedules.to_string()),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -157,10 +188,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // Paramètres is the app's; the other pages are the active project's.
+        // Paramètres and the scheduled tasks are the app's; the other pages are the active project's.
         match page {
             Page::Settings => return Some(self.render_settings(window, cx)),
             Page::Home => return Some(self.render_home(window, cx)),
+            Page::Schedules => return Some(self.render_schedules(window, cx)),
             Page::Review => return self.render_review(window, cx),
             Page::ClaudeConfig | Page::Docker => {}
         }

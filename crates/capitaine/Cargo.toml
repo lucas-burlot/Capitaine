@@ -81,6 +81,7 @@ lsp.workspace = true
 pages.workspace = true
 gpui-kit.workspace = true
 async-channel.workspace = true
+chrono.workspace = true
 dirs.workspace = true
 log.workspace = true
 env_logger.workspace = true

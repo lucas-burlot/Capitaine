@@ -211,6 +211,37 @@ fn main() {
     cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_page(false, window, cx))).unwrap();
     settle(&mut cx, Duration::from_millis(4000));
     shot(&mut cx, window, &out, "17-docker");
+    // The scheduled tasks: none yet, the morning review's form, then a list.
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_schedules(false, window, cx)))
+        .unwrap();
+    settle(&mut cx, Duration::from_millis(500));
+    shot(&mut cx, window, &out, "17b-schedules-empty");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_schedules(true, window, cx)))
+        .unwrap();
+    settle(&mut cx, Duration::from_millis(500));
+    shot(&mut cx, window, &out, "17c-schedules-form");
+    let saved_at = chrono::Local::now().naive_local();
+    cx.update(|cx| {
+        workspace.update(cx, |ws, _| {
+            ws.add_schedule(
+                "Point sur le projet",
+                "Fais le point sur le projet : ce qui a changé, l'état des tests.",
+                "08:30",
+                saved_at,
+            );
+            ws.add_schedule("Suite de tests", "Lance toute la suite de tests et résume les échecs.", "18:00", saved_at);
+        })
+    });
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.show_schedules(false, window, cx)))
+        .unwrap();
+    settle(&mut cx, Duration::from_millis(500));
+    shot(&mut cx, window, &out, "17d-schedules");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.ask_delete_schedule(window, cx)))
+        .unwrap();
+    settle(&mut cx, Duration::from_millis(300));
+    shot(&mut cx, window, &out, "17e-schedules-delete");
+    cx.update_window(window, |_, window, cx| workspace.update(cx, |ws, cx| ws.cancel_delete_schedule(window, cx)))
+        .unwrap();
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.show_settings(true, cx)));
     settle(&mut cx, Duration::from_millis(500));
     shot(&mut cx, window, &out, "18-settings");

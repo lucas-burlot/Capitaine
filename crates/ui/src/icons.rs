@@ -55,7 +55,8 @@ gpui_kit::assets::icon_assets!(
         HeartPulse,
         Bot,
         Table,
-        Shrink
+        Shrink,
+        AlarmClock
     ]
 );
 

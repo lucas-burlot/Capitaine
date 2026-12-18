@@ -45,6 +45,7 @@ mod projects;
 mod rename;
 mod review;
 mod right_panel;
+mod schedules;
 mod settings;
 mod sidebar;
 mod tab_bar;
@@ -96,6 +97,8 @@ enum Page {
     ClaudeConfig,
     Docker,
     Settings,
+    /// The scheduled tasks: agents that start on their own.
+    Schedules,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -194,6 +197,9 @@ pub struct Workspace {
     usage: Entity<UsageFooter>,
     /// The box at the top of the home screen.
     launcher: Option<home::Launcher>,
+    /// The scheduled tasks, and their page's form.
+    schedules: store::schedules::Schedules,
+    schedules_page: schedules::SchedulesPage,
     /// The agent whose changes the review was opened for (its comments go to it).
     review_agent: Option<String>,
     review: review::ReviewState,
@@ -335,6 +341,8 @@ impl Workspace {
             docker_page: None,
             usage: cx.new(UsageFooter::new),
             launcher: None,
+            schedules: store::schedules::Schedules::load(),
+            schedules_page: Default::default(),
             review_agent: None,
             review: Default::default(),
             palette: None,
@@ -354,6 +362,7 @@ impl Workspace {
             _tasks: Vec::new(),
         };
         this.restore(window, cx);
+        this.start_schedule_timer(window, cx);
         // Nothing to come back to: the home screen, to start an agent.
         if this.tabs.is_empty() && !this.projects.list().is_empty() {
             this.page = Some(Page::Home);
@@ -570,5 +579,6 @@ impl Render for Workspace {
             )
             .when(self.search_open, |this| this.children(self.search.as_ref().map(|(_, s, _)| s.clone())))
             .children(self.render_palette(cx))
+            .children(self.render_delete_schedule(cx))
     }
 }

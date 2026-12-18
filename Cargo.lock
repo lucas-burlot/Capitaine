@@ -1029,6 +1029,7 @@ dependencies = [
  "async-channel",
  "base64 0.22.1",
  "chat",
+ "chrono",
  "dirs 6.0.0",
  "env_logger",
  "files",
@@ -7481,6 +7482,7 @@ name = "store"
 version = "2.5.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "dirs 6.0.0",
  "log",
  "serde",

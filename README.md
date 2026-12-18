@@ -110,6 +110,12 @@ Survole un de tes messages : **Revenir ici** ramène la conversation juste avant
 
 Quand Claude veut lancer une commande ou modifier un fichier, le chat te montre la commande ou le diff : **Autoriser**, **Toujours autoriser** pour la conversation, ou **Refuser** en lui disant quoi faire à la place. Ses questions et ses plans s'affichent en cartes à remplir ou à approuver.
 
+### ⏰ Des agents qui partent seuls
+
+La page **Tâches planifiées** (sous l'Accueil, dans la barre latérale, ou <kbd>Ctrl</kbd> <kbd>K</kbd>) lance un agent les jours et à l'heure que tu choisis, à n'importe quel moment de la journée : un point sur le projet, la suite de tests, le tri des issues… Tu lui donnes un nom, une consigne, un projet, et comme sur l'accueil : en chat ou en terminal, son mode d'autorisation, au besoin dans une copie isolée du dépôt. **Partir d'un exemple** en remplit une toute prête (un point sur le projet), en mode *Plan* pour qu'elle ne modifie rien.
+
+À l'heure dite, l'agent s'ouvre dans un onglet de son projet sans quitter ce que tu fais, et une notification te prévient. Capitaine doit être ouvert : s'il ne l'était pas, la tâche part à l'ouverture, le jour même. Chaque tâche se met en pause, se modifie, ou se lance tout de suite ; l'accueil affiche la prochaine à partir.
+
 ### 🔔 Rien ne t'échappe, rien ne se perd
 
 - Une **notification système** te prévient quand un agent t'attend ou a fini, sauf si tu le regardes déjà ; un clic dessus t'amène à lui.
@@ -294,7 +300,7 @@ Ils fonctionnent comme dans n'importe quel terminal. Ceux qui annoncent leur ét
 <details>
 <summary><b>Où sont enregistrés mes projets ?</b></summary>
 <br />
-Dans <code>~/.config/Capitaine</code> (Linux), <code>~/Library/Application Support/Capitaine</code> (macOS) ou <code>%APPDATA%\Capitaine</code> (Windows) : <code>projects.json</code> (les projets), <code>session.json</code> (les onglets et terminaux), <code>settings.json</code> (les options des agents) et <code>ui.json</code> (la disposition de la fenêtre).
+Dans <code>~/.config/Capitaine</code> (Linux), <code>~/Library/Application Support/Capitaine</code> (macOS) ou <code>%APPDATA%\Capitaine</code> (Windows) : <code>projects.json</code> (les projets), <code>session.json</code> (les onglets et terminaux), <code>settings.json</code> (les options des agents), <code>schedules.json</code> (les tâches planifiées) et <code>ui.json</code> (la disposition de la fenêtre).
 </details>
 
 <details>
