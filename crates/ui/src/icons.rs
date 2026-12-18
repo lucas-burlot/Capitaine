@@ -55,7 +55,6 @@ gpui_kit::assets::icon_assets!(
         HeartPulse,
         Bot,
         Table,
-        Expand,
         Shrink
     ]
 );

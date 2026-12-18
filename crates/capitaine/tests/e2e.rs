@@ -553,6 +553,30 @@ fn main() {
         run.shot(&format!("3-apercu-{file}"));
         run.check(what, ensure(ok, || format!("attendu « {expected} », montré « {got} »")));
     }
+    // The zoom of a PDF: + zooms in from the fitted page, Ctrl+0 fits it again.
+    run.ws(|ws, window, cx| ws.open_path("p1", previews.join("doc.pdf"), window, cx));
+    run.settle(Duration::from_millis(300));
+    let zoom = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| workspace.read(cx).active_editor().and_then(|e| e.update(cx, |e, _| e.zoom())))
+    };
+    let fitted = zoom(&mut run.cx);
+    if let Some(editor) = run.read(|ws, _| ws.active_editor()) {
+        run.cx.update(|cx| editor.update(cx, |e, cx| e.zoom_step(true, cx)));
+        run.settle(Duration::from_millis(300));
+        let zoomed = zoom(&mut run.cx);
+        run.shot("3-apercu-zoom");
+        run.ws(|_, window, cx| editor.update(cx, |e, cx| e.focus(window, cx)));
+        run.press("ctrl-0");
+        run.settle(Duration::from_millis(300));
+        let back = zoom(&mut run.cx);
+        run.check(
+            "le zoom d’un PDF grandit avec +, et Ctrl+0 l’ajuste à nouveau",
+            ensure(
+                matches!((fitted, zoomed, back), (Some((a, true)), Some((b, false)), Some((c, true))) if b > a && c == a),
+                || format!("ajusté {fitted:?}, zoomé {zoomed:?}, Ctrl+0 {back:?}"),
+            ),
+        );
+    }
     // Ctrl+S on an image writes nothing (the editor holds none of it).
     run.ws(|ws, window, cx| ws.open_path("p1", previews.join("pixel.png"), window, cx));
     if let Some(editor) = run.read(|ws, _| ws.active_editor()) {

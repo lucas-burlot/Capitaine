@@ -5,6 +5,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc;
 
@@ -391,6 +392,8 @@ pub fn open_pdf(bytes: Vec<u8>) -> (PdfRenderer, async_channel::Receiver<PdfEven
             }
             queue.extend(asked.try_iter());
             let Some((index, width)) = queue.pop() else { continue };
+            // A page asked again at another width (a zoom) is drawn at the last one only.
+            queue.retain(|(i, _)| *i != index);
             // A page hayro can't draw mustn't take the others with it.
             let image = pages.get(index).and_then(|page| {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw_page(page, width, &cache, &settings)))
@@ -442,23 +445,215 @@ fn draw_page<'a>(
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
+// ---- Zoom -----------------------------------------------------------------------------------------
+
+/// How large an image or the pages of a PDF are shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Zoom {
+    /// As large as the tab allows (an image: never larger than it is).
+    Fit,
+    /// 1 is an image's pixel for a pixel of the window, a PDF's page at its size on paper.
+    Scale(f32),
+}
+
+pub const MIN_ZOOM: f32 = 0.1;
+pub const MAX_ZOOM: f32 = 8.;
+const ZOOM_STEPS: [f32; 17] = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 3., 4., 6., 8.];
+
+/// The next step of the + and − buttons from a scale (one between two steps goes to the nearer
+/// one in that direction).
+pub fn zoom_step(scale: f32, larger: bool) -> f32 {
+    let next = if larger {
+        ZOOM_STEPS.iter().copied().find(|s| *s > scale * 1.01)
+    } else {
+        ZOOM_STEPS.iter().rev().copied().find(|s| *s < scale * 0.99)
+    };
+    next.unwrap_or(if larger { MAX_ZOOM } else { MIN_ZOOM })
+}
+
+/// What a wheel turned with Ctrl (or ⌘) does to the scale: a notch is about 10 %.
+pub fn wheel_factor(delta: ScrollDelta) -> f32 {
+    let dy = f32::from(delta.pixel_delta(px(20.)).y);
+    (dy * 0.005).clamp(-0.5, 0.5).exp()
+}
+
+/// Zooms by a factor around a point of the window (Ctrl + the wheel, a pinch).
+pub type OnZoom = Rc<dyn Fn(f32, Point<Pixels>, &mut Window, &mut App)>;
+
+/// A zoomed view of an image or of PDF pages: its scale, and the pane that scrolls it.
+pub struct ZoomView {
+    pub zoom: Zoom,
+    scroll: ScrollHandle,
+    /// The scale of the last frame (`Fit` included).
+    shown: f32,
+    /// A zoom keeps what's under this point of the pane (the pointer, or its middle) where it is:
+    /// the point, and the scale before.
+    anchor: Option<(Point<f32>, f32)>,
+}
+
+impl Default for ZoomView {
+    fn default() -> Self {
+        Self { zoom: Zoom::Fit, scroll: ScrollHandle::new(), shown: 1., anchor: None }
+    }
+}
+
+impl ZoomView {
+    /// The scale shown, in percent.
+    pub fn percent(&self) -> u32 {
+        (self.shown * 100.).round() as u32
+    }
+
+    pub fn fits(&self) -> bool {
+        self.zoom == Zoom::Fit
+    }
+
+    /// Zooms, keeping what's under `around` (a point of the window; the middle of the pane if none)
+    /// in its place.
+    pub fn set(&mut self, zoom: Zoom, around: Option<Point<Pixels>>) {
+        let zoom = match zoom {
+            Zoom::Scale(scale) => Zoom::Scale(scale.clamp(MIN_ZOOM, MAX_ZOOM)),
+            Zoom::Fit => Zoom::Fit,
+        };
+        if zoom == self.zoom {
+            return;
+        }
+        let bounds = self.scroll.bounds();
+        let point = match around {
+            Some(at) => at - bounds.origin,
+            None => point(bounds.size.width / 2., bounds.size.height / 2.),
+        };
+        // Zoomed twice before a frame: the first anchor's scale is still the one on screen.
+        let before = self.anchor.map(|(_, scale)| scale).unwrap_or(self.shown);
+        self.anchor = Some((point.map(f32::from), before));
+        self.zoom = zoom;
+    }
+
+    pub fn step(&mut self, larger: bool, around: Option<Point<Pixels>>) {
+        self.set(Zoom::Scale(zoom_step(self.shown, larger)), around);
+    }
+
+    pub fn scale_by(&mut self, factor: f32, around: Option<Point<Pixels>>) {
+        self.set(Zoom::Scale(self.shown * factor), around);
+    }
+
+    /// The pane's size, as last drawn (before the first frame: a guess).
+    fn pane(&self) -> (f32, f32) {
+        let size = self.scroll.bounds().size;
+        if size.width > px(0.) { (f32::from(size.width), f32::from(size.height)) } else { (900., 700.) }
+    }
+
+    /// The scale of this frame: scrolls so that the anchor stays put.
+    fn settle(&mut self, scale: f32) {
+        if let Some((at, before)) = self.anchor.take() {
+            let ratio = scale / before.max(0.001);
+            let offset = self.scroll.offset();
+            let x = (-f32::from(offset.x) + at.x) * ratio - at.x;
+            let y = (-f32::from(offset.y) + at.y) * ratio - at.y;
+            self.scroll.set_offset(point(px(-x.max(0.)), px(-y.max(0.))));
+        }
+        self.shown = scale;
+    }
+
+    /// The pane that scrolls `content` (`width` × `height`, centered when smaller than the pane).
+    /// Ctrl + the wheel, and a pinch, zoom through `on_zoom` (a factor, around a point).
+    fn pane_element(
+        &self,
+        id: &'static str,
+        width: f32,
+        height: f32,
+        content: impl IntoElement,
+        on_zoom: OnZoom,
+    ) -> AnyElement {
+        let (pane_width, pane_height) = self.pane();
+        let on_pinch = on_zoom.clone();
+        div()
+            .id(id)
+            .size_full()
+            .overflow_scroll()
+            .track_scroll(&self.scroll)
+            .bg(theme::panel())
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .items_start()
+                    .w(px(width.max(pane_width)))
+                    .h(px(height.max(pane_height)))
+                    .on_scroll(move |event, window, cx| {
+                        let zooming =
+                            if cfg!(target_os = "macos") { event.modifiers.platform } else { event.modifiers.control };
+                        if zooming {
+                            on_zoom(wheel_factor(event.delta), event.position, window, cx);
+                            cx.stop_propagation();
+                        }
+                    })
+                    .on_pinch(move |event, window, cx| on_pinch(1. + event.delta, event.position, window, cx))
+                    .child(content),
+            )
+            .into_any_element()
+    }
+}
+
+/// The margin around an image or the pages of a PDF.
+const MARGIN: f32 = 24.;
+
+/// An image in its tab.
+pub struct ImageView {
+    pub picture: Picture,
+    pub view: ZoomView,
+}
+
+impl ImageView {
+    pub fn new(picture: Picture) -> Self {
+        Self { picture, view: ZoomView::default() }
+    }
+
+    /// Stays as zoomed as the previous image of the same file.
+    pub fn keep_place(&mut self, previous: &ImageView) {
+        self.view.zoom = previous.view.zoom;
+        self.view.scroll = previous.view.scroll.clone();
+    }
+
+    pub fn element(&mut self, on_zoom: OnZoom) -> AnyElement {
+        let (pane_width, pane_height) = self.view.pane();
+        let (width, height) = (self.picture.width.max(1) as f32, self.picture.height.max(1) as f32);
+        let scale = match self.view.zoom {
+            Zoom::Fit => ((pane_width - 2. * MARGIN) / width).min((pane_height - 2. * MARGIN) / height).clamp(0.01, 1.),
+            Zoom::Scale(scale) => scale,
+        };
+        self.view.settle(scale);
+        let (w, h) = (width * scale, height * scale);
+        // Centered vertically too, while it fits.
+        let top = ((pane_height - h) / 2.).max(MARGIN);
+        let image =
+            div().pt(px(top)).px(px(MARGIN)).pb(px(MARGIN)).child(img(self.picture.image.clone()).w(px(w)).h(px(h)));
+        self.view.pane_element("image-view", w + 2. * MARGIN, h + top + MARGIN, image, on_zoom)
+    }
+}
+
 const PAGE_GAP: f32 = 16.;
-const PAGE_MARGIN: f32 = 24.;
-/// The widest a page is shown, in pixels of the window.
+/// The widest a page is shown fitted, in pixels of the window.
 const MAX_PAGE_WIDTH: f32 = 1000.;
+/// Pixels of the window for a point of the page at 100 %: its size on paper (96 dpi).
+const POINT: f32 = 96. / 72.;
 /// Pages are drawn at widths rounded up to this, so that a small resize draws nothing again.
 const WIDTH_STEP: f32 = 256.;
+/// The largest a page is drawn: more zoomed, it's enlarged (and less sharp). The GPU takes 4096
+/// pixels a side everywhere, and a page this large weighs 64 Mo.
+const MAX_DRAWN_WIDTH: f32 = 4096.;
+const MAX_DRAWN_PIXELS: f32 = 16_000_000.;
 /// Pages kept drawn either side of those on screen.
-const KEPT_PAGES: usize = 3;
+const KEPT_PAGES: usize = 2;
 
 /// The pages of an open PDF, drawn as they come on screen.
 pub struct PdfPages {
     renderer: PdfRenderer,
     pages: Vec<(f32, f32)>,
     images: HashMap<usize, (u32, Arc<RenderImage>)>,
+    /// Pages asked for, not yet drawn.
     asked: HashSet<(usize, u32)>,
     failed: HashSet<usize>,
-    scroll: ScrollHandle,
+    pub view: ZoomView,
     /// The page in the middle of the screen, 0-based.
     current: usize,
 }
@@ -471,14 +666,15 @@ impl PdfPages {
             images: HashMap::new(),
             asked: HashSet::new(),
             failed: HashSet::new(),
-            scroll: ScrollHandle::new(),
+            view: ZoomView::default(),
             current: 0,
         }
     }
 
-    /// Stays where the previous opening of the same file was.
+    /// Stays where the previous opening of the same file was, as zoomed.
     pub fn keep_place(&mut self, previous: &PdfPages) {
-        self.scroll = previous.scroll.clone();
+        self.view.zoom = previous.view.zoom;
+        self.view.scroll = previous.view.scroll.clone();
         self.current = previous.current.min(self.pages.len().saturating_sub(1));
     }
 
@@ -496,9 +692,10 @@ impl PdfPages {
         self.images.len()
     }
 
-    /// A page the thread drew.
+    /// A page the thread drew. It drops the requests for a page it was asked again, at another
+    /// width: none of them is waited for any longer.
     pub fn received(&mut self, index: usize, width: u32, image: Option<Arc<RenderImage>>, cx: &mut App) {
-        self.asked.remove(&(index, width));
+        self.asked.retain(|(i, _)| *i != index);
         match image {
             Some(image) => {
                 if let Some((_, old)) = self.images.insert(index, (width, image)) {
@@ -518,23 +715,24 @@ impl PdfPages {
         }
     }
 
-    pub fn element(&mut self, window: &mut Window, cx: &mut App) -> AnyElement {
-        // The pane's size, as last drawn (before the first frame: a guess).
-        let bounds = self.scroll.bounds();
-        let (pane_width, pane_height) = if bounds.size.width > px(0.) {
-            (f32::from(bounds.size.width), f32::from(bounds.size.height))
-        } else {
-            (900., 800.)
-        };
+    pub fn element(&mut self, on_zoom: OnZoom, window: &mut Window, cx: &mut App) -> AnyElement {
+        let (pane_width, pane_height) = self.view.pane();
         let widest = self.pages.iter().map(|p| p.0).fold(1., f32::max);
-        let scale = (pane_width - 2. * PAGE_MARGIN).clamp(120., MAX_PAGE_WIDTH) / widest;
+        // The zoom counts in sizes on paper; `scale` is pixels of the window per point.
+        let zoom = match self.view.zoom {
+            Zoom::Fit => (pane_width - 2. * MARGIN).clamp(120., MAX_PAGE_WIDTH) / widest / POINT,
+            Zoom::Scale(zoom) => zoom,
+        };
+        self.view.settle(zoom);
+        let scale = zoom * POINT;
         let mut tops = Vec::with_capacity(self.pages.len());
-        let mut y = PAGE_MARGIN;
+        let mut y = MARGIN;
         for (_, h) in &self.pages {
             tops.push(y);
             y += h * scale + PAGE_GAP;
         }
-        let top = -f32::from(self.scroll.offset().y);
+        let content_height = y - PAGE_GAP + MARGIN;
+        let top = -f32::from(self.view.scroll.offset().y);
         let bottom = top + pane_height;
         let page_bottom = |i: usize| tops[i] + self.pages[i].1 * scale;
         let first = (0..self.pages.len()).find(|&i| page_bottom(i) >= top).unwrap_or(0);
@@ -545,8 +743,10 @@ impl PdfPages {
         // Draws what comes on screen (and the next page), and forgets what's far.
         let device = window.scale_factor();
         for i in first..=(last + 1).min(self.pages.len() - 1) {
-            let wanted = self.pages[i].0 * scale * device;
-            let width = ((wanted / WIDTH_STEP).ceil() * WIDTH_STEP).min(4096.) as u32;
+            let (w, h) = self.pages[i];
+            let largest = MAX_DRAWN_WIDTH.min((MAX_DRAWN_PIXELS * w / h.max(1.)).sqrt());
+            let wanted = w * scale * device;
+            let width = ((wanted / WIDTH_STEP).ceil() * WIDTH_STEP).min(largest.floor()) as u32;
             let drawn = self.images.get(&i).map(|(w, _)| *w);
             if drawn != Some(width) && !self.failed.contains(&i) && self.asked.insert((i, width)) {
                 let _ = self.renderer.requests.send((i, width));
@@ -575,14 +775,8 @@ impl PdfPages {
                 }
             })
         });
-        div()
-            .id("pdf-pages")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .bg(theme::panel())
-            .child(div().flex().flex_col().items_center().gap(px(PAGE_GAP)).py(px(PAGE_MARGIN)).children(pages))
-            .into_any_element()
+        let column = div().flex().flex_col().items_center().gap(px(PAGE_GAP)).p(px(MARGIN)).children(pages);
+        self.view.pane_element("pdf-pages", widest * scale + 2. * MARGIN, content_height, column, on_zoom)
     }
 }
 
@@ -625,8 +819,8 @@ pub fn tiny_pdf() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CsvTable, ImageFormat, Kind, Ordering, Path, PdfEvent, compare_cells, delimiter, human_size, kind_of, number,
-        open_pdf, parse_csv, tiny_pdf,
+        CsvTable, ImageFormat, Kind, MAX_ZOOM, MIN_ZOOM, Ordering, Path, PdfEvent, compare_cells, delimiter,
+        human_size, kind_of, number, open_pdf, parse_csv, tiny_pdf, zoom_step,
     };
 
     #[test]
@@ -684,6 +878,17 @@ mod tests {
         assert_eq!(table.header[2].as_ref(), "Colonne 3");
         assert_eq!(table.numeric, vec![false, true, false]);
         assert_eq!(table.cell(1, 2).as_ref(), "extra");
+    }
+
+    #[test]
+    fn zoom_steps() {
+        assert_eq!(zoom_step(1., true), 1.1);
+        assert_eq!(zoom_step(1., false), 0.9);
+        // Between two steps (a fitted page at 87 %): the nearer one in that direction.
+        assert_eq!(zoom_step(0.87, true), 0.9);
+        assert_eq!(zoom_step(0.87, false), 0.75);
+        assert_eq!(zoom_step(MAX_ZOOM, true), MAX_ZOOM);
+        assert_eq!(zoom_step(MIN_ZOOM, false), MIN_ZOOM);
     }
 
     #[test]

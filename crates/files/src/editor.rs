@@ -17,7 +17,7 @@ use gpui_kit::component::{Sizable, Size as ComponentSize};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::preview::{self, CsvTable, Kind, PdfEvent, PdfPages, Picture};
+use crate::preview::{self, CsvTable, ImageView, Kind, OnZoom, PdfEvent, PdfPages, Zoom, ZoomView};
 use crate::{FileContent, modified_at, read_text};
 use git::blame::{self, FileBlame};
 use store::ui_state::UiState;
@@ -49,7 +49,7 @@ enum Load {
     /// The text is in the editor.
     Ready,
     /// An image, shown instead of the editor.
-    Image(Picture),
+    Image(ImageView),
     /// The pages of a PDF, shown instead of the editor.
     Pdf(PdfPages),
     /// Can't be shown here (binary, too large, gone).
@@ -77,8 +77,6 @@ pub struct EditorView {
     /// The text changed since the preview was made.
     preview_stale: bool,
     table: Option<Entity<TableState<CsvTable>>>,
-    /// An image shown as large as it is, in a pane that scrolls (otherwise: fitted to the pane).
-    actual_size: bool,
     error: Option<String>,
     focus: FocusHandle,
     /// The value set by a load, whose Change event isn't an edit.
@@ -194,7 +192,6 @@ impl EditorView {
             svg_error: None,
             preview_stale: true,
             table: None,
-            actual_size: false,
             error: None,
             focus: cx.focus_handle(),
             loading_value: false,
@@ -240,7 +237,7 @@ impl EditorView {
         match &self.load {
             Load::Loading => "chargement".into(),
             Load::Unavailable(reason) => reason.clone(),
-            Load::Image(p) => format!("image {}×{}", p.width, p.height),
+            Load::Image(v) => format!("image {}×{}", v.picture.width, v.picture.height),
             Load::Pdf(p) => format!("pdf {} page(s), {} dessinée(s)", p.page_count(), p.drawn()),
             Load::Ready if !self.preview => "texte".into(),
             Load::Ready => match self.kind {
@@ -269,7 +266,7 @@ impl EditorView {
     /// Takes what the tab drew out of the GPU's memory.
     fn release_images(&mut self, cx: &mut App) {
         match &mut self.load {
-            Load::Image(picture) => cx.drop_image(picture.image.clone(), None),
+            Load::Image(view) => cx.drop_image(view.picture.image.clone(), None),
             Load::Pdf(pages) => pages.release(cx),
             _ => {}
         }
@@ -281,7 +278,7 @@ impl EditorView {
     /// Shows something else, and forgets the images of what was shown.
     fn set_load(&mut self, load: Load, cx: &mut App) {
         match &mut self.load {
-            Load::Image(picture) => cx.drop_image(picture.image.clone(), None),
+            Load::Image(view) => cx.drop_image(view.picture.image.clone(), None),
             Load::Pdf(pages) => pages.release(cx),
             _ => {}
         }
@@ -303,7 +300,13 @@ impl EditorView {
             let _ = this.update(cx, |this, cx| {
                 this.modified = modified;
                 let load = match picture {
-                    Ok(picture) => Load::Image(picture),
+                    Ok(picture) => {
+                        let mut view = ImageView::new(picture);
+                        if let Load::Image(previous) = &this.load {
+                            view.keep_place(previous);
+                        }
+                        Load::Image(view)
+                    }
                     Err(reason) => Load::Unavailable(reason),
                 };
                 this.set_load(load, cx);
@@ -423,6 +426,11 @@ impl EditorView {
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        // An image or a PDF: the tab itself, for its zoom keys.
+        if matches!(self.load, Load::Image(_) | Load::Pdf(_)) {
+            window.focus(&self.focus, cx);
+            return;
+        }
         let handle = self.state.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
     }
@@ -903,10 +911,112 @@ impl EditorView {
 }
 
 impl EditorView {
+    /// The zoom of an image or of a PDF.
+    fn zoom_view(&mut self) -> Option<&mut ZoomView> {
+        match &mut self.load {
+            Load::Image(view) => Some(&mut view.view),
+            Load::Pdf(pages) => Some(&mut pages.view),
+            _ => None,
+        }
+    }
+
+    /// Zooms in or out a step (the + and − buttons, Ctrl+= and Ctrl+-).
+    pub fn zoom_step(&mut self, larger: bool, cx: &mut Context<Self>) {
+        if let Some(view) = self.zoom_view() {
+            view.step(larger, None);
+            cx.notify();
+        }
+    }
+
+    /// Fitted to the tab (`None`, Ctrl+0), or this scale (1: real size).
+    pub fn set_zoom(&mut self, zoom: Zoom, cx: &mut Context<Self>) {
+        if let Some(view) = self.zoom_view() {
+            view.set(zoom, None);
+            cx.notify();
+        }
+    }
+
+    #[cfg(feature = "headless")]
+    /// The zoom shown, in percent, and whether it fits the tab.
+    pub fn zoom(&mut self) -> Option<(u32, bool)> {
+        self.zoom_view().map(|v| (v.percent(), v.fits()))
+    }
+
+    /// What Ctrl + the wheel and a pinch call: zooms by a factor, around a point of the window.
+    fn on_zoom(&self, cx: &mut Context<Self>) -> OnZoom {
+        let this = cx.entity().downgrade();
+        Rc::new(move |factor, around, _, cx| {
+            let _ = this.update(cx, |this, cx| {
+                if let Some(view) = this.zoom_view() {
+                    view.scale_by(factor, Some(around));
+                    cx.notify();
+                }
+            });
+        })
+    }
+
+    /// The header's − 87 % + Ajuster.
+    fn zoom_controls(&self, view: &ZoomView, cx: &mut Context<Self>) -> AnyElement {
+        let tooltip = |text: &'static str| {
+            move |window: &mut Window, cx: &mut App| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+        };
+        let small_button = |id: &'static str, icon: &'static str| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .p(px(3.))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|d| d.bg(theme::panel_2()))
+                .child(icons::icon(icon).size(px(12.)))
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(2.))
+            .child(
+                small_button("zoom-out", "minus")
+                    .tooltip(tooltip("Dézoomer (Ctrl −, Ctrl + molette)"))
+                    .on_click(cx.listener(|this, _, _, cx| this.zoom_step(false, cx))),
+            )
+            .child(
+                div()
+                    .id("zoom-percent")
+                    .min_w(px(44.))
+                    .flex()
+                    .justify_center()
+                    .px_1()
+                    .py(px(2.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_color(theme::muted())
+                    .hover(|d| d.bg(theme::panel_2()))
+                    .tooltip(tooltip("Taille réelle (100 %)"))
+                    .child(format!("{} %", view.percent()))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_zoom(Zoom::Scale(1.), cx))),
+            )
+            .child(
+                small_button("zoom-in", "plus")
+                    .tooltip(tooltip("Zoomer (Ctrl =, Ctrl + molette)"))
+                    .on_click(cx.listener(|this, _, _, cx| this.zoom_step(true, cx))),
+            )
+            .child(
+                header_button("zoom-fit", "shrink", "Ajuster", view.fits())
+                    .tooltip(tooltip("Faire tenir dans l’onglet (Ctrl 0)"))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_zoom(Zoom::Fit, cx))),
+            )
+            .into_any_element()
+    }
+
     /// The header's word on an image (its size), a PDF (the page on screen) or a table.
     fn preview_info(&self) -> Option<AnyElement> {
         let info = match &self.load {
-            Load::Image(p) => format!("{} × {} px · {}", p.width, p.height, preview::human_size(p.bytes)),
+            Load::Image(v) => {
+                let p = &v.picture;
+                format!("{} × {} px · {}", p.width, p.height, preview::human_size(p.bytes))
+            }
             Load::Pdf(p) => format!("Page {} / {}", p.current_page(), p.page_count()),
             _ => return None,
         };
@@ -954,8 +1064,10 @@ impl Render for EditorView {
             .flatten();
         let save_key = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
         // What needs the tab itself to draw: the PDF's pages, the table.
+        let on_zoom = self.on_zoom(cx);
         let drawn = match &mut self.load {
-            Load::Pdf(pages) => Some(pages.element(window, cx)),
+            Load::Pdf(pages) => Some(pages.element(on_zoom, window, cx)),
+            Load::Image(view) => Some(view.element(on_zoom)),
             Load::Ready if self.preview && self.kind == Some(Kind::Table) => Some(self.table_element(window, cx)),
             _ => None,
         };
@@ -989,32 +1101,8 @@ impl Render for EditorView {
                     )
                     .into_any_element()
             }
-            Load::Image(picture) => {
-                let (width, height) = (picture.width as f32, picture.height as f32);
-                if self.actual_size {
-                    div()
-                        .id("image-actual-size")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_scroll()
-                        .bg(theme::panel())
-                        .child(div().p_6().child(img(picture.image.clone()).w(px(width)).h(px(height))))
-                        .into_any_element()
-                } else {
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_h_0()
-                        .items_center()
-                        .justify_center()
-                        .p_6()
-                        .bg(theme::panel())
-                        .child(preview::fitted(picture.image.clone(), width, height))
-                        .into_any_element()
-                }
-            }
             // Drawn above.
-            Load::Pdf(_) => div().flex_1().into_any_element(),
+            Load::Pdf(_) | Load::Image(_) => div().flex_1().into_any_element(),
             Load::Ready => {
                 let editor =
                     div().flex_1().min_w_0().h_full().child(Editor::new(&self.state).appearance(false).h_full());
@@ -1111,7 +1199,26 @@ impl Render for EditorView {
                     this.save(cx);
                     cx.stop_propagation();
                 }
+                // The zoom of an image or a PDF: Ctrl + = (or +), Ctrl + −, Ctrl + 0.
+                if primary && !k.modifiers.alt && this.zoom_view().is_some() {
+                    match k.key.as_str() {
+                        "=" | "+" => this.zoom_step(true, cx),
+                        "-" => this.zoom_step(false, cx),
+                        "0" => this.set_zoom(Zoom::Fit, cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                }
             }))
+            // A click in an image or a PDF gives it the keyboard (its zoom keys).
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if matches!(this.load, Load::Image(_) | Load::Pdf(_)) {
+                        window.focus(&this.focus, cx);
+                    }
+                }),
+            )
             .child(
                 div()
                     .flex()
@@ -1184,22 +1291,10 @@ impl Render for EditorView {
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_blame(cx))),
                         )
                     })
-                    .when(matches!(self.load, Load::Image(_)), |d| {
-                        let (icon, label, tip) = if self.actual_size {
-                            ("shrink", "Ajuster", "Faire tenir l’image dans l’onglet")
-                        } else {
-                            ("expand", "Taille réelle", "Un pixel de l’image pour un pixel de l’écran")
-                        };
-                        d.child(
-                            header_button("toggle-actual-size", icon, label, self.actual_size)
-                                .tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.actual_size = !this.actual_size;
-                                    cx.notify();
-                                })),
-                        )
+                    .children(match &self.load {
+                        Load::Image(view) => Some(self.zoom_controls(&view.view, cx)),
+                        Load::Pdf(pages) => Some(self.zoom_controls(&pages.view, cx)),
+                        _ => None,
                     })
                     .when(matches!(self.load, Load::Image(_) | Load::Pdf(_)), |d| {
                         let path = self.path.clone();
