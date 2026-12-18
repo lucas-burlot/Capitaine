@@ -112,7 +112,7 @@ Avec Claude, survole un de tes messages : **Revenir ici** ramène la conversatio
 
 Trois agents, **un seul chat**. Choisis lequel part partout où tu en lances un : l'accueil, le menu à côté du bouton **Agent** (en haut à droite des onglets), <kbd>Ctrl</kbd> <kbd>K</kbd> (« Nouvel agent Gemini »…), les **Paramètres** (l'agent par défaut) et chaque tâche planifiée. Dans la barre latérale et sur l'accueil, chaque agent porte le logo du sien.
 
-Capitaine parle à chacun dans sa langue : Claude par son flux `stream-json`, Gemini et Codex par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP), le protocole ouvert de Zed. Gemini CLI le parle lui-même (`gemini --acp`) ; Codex passe par l'adaptateur de Zed, `codex-acp`. Leurs choix à eux (mode, modèle, niveau de réflexion) s'affichent dans la zone de saisie, à la place de ceux de Claude.
+Capitaine parle à chacun dans sa langue : Claude par son flux `stream-json`, Gemini et Codex par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP), un protocole ouvert. Gemini CLI le parle lui-même (`gemini --acp`) ; Codex passe par [`codex-acp`](https://github.com/agentclientprotocol/codex-acp), l'adaptateur du projet ACP, qui pilote le serveur de Codex. Leurs choix à eux (mode, modèle, niveau de réflexion) s'affichent dans la zone de saisie, à la place de ceux de Claude.
 
 | | Claude | Gemini | Codex |
 | :--- | :---: | :---: | :---: |
@@ -209,7 +209,7 @@ Il te faut au moins un agent, déjà connecté (l'onglet **Paramètres › Compt
 | :--- | :--- | :--- |
 | **Claude** | [Claude Code](https://claude.com/claude-code) **2.1.295 ou plus** | `claude` |
 | **Gemini** | [Gemini CLI](https://github.com/google-gemini/gemini-cli), une version récente qui connaît `--acp` : `npm install -g @google/gemini-cli` | `gemini` |
-| **Codex** | [Codex CLI](https://github.com/openai/codex) et, pour le chat, l'adaptateur [`codex-acp`](https://github.com/zed-industries/codex-acp) : `npm install -g @openai/codex @zed-industries/codex-acp` | `codex login` |
+| **Codex** | [Codex CLI](https://github.com/openai/codex) et, pour le chat, l'adaptateur [`codex-acp`](https://github.com/agentclientprotocol/codex-acp) : `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` |
 
 Les fonctions IA du panneau Git (messages de commit, pull requests, conflits) et le quota passent par Claude Code. Pour les pull requests, [GitHub CLI](https://cli.github.com) (`gh`). Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
 
@@ -332,7 +332,7 @@ Le chat propose les commandes que l'agent accepte sans terminal : pour Claude, c
 <details>
 <summary><b>Pourquoi Codex passe-t-il par un adaptateur, et pas Gemini ?</b></summary>
 <br />
-Gemini CLI parle lui-même l'Agent Client Protocol (<code>gemini --acp</code>). Codex CLI, non : son protocole à lui, c'est <code>codex app-server</code>. Zed a écrit <code>codex-acp</code> pour le brancher en ACP, et Capitaine s'en sert pour le chat. L'onglet <b>Paramètres › Comptes</b> te dit s'il est installé.
+Gemini CLI parle lui-même l'Agent Client Protocol (<code>gemini --acp</code>). Codex CLI, non : son protocole à lui, c'est <code>codex app-server</code>. L'adaptateur <a href="https://github.com/agentclientprotocol/codex-acp"><code>codex-acp</code></a>, maintenu par le projet ACP, lance ce serveur et le traduit en ACP ; Capitaine s'en sert pour le chat (son paquet npm apporte une version de Codex compatible). L'onglet <b>Paramètres › Comptes</b> te dit s'il est installé.
 </details>
 
 <details>

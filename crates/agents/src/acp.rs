@@ -40,14 +40,15 @@ const GEMINI: AcpProfile = AcpProfile {
     terminal_prompt: Some("-i"),
 };
 
-// Codex speaks ACP through Zed's adapter, which runs Codex's own engine and login.
+// Codex speaks ACP through the ACP project's adapter (agentclientprotocol/codex-acp), which drives
+// Codex's own app server, with Codex's login; its npm package brings a matching Codex along.
 const CODEX: AcpProfile = AcpProfile {
     kind: AgentKind::Codex,
     names: if cfg!(windows) { &["codex-acp.cmd", "codex-acp.exe"] } else { &["codex-acp"] },
     args: &[],
     env: &[],
     bin_variable: "CAPITAINE_CODEX_BIN",
-    install: "npm install -g @zed-industries/codex-acp",
+    install: "npm install -g @agentclientprotocol/codex-acp",
     login: "codex login",
     terminal: "codex",
     terminal_prompt: None,

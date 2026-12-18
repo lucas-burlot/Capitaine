@@ -81,7 +81,7 @@ pub fn read(kind: AgentKind) -> Account {
                     .or_else(|| find_program(names(&["codex-acp"], &["codex-acp.cmd", "codex-acp.exe"]), path)),
             )),
             login: codex_login(&codex_home()),
-            install: "npm install -g @openai/codex @zed-industries/codex-acp",
+            install: "npm install -g @openai/codex @agentclientprotocol/codex-acp",
             login_command: "codex login",
         },
     }
