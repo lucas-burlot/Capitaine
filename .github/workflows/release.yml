@@ -108,11 +108,12 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
           args=()
-          # Cross-compiled: the build (before-packaging-command) follows CARGO_BUILD_TARGET, the
-          # packager reads the binary from its folder and names the installer after its arch.
+          # Cross-compiled: the build (before-packaging-command) follows CARGO_BUILD_TARGET, and with
+          # --target the packager reads the binary from target/<triple>/release and names the
+          # installer after its arch.
           if [ -n "${{ matrix.target }}" ]; then
             export CARGO_BUILD_TARGET="${{ matrix.target }}"
-            args=(--target "${{ matrix.target }}" --binaries-dir "target/${{ matrix.target }}/release")
+            args=(--target "${{ matrix.target }}")
           fi
           cargo packager --release -p capitaine -f ${{ matrix.formats }} "${args[@]}"
       # Stable names: Capitaine-mac-arm64.dmg, Capitaine-mac-x64.dmg, Capitaine-win-x64.exe,
