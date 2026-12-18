@@ -3,11 +3,14 @@
 #   Release: bump `version` in Cargo.toml, commit, then `git tag vX.Y.Z && git push --tags`.
 # The installers keep the same names from one version to the next, so the README's download
 # links (releases/latest/download/…) always point at the newest one.
+# Run by hand (Actions › Release › Run workflow), it's a trial: the CI and the installers, kept as
+# the run's artifacts, and nothing published.
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -23,6 +26,7 @@ jobs:
 
   create-release:
     needs: ci
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +54,9 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" --title "Capitaine ${GITHUB_REF_NAME#v}" --notes-file release-notes.md --verify-tag
 
   build:
-    needs: create-release
+    needs: [ci, create-release]
+    # A trial (run by hand) has no release to create: it builds once the CI has passed.
+    if: ${{ !cancelled() && needs.ci.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.create-release.result) }}
     strategy:
       fail-fast: false
       matrix:
@@ -60,8 +66,11 @@ jobs:
             formats: deb,appimage
           - os: macos-15
             formats: dmg
-          - os: macos-15-intel
+          # Intel Macs: built on the Apple Silicon runner (cross-compiled), the Intel ones being
+          # twice as slow.
+          - os: macos-15
             formats: dmg
+            target: x86_64-apple-darwin
           - os: windows-latest
             formats: nsis
     runs-on: ${{ matrix.os }}
@@ -73,8 +82,16 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS libfuse2
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo install cargo-packager --locked
+        with:
+          key: ${{ matrix.target }}
+      # Downloaded already built (cargo-binstall, from cargo-quickinstall's signed builds) rather
+      # than compiled on every runner.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager@0.11.8
       # cargo-packager downloads its AppImage tools with mode 0764, which appimagetool then refuses
       # for AppRun ("cannot execute"): fetch them first, executable by everyone.
       - if: runner.os == 'Linux'
@@ -89,10 +106,19 @@ jobs:
         env:
           # linuxdeploy is itself an AppImage: run it without FUSE.
           APPIMAGE_EXTRACT_AND_RUN: 1
-        run: cargo packager --release -p capitaine -f ${{ matrix.formats }}
+        run: |
+          args=()
+          # Cross-compiled: the build (before-packaging-command) follows CARGO_BUILD_TARGET, the
+          # packager reads the binary from its folder and names the installer after its arch.
+          if [ -n "${{ matrix.target }}" ]; then
+            export CARGO_BUILD_TARGET="${{ matrix.target }}"
+            args=(--target "${{ matrix.target }}" --binaries-dir "target/${{ matrix.target }}/release")
+          fi
+          cargo packager --release -p capitaine -f ${{ matrix.formats }} "${args[@]}"
       # Stable names: Capitaine-mac-arm64.dmg, Capitaine-mac-x64.dmg, Capitaine-win-x64.exe,
       # capitaine-linux-amd64.deb, Capitaine-linux-x86_64.AppImage.
       - name: Upload to the release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -107,3 +133,9 @@ jobs:
           files=(upload/*)
           [ ${#files[@]} -gt 0 ] || { echo "no installer built"; exit 1; }
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+      - name: Keep the installers (trial)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}${{ matrix.target && format('-{0}', matrix.target) || '' }}
+          path: target/dist/*
