@@ -1,0 +1,231 @@
+{
+  "claude": [
+    {
+      "match": "Affiche la marée",
+      "steps": [
+        {
+          "think": "Il faut la hauteur d'eau à l'heure d'arrivée de chaque étape, pas à l'heure de départ."
+        },
+        {
+          "todos": [
+            [
+              "Lire le rendu d'une étape",
+              "completed"
+            ],
+            [
+              "Calculer la marée à l'heure d'arrivée",
+              "completed"
+            ],
+            [
+              "Afficher la marée dans le tableau",
+              "in_progress"
+            ],
+            [
+              "Lancer les tests",
+              "pending"
+            ]
+          ]
+        },
+        {
+          "tool": "Read",
+          "input": {
+            "file_path": "src/app/layout.rs"
+          },
+          "result": "1\tpub fn leg_row(leg: &Leg) -> Row {"
+        },
+        {
+          "tool": "Read",
+          "input": {
+            "file_path": "src/route/tides.rs"
+          },
+          "result": "1\tpub fn tide_at(port: &Port, at: Time) -> Tide {"
+        },
+        {
+          "tool": "Grep",
+          "input": {
+            "pattern": "arrival_time",
+            "path": "src"
+          },
+          "result": "src/route/planner.rs"
+        },
+        {
+          "tool": "Edit",
+          "input": {
+            "file_path": "src/route/tides.rs",
+            "old_string": "pub fn tide_at(port: &Port, at: Time) -> Tide {",
+            "new_string": "pub fn tide_at(port: &Port, at: Time) -> Tide {\n    let height = harmonic(port, at).max(0.0);"
+          },
+          "result": "The file has been updated."
+        },
+        {
+          "tool": "Edit",
+          "input": {
+            "file_path": "src/app/layout.rs",
+            "old_string": "row.cell(leg.duration());",
+            "new_string": "row.cell(leg.duration());\n    row.cell(tide_label(leg.arrival_tide()));"
+          },
+          "result": "The file has been updated."
+        },
+        {
+          "say": "Chaque étape affiche maintenant **la marée à l'arrivée**, montante ou descendante, avec sa hauteur. Le calcul est dans `src/route/tides.rs:5`, à partir des constantes M2 et S2 du SHOM.\n\n```text\nBrest → Belle-Île\n  cap        142°\n  distance   78.4 nm\n  durée      13.1 h\n  marée      montante (+1.8 m)\n```"
+        },
+        {
+          "say": "Je vérifie avec les tests."
+        },
+        {
+          "ask": "Bash",
+          "input": {
+            "command": "cargo test --all",
+            "description": "Lance les tests"
+          },
+          "rule": "cargo test:*"
+        }
+      ]
+    },
+    {
+      "match": "polaires du bateau",
+      "steps": [
+        {
+          "say": "Les polaires changent beaucoup le calcul. Avant de commencer :"
+        },
+        {
+          "question": "Entre deux angles de vent du tableau, comment estimer la vitesse ?",
+          "options": [
+            "Interpoler",
+            "Arrondir"
+          ]
+        }
+      ]
+    }
+  ],
+  "acp": [
+    {
+      "match": "export GPX",
+      "steps": [
+        {
+          "think": "Un fichier GPX par route, une balise trkpt par point, l'heure de passage en ISO 8601."
+        },
+        {
+          "plan": [
+            [
+              "Lire le format GPX 1.1",
+              "completed"
+            ],
+            [
+              "Écrire la route au format GPX",
+              "in_progress"
+            ],
+            [
+              "Ajouter un test sur Brest → Belle-Île",
+              "pending"
+            ]
+          ]
+        },
+        {
+          "tool": {
+            "kind": "read",
+            "title": "Lire src/route/mod.rs",
+            "locations": [
+              {
+                "path": "src/route/mod.rs"
+              }
+            ]
+          }
+        },
+        {
+          "tool": {
+            "kind": "search",
+            "title": "Chercher Waypoint",
+            "rawInput": {
+              "pattern": "struct Waypoint"
+            }
+          }
+        },
+        {
+          "say": "La route a déjà ses points et ses heures de passage : j'écris l'export dans `src/gpx.rs`."
+        },
+        {
+          "tool": {
+            "kind": "edit",
+            "title": "Créer src/gpx.rs",
+            "content": [
+              {
+                "type": "diff",
+                "path": "src/gpx.rs",
+                "oldText": null,
+                "newText": "//! Une route au format GPX 1.1, pour les traceurs et les applis de navigation.\n\nuse crate::route::Route;\n\npub fn to_gpx(route: &Route) -> String {\n    let mut out = String::from(HEADER);\n    for point in route.points() {\n        out.push_str(&format!(\"<trkpt lat=\\\"{}\\\" lon=\\\"{}\\\"><time>{}</time></trkpt>\\n\", point.lat, point.lon, point.at));\n    }\n    out + FOOTER\n}\n"
+              }
+            ]
+          }
+        },
+        {
+          "tool": {
+            "kind": "execute",
+            "title": "cargo check",
+            "rawInput": {
+              "command": "cargo check"
+            },
+            "status": "in_progress"
+          }
+        },
+        {
+          "hold": true
+        }
+      ]
+    },
+    {
+      "match": "contraste du thème sombre",
+      "steps": [
+        {
+          "think": "Le gris secondaire #6b7280 sur #0b1220 donne 3,9:1 : sous le seuil AA de 4,5:1."
+        },
+        {
+          "tool": {
+            "kind": "read",
+            "title": "Lire src/theme.css",
+            "locations": [
+              {
+                "path": "src/theme.css"
+              }
+            ]
+          }
+        },
+        {
+          "tool": {
+            "kind": "edit",
+            "title": "Modifier src/theme.css",
+            "content": [
+              {
+                "type": "diff",
+                "path": "src/theme.css",
+                "oldText": "  --text-muted: #6b7280;\n  --focus: transparent;\n",
+                "newText": "  --text-muted: #9aa3b2;\n  --focus: #e2b04f;\n  --focus-width: 2px;\n"
+              }
+            ]
+          }
+        },
+        {
+          "tool": {
+            "kind": "execute",
+            "title": "npm run lint:contrast",
+            "rawInput": {
+              "command": "npm run lint:contrast"
+            },
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "Toutes les paires de couleurs passent AA."
+                }
+              }
+            ]
+          }
+        },
+        {
+          "say": "Corrigé : le texte secondaire passe à 5,2:1 et le focus clavier est visible."
+        }
+      ]
+    }
+  ]
+}

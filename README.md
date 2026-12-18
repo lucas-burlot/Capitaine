@@ -6,8 +6,8 @@
 
 **Garde le cap sur tes agents IA.**
 
-L'espace de travail natif pour piloter plusieurs sessions Claude Code à la fois :<br />
-en chat ou en terminal, côte à côte, avec le statut de chaque agent en direct.
+L'espace de travail natif pour piloter plusieurs agents de code à la fois,<br />
+**Claude Code, Gemini et Codex** : en chat ou en terminal, côte à côte, avec le statut de chaque agent en direct.
 
 <br />
 
@@ -19,12 +19,14 @@ en chat ou en terminal, côte à côte, avec le statut de chaque agent en direct
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-e2b04f?style=flat-square&labelColor=0b1220)](LICENSE)
 [![Rust + GPUI](https://img.shields.io/badge/Rust-GPUI-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=0b1220)](#%EF%B8%8F-développement)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.295-d97757?style=flat-square&logo=claude&logoColor=white&labelColor=0b1220)](#-comment-capitaine-suit-tes-agents)
+[![Gemini CLI](https://img.shields.io/badge/Gemini%20CLI-ACP-4e8cf7?style=flat-square&logo=googlegemini&logoColor=white&labelColor=0b1220)](#-claude-gemini-et-codex)
+[![Codex](https://img.shields.io/badge/Codex-ACP-e6e6e6?style=flat-square&logo=openai&logoColor=white&labelColor=0b1220)](#-claude-gemini-et-codex)
 
 <br />
 
-<img src="docs/images/hero.png" alt="Capitaine : trois agents Claude dans le projet boussole. Celui au premier plan demande l'autorisation de lancer cargo test ; à droite, son plan, les fichiers qu'il a modifiés et ses points de retour" width="100%" />
+<img src="docs/images/hero.png" alt="Capitaine sur le projet boussole : Gemini écrit un export GPX, un Claude en terminal fait travailler deux sous-agents, un chat Claude pose une question, et celui au premier plan demande l'autorisation de lancer cargo test ; à droite, les fichiers modifiés dans le panneau Git. Plus bas, Codex a corrigé le projet phare-web" width="100%" />
 
-<sub>Un agent demande à lancer les tests, un autre pose une question, un troisième délègue à deux sous-agents : tout se voit d'un coup d'œil.</sub>
+<sub>Claude demande à lancer les tests, un autre pose une question, Gemini écrit l'export pendant qu'un Claude en terminal délègue à deux sous-agents : tout se voit d'un coup d'œil, chaque agent avec son logo.</sub>
 
 </div>
 
@@ -40,7 +42,7 @@ en chat ou en terminal, côte à côte, avec le statut de chaque agent en direct
 
 ### 🧭 Pilote
 
-Tous tes agents, tous projets confondus, avec leur statut en direct : *Travaille*, *Attend ta réponse*, *Attend ta permission*, *Terminé*. Et leurs sous-agents en dessous.
+Tous tes agents, tous projets confondus, Claude, Gemini ou Codex, chacun avec son logo et son statut en direct : *Travaille*, *Attend ta réponse*, *Attend ta permission*, *Terminé*. Et leurs sous-agents en dessous.
 
 </td>
 <td width="33%" valign="top">
@@ -54,7 +56,7 @@ Chaque commande, chaque diff passe sous tes yeux avant de s'exécuter. **Autoris
 
 ### 🔀 Relis
 
-Ce que l'agent a changé, en revue Git plein écran. Commente une ligne, renvoie tes remarques à Claude, commite et pousse.
+Ce que l'agent a changé, en revue Git plein écran. Commente une ligne, renvoie tes remarques à l'agent, commite et pousse.
 
 </td>
 </tr>
@@ -68,7 +70,7 @@ Capitaine est une application **native**, écrite en Rust et dessinée avec [GPU
 
 ### 🏠 L'accueil : ce que tes agents attendent de toi
 
-<img src="docs/images/home.png" alt="L'accueil de Capitaine : trois agents t'attendent (une question, une question en terminal, une permission), un agent est à relire et un autre est en cours, à l'étape 2 sur 3" width="100%" />
+<img src="docs/images/home.png" alt="L'accueil de Capitaine : deux agents Claude t'attendent (une question, une permission), le travail de Codex est à relire, Gemini et un Claude en terminal sont en cours, et un Gemini lancé à la main dans un terminal est au repos" width="100%" />
 
 L'**Accueil** range tous tes agents selon ce qu'ils attendent :
 
@@ -77,15 +79,15 @@ L'**Accueil** range tous tes agents selon ce qu'ils attendent :
 - **En cours** : l'étape de son plan, et depuis combien de temps ;
 - puis ceux au repos.
 
-En haut, **Que veux-tu confier à Claude ?** lance un agent sur une tâche : dans quel projet, en chat ou en terminal, avec quel mode d'autorisation, et au besoin **dans une copie isolée du dépôt** (un worktree git sur sa propre branche, pour que plusieurs agents travaillent sans se marcher dessus).
+En haut, **Que veux-tu confier à… ?** lance un agent sur une tâche : **lequel** (Claude, Gemini ou Codex), dans quel projet, en chat ou en terminal, avec quel mode d'autorisation pour Claude, et au besoin **dans une copie isolée du dépôt** (un worktree git sur sa propre branche, pour que plusieurs agents travaillent sans se marcher dessus).
 
-### 💬 Claude en chat, ou dans son terminal
+### 💬 Tes agents en chat, ou dans leur terminal
 
-Ouvre Claude **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), et une fois son tour fini, **tout son travail replié en une ligne** au-dessus de sa réponse (« Travail · 48 s · 8 actions »), à ouvrir d'un clic, les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu choisis le modèle, l'effort et le mode d'autorisation depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
+Ouvre un agent **en chat** : ses réponses en Markdown, ses outils repliés (commandes, diffs, tâches, sous-agents), et une fois son tour fini, **tout son travail replié en une ligne** au-dessus de sa réponse (« Travail · 48 s · 8 actions »), à ouvrir d'un clic, les **images** collées ou glissées, les fichiers cités avec `@` et les commandes `/` en autocomplétion. Tu règles le modèle, l'effort et le mode depuis la zone de saisie, et <kbd>Ctrl</kbd> <kbd>F</kbd> cherche dans la conversation. Un chemin de fichier dans une réponse (`src/app.rs:42`) s'ouvre dans l'éditeur, à la bonne ligne.
 
-Les **mentions enrichies** joignent du contexte au message, lu par Capitaine au moment de l'envoi : tape `@` pour les voir, <kbd>↑</kbd> <kbd>↓</kbd> pour te déplacer, <kbd>Tab</kbd> ou <kbd>Entrée</kbd> pour compléter, <kbd>Échap</kbd> pour fermer la liste.
+Les **mentions enrichies** joignent du contexte au message, lu par Capitaine au moment de l'envoi : tape `@` pour les voir, <kbd>↑</kbd> <kbd>↓</kbd> pour te déplacer, <kbd>Tab</kbd> ou <kbd>Entrée</kbd> pour compléter, <kbd>Échap</kbd> pour fermer la liste. Elles marchent avec les trois agents.
 
-| Mention | Ce que Claude reçoit |
+| Mention | Ce que l'agent reçoit |
 |---|---|
 | `@diff` | tes modifications non commitées (et les fichiers nouveaux) |
 | `@diff:main` | tout ce qui a changé depuis que ta branche a quitté `main` |
@@ -96,23 +98,47 @@ Les **mentions enrichies** joignent du contexte au message, lu par Capitaine au 
 
 Le fil n'affiche que ton message, avec une ligne « Joint au message : @diff (12 ko) » ; une mention illisible (pas de `gh`, page injoignable) est signalée, et le message part quand même. Un contenu trop long est coupé à 60 000 caractères.
 
-Tu préfères le terminal ? Lance Claude **dans un terminal**, comme d'habitude. Le bouton **Chat | Terminal** en haut de l'agent fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session Claude, reprise avec `--resume`.
+Tu préfères le terminal ? Lance l'agent **dans un terminal**, comme d'habitude. Pour Claude, le bouton **Chat | Terminal** en haut de l'agent fait passer une conversation de l'un à l'autre sans perdre le contexte : c'est la même session, reprise avec `--resume`.
 
-<img src="docs/images/split.png" alt="Deux agents côte à côte : à gauche, un chat où Claude pose une question à choix ; à droite, Claude Code dans un terminal qui fait travailler deux sous-agents, listés dans la barre latérale" width="100%" />
+<img src="docs/images/split.png" alt="Deux agents côte à côte : à gauche, Gemini en chat avec son plan, ses outils et son mode dans la zone de saisie ; à droite, Claude Code dans un terminal qui fait travailler deux sous-agents, listés dans la barre latérale" width="100%" />
 
-<div align="center"><sub><b>Côte à côte.</b> Un chat qui te pose une question, et un Claude en terminal dont les deux sous-agents apparaissent dans la barre latérale.</sub></div>
+<div align="center"><sub><b>Côte à côte.</b> Gemini en chat, avec son plan, et un Claude en terminal dont les deux sous-agents apparaissent dans la barre latérale.</sub></div>
 
 <br />
 
-Survole un de tes messages : **Revenir ici** ramène la conversation juste avant ce message, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
+Avec Claude, survole un de tes messages : **Revenir ici** ramène la conversation juste avant ce message, restaure les fichiers tels qu'ils étaient alors, et remet ton message dans la zone de saisie pour le renvoyer ou le réécrire.
+
+### 🤝 Claude, Gemini et Codex
+
+Trois agents, **un seul chat**. Choisis lequel part partout où tu en lances un : l'accueil, le menu à côté du bouton **Agent** (en haut à droite des onglets), <kbd>Ctrl</kbd> <kbd>K</kbd> (« Nouvel agent Gemini »…), les **Paramètres** (l'agent par défaut) et chaque tâche planifiée. Dans la barre latérale et sur l'accueil, chaque agent porte le logo du sien.
+
+Capitaine parle à chacun dans sa langue : Claude par son flux `stream-json`, Gemini et Codex par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP), le protocole ouvert de Zed. Gemini CLI le parle lui-même (`gemini --acp`) ; Codex passe par l'adaptateur de Zed, `codex-acp`. Leurs choix à eux (mode, modèle, niveau de réflexion) s'affichent dans la zone de saisie, à la place de ceux de Claude.
+
+| | Claude | Gemini | Codex |
+| :--- | :---: | :---: | :---: |
+| Chat : réponses, outils, diffs, plan, mentions `@`, images | ✅ | ✅ | ✅ |
+| Permissions en cartes (**Autoriser**, **Toujours**, **Refuser**) | ✅ | ✅ | ✅ |
+| Messages en file pendant qu'il travaille, **Arrêter** | ✅ | ✅ | ✅ |
+| Reprise de la conversation au lancement suivant | ✅ | si l'agent sait la recharger | si l'agent sait la recharger |
+| Questions et plans à approuver en cartes | ✅ | | |
+| **Revenir ici**, passage chat ↔ terminal, coût | ✅ | | |
+| Statut en direct dans un terminal | ✅ (OSC 7501) | repéré, sans statut | repéré, sans statut |
+
+Lancé à la main dans un terminal, Gemini ou Codex apparaît quand même dans la barre latérale, avec son logo et « Ouvert dans le terminal » : Capitaine le repère parmi les processus du terminal, mais ne connaît pas son état (sur Linux et macOS).
+
+<br />
+
+**Paramètres › Comptes** fait le point sur tes agents : chacun, installé ou non (et pour Codex, son adaptateur), **connecté avec quel compte** (l'adresse, l'organisation Claude, le compte Google, la formule ChatGPT) ou avec une clé API. S'il manque quelque chose, un bouton lance l'installation ou la connexion dans un terminal du projet. Tout est lu dans les fichiers des agents, sur ta machine : rien n'est envoyé, aucun jeton n'est affiché.
+
+<img src="docs/images/accounts.png" alt="Paramètres, onglet Comptes : Claude, Gemini et Codex, chacun connecté, avec son adresse, son organisation, son compte Google ou sa formule ChatGPT, et la commande installée" width="100%" />
 
 ### 🛡️ Les autorisations sous les yeux
 
-Quand Claude veut lancer une commande ou modifier un fichier, le chat te montre la commande ou le diff : **Autoriser**, **Toujours autoriser** pour la conversation, ou **Refuser** en lui disant quoi faire à la place. Ses questions et ses plans s'affichent en cartes à remplir ou à approuver.
+Quand un agent veut lancer une commande ou modifier un fichier, le chat te montre la commande ou le diff : **Autoriser**, **Toujours autoriser** pour la conversation, ou **Refuser** en lui disant quoi faire à la place. Les mêmes boutons sont sur l'accueil, sans ouvrir le chat. Les questions et les plans de Claude s'affichent en cartes à remplir ou à approuver.
 
 ### ⏰ Des agents qui partent seuls
 
-La page **Tâches planifiées** (sous l'Accueil, dans la barre latérale, ou <kbd>Ctrl</kbd> <kbd>K</kbd>) lance un agent les jours et à l'heure que tu choisis, à n'importe quel moment de la journée : un point sur le projet, la suite de tests, le tri des issues… Tu lui donnes un nom, une consigne, un projet, et comme sur l'accueil : en chat ou en terminal, son mode d'autorisation, au besoin dans une copie isolée du dépôt. **Partir d'un exemple** en remplit une toute prête (un point sur le projet), en mode *Plan* pour qu'elle ne modifie rien.
+La page **Tâches planifiées** (sous l'Accueil, dans la barre latérale, ou <kbd>Ctrl</kbd> <kbd>K</kbd>) lance un agent les jours et à l'heure que tu choisis, à n'importe quel moment de la journée : un point sur le projet, la suite de tests, le tri des issues… Tu lui donnes un nom, une consigne, un projet, et comme sur l'accueil : quel agent (Claude, Gemini ou Codex), en chat ou en terminal, le mode d'autorisation de Claude, au besoin dans une copie isolée du dépôt. **Partir d'un exemple** en remplit une toute prête (un point sur le projet), en mode *Plan* pour qu'elle ne modifie rien.
 
 À l'heure dite, l'agent s'ouvre dans un onglet de son projet sans quitter ce que tu fais, et une notification te prévient. Capitaine doit être ouvert : s'il ne l'était pas, la tâche part à l'ouverture, le jour même. Chaque tâche se met en pause, se modifie, ou se lance tout de suite ; l'accueil affiche la prochaine à partir.
 
@@ -125,18 +151,18 @@ La page **Tâches planifiées** (sous l'Accueil, dans la barre latérale, ou <kb
 
 ### 🔀 Git, de la revue au push
 
-<img src="docs/images/review.png" alt="La revue Git plein écran : les fichiers modifiés à gauche, le diff côte à côte à droite, et un commentaire sur la ligne 10 prêt à partir vers Claude" width="100%" />
+<img src="docs/images/review.png" alt="La revue Git plein écran : les fichiers modifiés à gauche, le diff côte à côte à droite, et un commentaire sur la ligne 12 prêt à partir vers l'agent" width="100%" />
 
-Ce que l'agent a changé, rangé par dossiers, avec le **diff en un clic**. La **revue Git** passe tout en plein écran : survole une ligne et clique **+** pour la commenter, puis envoie tes commentaires ensemble à Claude, qui reprend le travail. Ou demande-lui une relecture complète.
+Ce que l'agent a changé, rangé par dossiers, avec le **diff en un clic**. La **revue Git** passe tout en plein écran : survole une ligne et clique **+** pour la commenter, puis envoie tes commentaires ensemble au chat du projet, quel que soit son agent, qui reprend le travail. Ou demande-lui une relecture complète. Sans chat ouvert, un nouveau part avec l'agent par défaut.
 
-Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix, et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude**, et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
+Change de branche, indexe, commite, pousse, récupère, **merge** dans la branche de ton choix, et range tes changements dans un stash, fichier par fichier ou dossier par dossier. Le ✨ fait **écrire le message de commit par Claude** (`claude -p`), et en cas de conflit, Claude propose une résolution que tu relis avant de l'accepter.
 
-**Jusqu'à la pull request.** Sur un dépôt GitHub, le panneau Git ouvre la pull request de ta branche (titre et description écrits par Claude d'un ✨), puis la suit : ses vérifications de CI, sa relecture, ses commentaires. Une vérification échoue ? **Envoyer l'échec à Claude** lui transmet le journal de la CI pour qu'il corrige. Un relecteur commente ? **Envoyer les commentaires à Claude**. Et quand tout est vert, **Fusionner** (merge, squash ou rebase), en supprimant la branche au passage. Il faut [GitHub CLI](https://cli.github.com) (`gh`), connecté avec `gh auth login`.
+**Jusqu'à la pull request.** Sur un dépôt GitHub, le panneau Git ouvre la pull request de ta branche (titre et description écrits par Claude d'un ✨), puis la suit : ses vérifications de CI, sa relecture, ses commentaires. Une vérification échoue ? **Envoyer l'échec à l'agent** transmet le journal de la CI au chat du projet pour qu'il corrige. Un relecteur commente ? **Envoyer les commentaires à l'agent**. Et quand tout est vert, **Fusionner** (merge, squash ou rebase), en supprimant la branche au passage. Il faut [GitHub CLI](https://cli.github.com) (`gh`), connecté avec `gh auth login`.
 
 ### 🔎 Tout, à portée de <kbd>Ctrl</kbd> <kbd>K</kbd>
 
 <p align="center">
-  <img src="docs/images/palette.png" alt="La recherche Ctrl K : les agents avec leur statut, puis les actions de l'app" width="49%" />
+  <img src="docs/images/palette.png" alt="La recherche Ctrl K : les agents avec leur logo et leur statut, puis les actions de l'app, dont Nouvel agent Gemini et Nouvel agent Codex" width="49%" />
   <img src="docs/images/editor.png" alt="L'éditeur intégré : le README de boussole en Markdown, avec son aperçu côte à côte et l'explorateur de fichiers" width="49%" />
 </p>
 
@@ -152,12 +178,12 @@ Change de branche, indexe, commite, pousse, récupère, **merge** dans la branch
 
 | | |
 | :--- | :--- |
-| 🌳 **Explorateur de fichiers** | Coloré selon git, une icône par langage. Retrouve un fichier en quelques lettres, glisse-le dans un terminal ou un chat pour le donner à Claude. |
+| 🌳 **Explorateur de fichiers** | Coloré selon git, une icône par langage. Retrouve un fichier en quelques lettres, glisse-le dans un terminal ou un chat pour le donner à l'agent. |
 | 🧩 **Skills et agents** | Les skills, agents, commands, rules et `CLAUDE.md` que Claude Code charge pour le projet, qu'ils viennent du projet, de `~/.claude` ou de tes plugins. |
 | 🐳 **Docker** | Les conteneurs du projet en premier : démarrer, arrêter, ouvrir un port, un shell, et leurs logs en direct. |
 | 📊 **Ton quota Claude** | La session de 5 h, la semaine et les quotas par modèle, avec l'heure de remise à zéro, en bas de la barre latérale. Au clic, ce que ça coûterait au tarif de l'API, modèle par modèle, et le quota entier à ce rythme. |
 | 🔗 **Terminal** | Les URL et les liens que les programmes affichent sont cliquables. |
-| ⚙️ **Paramètres** | Le thème, l'ouverture des nouveaux agents (chat ou terminal) et la liste des raccourcis clavier. |
+| ⚙️ **Paramètres** | **Général** : le thème, l'agent qui part par défaut et où il s'ouvre (chat ou terminal), l'éditeur et la liste des raccourcis clavier. **Comptes** : chaque agent installé ou non, et connecté avec quel compte. |
 | 🔄 **Mises à jour** | Un clic sur la version cherche les mises à jour ; une carte annonce chaque nouvelle version et ses nouveautés. Tu choisis quand l'installer. |
 
 <details>
@@ -177,7 +203,15 @@ Change de branche, indexe, commite, pousse, récupère, **merge** dans la branch
 | 🪟 **Windows** 10 / 11 | [**Capitaine-win-x64.exe**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-win-x64.exe) |
 | 🐧 **Linux** | [**.deb**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/capitaine-linux-amd64.deb) (Ubuntu, Debian) · [**AppImage**](https://github.com/lucas-burlot/Capitaine/releases/latest/download/Capitaine-linux-x86_64.AppImage) |
 
-Il te faut [Claude Code](https://claude.com/claude-code) **2.1.295 ou plus**, déjà connecté, et `git` pour le panneau Git. Pour les pull requests, [GitHub CLI](https://cli.github.com) (`gh`). Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
+Il te faut au moins un agent, déjà connecté (l'onglet **Paramètres › Comptes** te dit où tu en es), et `git` pour le panneau Git :
+
+| Agent | À installer | Pour se connecter |
+| :--- | :--- | :--- |
+| **Claude** | [Claude Code](https://claude.com/claude-code) **2.1.295 ou plus** | `claude` |
+| **Gemini** | [Gemini CLI](https://github.com/google-gemini/gemini-cli), une version récente qui connaît `--acp` : `npm install -g @google/gemini-cli` | `gemini` |
+| **Codex** | [Codex CLI](https://github.com/openai/codex) et, pour le chat, l'adaptateur [`codex-acp`](https://github.com/zed-industries/codex-acp) : `npm install -g @openai/codex @zed-industries/codex-acp` | `codex login` |
+
+Les fonctions IA du panneau Git (messages de commit, pull requests, conflits) et le quota passent par Claude Code. Pour les pull requests, [GitHub CLI](https://cli.github.com) (`gh`). Toutes les versions et leurs notes sont dans les [**Releases**](https://github.com/lucas-burlot/Capitaine/releases).
 
 <details>
 <summary><b>⚠️ Premier lancement : les applications ne sont pas encore signées</b></summary>
@@ -204,31 +238,34 @@ La 1.0 et les suivantes s'installent par-dessus et reprennent ta liste de projet
 ## 🚀 Démarrage rapide
 
 1. **Ajoute un projet** avec le bouton **+** de la barre latérale (<kbd>⌘</kbd> <kbd>O</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd>).
-2. **Décris ta tâche** dans *Que veux-tu confier à Claude ?* sur l'accueil, ou ouvre un agent avec <kbd>⌘</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>.
-3. **Laisse-le travailler.** La session apparaît sous le projet, avec son statut, et Capitaine te prévient quand Claude a besoin de toi. 🎉
+2. **Décris ta tâche** dans *Que veux-tu confier à… ?* sur l'accueil, en choisissant l'agent (Claude, Gemini ou Codex), ou ouvre l'agent par défaut avec <kbd>⌘</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>.
+3. **Laisse-le travailler.** La session apparaît sous le projet, avec son logo et son statut, et Capitaine te prévient quand l'agent a besoin de toi. 🎉
 
 Divise l'onglet pour lancer un deuxième agent à côté, et ouvre le panneau de droite (<kbd>⌘</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>) pour suivre ses fichiers et ses changements git.
 
 ## 🧭 Comment Capitaine suit tes agents
 
-Aucun hook, aucune configuration. **En chat**, Capitaine lit directement le flux de Claude. **Dans un terminal**, Claude Code annonce son état au terminal qui l'héberge via le *Program Status Protocol* (OSC 7501), et Capitaine le lit.
+Aucun hook, aucune configuration. **En chat**, Capitaine lit directement ce que l'agent envoie : le flux `stream-json` de Claude, les mises à jour ACP de Gemini et de Codex. **Dans un terminal**, Claude Code annonce son état au terminal qui l'héberge via le *Program Status Protocol* (OSC 7501), et Capitaine le lit ; Gemini et Codex, qui ne l'annoncent pas, sont repérés parmi les processus du terminal.
 
 ```mermaid
 flowchart LR
     chat["💬 Claude en chat<br/>claude -p · stream-json"] --> cap
+    acp["💬 Gemini, Codex en chat<br/>Agent Client Protocol"] --> cap
     term["⌨️ Claude dans un terminal<br/>OSC 7501"] --> cap
-    cap(("⚓ Capitaine")) --> side["🧭 Barre latérale<br/>statut et sous-agents"]
+    proc["⌨️ Gemini, Codex dans un terminal<br/>processus du terminal"] --> cap
+    cap(("⚓ Capitaine")) --> side["🧭 Barre latérale<br/>logo, statut et sous-agents"]
     cap --> home["🏠 Accueil<br/>T'attendent · À relire · En cours"]
     cap --> notif["🔔 Notifications"]
 ```
 
-| Ce que fait Claude | Ce que tu vois |
+| Ce que fait l'agent | Ce que tu vois |
 | :--- | :--- |
 | Travaille sur ta demande | ⟳ **Travaille**, et depuis combien de temps |
-| Lance des sous-agents | ↳ un sous-agent par ligne, sous la session |
+| Lance des sous-agents (Claude) | ↳ un sous-agent par ligne, sous la session |
 | Te pose une question | ❓ **Attend ta réponse**, avec la question |
 | Demande une permission | 🛡️ **Attend ta permission**, avec la commande ou le fichier |
 | A fini son tour | ✅ **Terminé** |
+| Tourne dans un terminal sans annoncer son état (Gemini, Codex) | ○ **Ouvert dans le terminal** |
 
 Les autres agents qui parlent le même protocole (OSC 7501) apparaissent aussi dans la liste.
 
@@ -246,8 +283,8 @@ Les essentiels : <kbd>⌘</kbd> <kbd>K</kbd> pour **tout chercher**, <kbd>⌘</k
 | Rechercher partout (fichiers, agents, actions) | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>K</kbd> dans un terminal) |
 | Accueil | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>H</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd> |
 | Revue Git | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> |
-| Nouvel agent Claude | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
-| Basculer l'agent entre chat et terminal | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
+| Nouvel agent (celui par défaut) | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
+| Basculer Claude entre chat et terminal | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
 | Nouvel onglet | <kbd>⌘</kbd> <kbd>T</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> |
 | Fermer le panneau ou l'onglet | <kbd>⌘</kbd> <kbd>W</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> |
 | Diviser à droite / en bas | <kbd>⌘</kbd> <kbd>D</kbd> / <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>D</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> / <kbd>E</kbd> |
@@ -268,9 +305,10 @@ Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <
 ## 🔒 Confidentialité
 
 > [!NOTE]
-> **Pas de serveur Capitaine**, ni compte, ni télémétrie. Tout se passe entre ta machine et ta CLI Claude Code.
+> **Pas de serveur Capitaine**, ni compte, ni télémétrie. Tout se passe entre ta machine et les CLI de tes agents.
 
-- **Claude passe par ta CLI Claude Code**, en chat comme en terminal : ton code part chez Anthropic exactement comme dans une session Claude Code, avec ta connexion.
+- **Chaque agent passe par sa propre CLI**, en chat comme en terminal, avec ta connexion : ton code part chez Anthropic (Claude Code), Google (Gemini CLI) ou OpenAI (Codex) exactement comme dans une session lancée à la main. Pour Codex en chat, l'adaptateur `codex-acp` tourne sur ta machine.
+- **L'onglet Comptes** lit les fichiers de connexion des agents (`~/.claude.json`, `~/.gemini`, `~/.codex/auth.json`) sur ta machine, pour dire qui est connecté : rien n'est envoyé, aucun jeton n'est affiché.
 - **Les fonctions IA du panneau Git** (message de commit, description de pull request, résolution de conflit) ne partent que quand tu cliques, via `claude -p` sans outils.
 - **Les pull requests** et les mentions `@issue` passent par ta CLI GitHub (`gh`) et sa connexion : Capitaine ne voit jamais ton jeton GitHub.
 - **Une mention `@url`** fait télécharger la page par Capitaine, depuis ta machine, au moment où tu envoies le message.
@@ -280,19 +318,25 @@ Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <
 ## ❓ FAQ
 
 <details>
-<summary><b>Faut-il configurer Claude Code ou installer des hooks ?</b></summary>
+<summary><b>Faut-il configurer les agents ou installer des hooks ?</b></summary>
 <br />
-Non. Ouvre un agent, en chat ou en terminal : la session apparaît toute seule. Il faut Claude Code 2.1.295 ou plus récent.
+Non. Ouvre un agent, en chat ou en terminal : la session apparaît toute seule. Pour Claude, il faut Claude Code 2.1.295 ou plus récent ; pour Gemini et Codex, voir <a href="#-télécharger">Télécharger</a>.
 </details>
 
 <details>
 <summary><b>Pourquoi certaines commandes <code>/</code> manquent dans le chat ?</b></summary>
 <br />
-Le chat propose les commandes que Claude Code accepte sans terminal. Celles qui ouvrent leurs propres menus (<code>/plugin</code>, <code>/login</code>…) n'en font pas partie : bascule l'agent en terminal (<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd>), lance-les, puis reviens au chat.
+Le chat propose les commandes que l'agent accepte sans terminal : pour Claude, celles qui ouvrent leurs propres menus (<code>/plugin</code>, <code>/login</code>…) n'en font pas partie ; bascule l'agent en terminal (<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd>), lance-les, puis reviens au chat. Gemini et Codex annoncent eux-mêmes les commandes qu'ils acceptent en chat.
 </details>
 
 <details>
-<summary><b>Et les autres agents (Codex, Aider…) ?</b></summary>
+<summary><b>Pourquoi Codex passe-t-il par un adaptateur, et pas Gemini ?</b></summary>
+<br />
+Gemini CLI parle lui-même l'Agent Client Protocol (<code>gemini --acp</code>). Codex CLI, non : son protocole à lui, c'est <code>codex app-server</code>. Zed a écrit <code>codex-acp</code> pour le brancher en ACP, et Capitaine s'en sert pour le chat. L'onglet <b>Paramètres › Comptes</b> te dit s'il est installé.
+</details>
+
+<details>
+<summary><b>Et les autres agents (Aider, OpenCode…) ?</b></summary>
 <br />
 Ils fonctionnent comme dans n'importe quel terminal. Ceux qui annoncent leur état par le protocole OSC 7501 apparaissent aussi dans la liste.
 </details>
@@ -300,7 +344,7 @@ Ils fonctionnent comme dans n'importe quel terminal. Ceux qui annoncent leur ét
 <details>
 <summary><b>Où sont enregistrés mes projets ?</b></summary>
 <br />
-Dans <code>~/.config/Capitaine</code> (Linux), <code>~/Library/Application Support/Capitaine</code> (macOS) ou <code>%APPDATA%\Capitaine</code> (Windows) : <code>projects.json</code> (les projets), <code>session.json</code> (les onglets et terminaux), <code>settings.json</code> (les options des agents), <code>schedules.json</code> (les tâches planifiées) et <code>ui.json</code> (la disposition de la fenêtre).
+Dans <code>~/.config/Capitaine</code> (Linux), <code>~/Library/Application Support/Capitaine</code> (macOS) ou <code>%APPDATA%\Capitaine</code> (Windows) : <code>projects.json</code> (les projets), <code>session.json</code> (les onglets et terminaux), <code>settings.json</code> (l'agent par défaut et ses options), <code>schedules.json</code> (les tâches planifiées) et <code>ui.json</code> (la disposition de la fenêtre).
 </details>
 
 <details>
@@ -329,7 +373,9 @@ cargo test-all            # + le test de bout en bout, sans écran (E2E_SHOTS=<d
 cargo build -p capitaine --features headless --bins && cargo run -p capitaine --features headless --bin screenshots -- /tmp/shots
 ```
 
-Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat (y compris depuis l'accueil, dans une copie isolée), la recherche Ctrl K, fichiers, Git et sa revue, puis la session reprise au lancement suivant. Claude y est joué par deux faux, dans `crates/capitaine/tests/fixtures` : `fake-claude` (le chat) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
+Les images du README se refont avec `cargo run -p capitaine --features headless --bin readme-shots -- docs/images` : une démo montée de zéro dans un dossier jetable (trois projets, leurs comptes, les agents joués par les faux suivant `tests/fixtures/demo/script.json`), chaque fenêtre encadrée.
+
+Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par ses parcours critiques : agents en terminal, Claude en chat (y compris depuis l'accueil, dans une copie isolée), Gemini en chat (ses modes, une permission, une reprise de session) et dans un terminal, l'onglet Comptes, la recherche Ctrl K, fichiers, Git et sa revue, puis la session reprise au lancement suivant. Les agents y sont joués par trois faux, dans `crates/capitaine/tests/fixtures` : `fake-claude` (le chat de Claude), `fake-acp` (un agent ACP, pris pour Gemini ou Codex avec `CAPITAINE_GEMINI_BIN` / `CAPITAINE_CODEX_BIN`) et `fake-agent` (les statuts d'un Claude en terminal). Lancé dans un terminal de Capitaine, `target/debug/fake-agent` rejoue ces statuts sans consommer de tokens.
 
 `CAPITAINE_DATA_DIR=<dossier>` remplace le dossier de données, pour essayer l'app sans toucher à tes projets. Le code qui sert aux tests (la feature `headless`) n'est jamais compilé dans l'app livrée.
 
@@ -338,7 +384,7 @@ Le test de bout en bout lance l'app sur un dépôt jetable et la fait passer par
 
 <br />
 
-Rust et [GPUI](https://gpui.rs) avec les composants de [gpui-kit](https://gpui-kit.com). Les terminaux sont émulés par `alacritty_terminal` sur un `portable-pty`, Claude en chat est un `claude -p` en stream-json par conversation, et git passe par sa CLI.
+Rust et [GPUI](https://gpui.rs) avec les composants de [gpui-kit](https://gpui-kit.com). Les terminaux sont émulés par `alacritty_terminal` sur un `portable-pty`, Claude en chat est un `claude -p` en stream-json par conversation, Gemini et Codex des agents ACP (JSON-RPC sur stdin / stdout), et git passe par sa CLI. Le chat décide selon ce que l'agent sait faire (ses `Capabilities`), jamais selon son nom.
 
 Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme rust-analyzer et Zed). Les dépendances vont dans un seul sens : `store` → `agents` → `git` en bas, sans interface ; `ui` à côté ; les fonctionnalités au-dessus ; `capitaine` assemble le tout.
 
@@ -348,18 +394,20 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 ├── crates/
 │   ├── capitaine/          L'app : démarrage, la fenêtre (workspace/ : accueil, revue, palette,
 │   │   │                   panneaux…), actions et menus, notifications, mises à jour, copies isolées
-│   │   ├── src/bin/        L'outil de captures d'écran
-│   │   └── tests/          Le test de bout en bout (e2e.rs) et les faux Claude (fixtures/)
-│   ├── chat/               Claude en chat : processus, flux → messages (fold.rs), rendu (view/), recherche,
+│   │   ├── src/bin/        Les outils de captures d'écran (screenshots, readme-shots pour les images du README)
+│   │   └── tests/          Le test de bout en bout (e2e.rs) et les faux agents (fixtures/)
+│   ├── chat/               Les agents en chat : Claude (process.rs, stream-json) et les agents ACP (acp.rs,
+│   │                       acp_chat.rs), flux → messages (fold.rs, fold/acp.rs), rendu (view/), recherche,
 │   │                       résumé pour l'accueil (digest.rs), retour en arrière (rewind.rs)
 │   ├── terminal/           Shell dans un pty, grille alacritty, clavier, liens
 │   ├── files/              Explorateur, recherche de fichiers, éditeur
 │   ├── git_ui/             Panneau Git (panel/) et diffs, commentables dans la revue
 │   ├── pages/              Pages Skills et agents, Docker, carte du quota
-│   ├── ui/                 Palette, icônes (app et fichiers), boutons partagés (widgets.rs)
+│   ├── ui/                 Palette, icônes (app, fichiers, logos des agents), boutons partagés (widgets.rs)
 │   ├── git/                Git en CLI : statut, branches, merge, stash, conflits, blame, IA   (sans GPUI)
 │   ├── lsp/                Serveurs de langue : client JSON-RPC, un serveur par langage et projet, installation (sans GPUI)
-│   ├── agents/             Statut OSC 7501, sessions Claude, configuration, quota et son coût, CLI claude (sans GPUI)
+│   ├── agents/             Statut OSC 7501, sessions et agents des terminaux, configuration, quota et son coût,
+│   │                       CLI claude, lancement des agents ACP (acp.rs), comptes (accounts.rs) (sans GPUI)
 │   └── store/              Dossier de données : projets, session, disposition, préférences    (sans GPUI)
 ├── assets/                 Icônes de l'app (installeurs), icônes de fichiers (Material Icon Theme), police Geist
 ├── docs/images/            Images du README
@@ -369,8 +417,10 @@ Un workspace Cargo, un paquet par partie de l'app, à plat dans `crates/` (comme
 | Fichier | Rôle |
 | :--- | :--- |
 | [`crates/capitaine/src/workspace.rs`](crates/capitaine/src/workspace.rs) | La fenêtre, et dans `workspace/` chacun de ses rôles (accueil, barre latérale, onglets, revue, palette, panneaux, session…) |
-| [`crates/chat/src/fold.rs`](crates/chat/src/fold.rs) | Le flux de Claude transformé en messages, outils et tours |
+| [`crates/chat/src/fold.rs`](crates/chat/src/fold.rs) | Le flux de l'agent transformé en messages, outils et tours (`fold/acp.rs` pour ACP) |
 | [`crates/chat/src/process.rs`](crates/chat/src/process.rs) | Un `claude -p` en stream-json par conversation |
+| [`crates/chat/src/acp.rs`](crates/chat/src/acp.rs) | Un agent ACP (Gemini, Codex) en JSON-RPC sur stdin / stdout ; `acp_chat.rs` le branche dans le chat |
+| [`crates/agents/src/accounts.rs`](crates/agents/src/accounts.rs) | Chaque agent installé ou non, et connecté avec quel compte (Paramètres › Comptes) |
 | [`crates/agents/src/status.rs`](crates/agents/src/status.rs) | Le protocole OSC 7501 et le modèle session / sous-agents |
 | [`crates/terminal/src/lib.rs`](crates/terminal/src/lib.rs) | Un shell dans un pty, émulé par alacritty |
 | [`crates/git/src/lib.rs`](crates/git/src/lib.rs) | Git en CLI, un fichier par sujet (statut, merge, stash…) |

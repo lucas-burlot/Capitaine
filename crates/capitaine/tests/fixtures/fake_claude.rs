@@ -5,6 +5,14 @@
 //!
 //! The chat starts it through `CAPITAINE_CLAUDE_BIN`. `FAKE_CLAUDE_SLOW_MS` sets how long the last
 //! command of "Cherche le bug" runs (2500 ms by default).
+//!
+//! `FAKE_CLAUDE_SCRIPT=<file.json>` plays scripted turns first (the README's demo, see
+//! `readme_shots.rs`): `{"claude": [{"match": "<part of the message>", "steps": [...]}]}`, each step
+//! one of `{"think": text}`, `{"say": text}`, `{"tool": name, "input": {...}, "result": text}`,
+//! `{"todos": [[content, status], ...]}`, `{"ask": name, "input": {...}, "rule": "cargo test:*"}`
+//! (a permission prompt: the turn waits on it), `{"question": text, "options": [label, ...]}`,
+//! `{"hold": true}` (the turn keeps working) and `{"wait": ms}`. Relative `file_path`s are
+//! taken from the folder it runs in.
 
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -29,6 +37,8 @@ enum Waiting {
     Permission { request_id: String, tool_id: String },
     /// "Tâche longue": an interrupt, or 30 s.
     Interrupt { until: Instant },
+    /// A scripted turn that keeps working, or asks: nothing more comes until it's stopped.
+    Held,
 }
 
 struct Claude {
@@ -161,6 +171,7 @@ impl Claude {
                 self.command_echo(&message["uuid"], "clear");
                 self.result(0, 20);
             }
+            _ if self.scripted(message, &text) => return,
             "Cherche le bug" => return self.tool_turn(message),
             "Lance les tests" => return self.permission_turn(message),
             "Tâche longue" => {
@@ -195,6 +206,78 @@ impl Claude {
             }
         }
         self.state("idle");
+    }
+
+    /// Plays the script's turn for `text`, if it has one.
+    fn scripted(&mut self, message: &Value, text: &str) -> bool {
+        let Some(path) = std::env::var_os("FAKE_CLAUDE_SCRIPT") else { return false };
+        let Some(script) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        else {
+            return false;
+        };
+        let Some(turn) = script["claude"]
+            .as_array()
+            .and_then(|turns| turns.iter().find(|t| t["match"].as_str().is_some_and(|m| text.contains(m))).cloned())
+        else {
+            return false;
+        };
+        let cwd = std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned();
+        let absolute = |mut input: Value| {
+            if let Some(path) = input["file_path"].as_str().filter(|p| !p.starts_with('/')) {
+                input["file_path"] = json!(format!("{cwd}/{path}"));
+            }
+            input
+        };
+        self.replay(message);
+        for step in turn["steps"].as_array().cloned().unwrap_or_default() {
+            if let Some(text) = step["think"].as_str() {
+                self.send(json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": format!("msg_{}", id()), "model": self.model, "role": "assistant", "content": [{"type": "thinking", "thinking": text}]}}));
+            } else if let Some(text) = step["say"].as_str() {
+                self.say(text);
+            } else if let Some(name) = step["tool"].as_str() {
+                let tool = self.call(name, absolute(step["input"].clone()));
+                self.tool_result(&tool, step["result"].as_str().unwrap_or("ok"), false);
+            } else if let Some(todos) = step["todos"].as_array() {
+                let todos: Vec<Value> =
+                    todos.iter().map(|t| json!({"content": t[0], "status": t[1], "activeForm": t[0]})).collect();
+                let tool = self.call("TodoWrite", json!({"todos": todos}));
+                self.tool_result(&tool, "Todos have been modified successfully.", false);
+            } else if let Some(name) = step["ask"].as_str() {
+                let input = absolute(step["input"].clone());
+                let tool_id = self.call(name, input.clone());
+                let rule = step["rule"].as_str().unwrap_or_default();
+                self.state("requires_action");
+                self.send(json!({"type": "control_request", "request_id": id(), "request": {
+                    "subtype": "can_use_tool", "tool_name": name, "input": input, "tool_use_id": tool_id,
+                    "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": name, "ruleContent": rule}], "behavior": "allow", "destination": "localSettings"}]
+                }}));
+                self.waiting = Some(Waiting::Held);
+                return true;
+            } else if let Some(question) = step["question"].as_str() {
+                let options: Vec<Value> = step["options"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|o| json!({"label": o, "description": ""}))
+                    .collect();
+                let input = json!({"questions": [{"question": question, "header": "Question", "options": options, "multiSelect": false}]});
+                let tool_id = self.call("AskUserQuestion", input.clone());
+                self.state("requires_action");
+                self.send(json!({"type": "control_request", "request_id": id(), "request": {
+                    "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": input, "tool_use_id": tool_id
+                }}));
+                self.waiting = Some(Waiting::Held);
+                return true;
+            } else if step["hold"] == true {
+                self.waiting = Some(Waiting::Held);
+                return true;
+            } else if let Some(wait) = step["wait"].as_u64() {
+                std::thread::sleep(Duration::from_millis(wait));
+            }
+        }
+        self.result(1, turn["duration_ms"].as_u64().unwrap_or(31_000));
+        self.state("idle");
+        true
     }
 
     /// A turn that asks before running a command; it goes on once answered.
