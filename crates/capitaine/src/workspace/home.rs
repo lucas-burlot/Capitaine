@@ -135,26 +135,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.active_project = Some(project_id.to_string());
-        let mut args = Vec::new();
-        if mode != "default" {
-            args.extend(["--permission-mode".to_string(), mode.to_string()]);
-        }
-        let start = if chat {
-            PaneStart::Chat { agent: Some(SavedAgent { session_id: None, cwd: cwd.clone(), args }), not_before: None }
-        } else {
-            let then = if cfg!(windows) { ";" } else { " &&" };
-            let mut command = format!("cd {}{then} claude", shell_quote(&cwd));
-            for arg in &args {
-                command.push(' ');
-                command.push_str(&shell_quote(arg));
-            }
-            if !text.is_empty() {
-                command.push(' ');
-                command.push_str(&shell_quote(text));
-            }
-            PaneStart::Shell(Some(command))
-        };
-        self.new_tab(project_id, start, window, cx);
+        self.new_tab(project_id, agent_start(&cwd, text, chat, mode), window, cx);
         if chat
             && !text.is_empty()
             && let Some(PaneView::Chat(chat)) =
@@ -271,6 +252,7 @@ impl Workspace {
                     .pt(px(28.))
                     .pb(px(40.))
                     .child(launcher)
+                    .children(self.render_next_schedule(cx))
                     .child(
                         section("T'attendent", waiting_rows.len(), theme::waiting())
                             .children(waiting_rows)
@@ -305,30 +287,6 @@ impl Workspace {
         let projects: Vec<(String, String)> =
             self.projects.list().iter().map(|p| (p.id.clone(), p.name.clone())).collect();
         let entity = cx.entity();
-        let chip = |id: &'static str, label: String, on: bool| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .h(px(28.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .border_1()
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .when(on, |d| d.border_color(theme::tint(theme::accent(), 0.45)).text_color(theme::accent()))
-                .when(!on, |d| d.border_color(theme::line()).text_color(theme::muted()))
-                .hover(|d| d.bg(theme::panel_2()))
-                .child(label)
-        };
-        let menu_chip = |id: &'static str, label: String| {
-            gpui_kit::component::button::Button::new(id).ghost().small().label(label).text_color(theme::muted())
-        };
-        // A dropdown drawn like the other chips.
-        let framed = |button: AnyElement| {
-            div().flex().items_center().h(px(28.)).rounded(px(7.)).border_1().border_color(theme::line()).child(button)
-        };
         let mode = launcher.mode.clone();
         let busy = launcher.busy;
         div()
@@ -379,7 +337,7 @@ impl Workspace {
                                     })
                                     .into_any_element()
                             }))
-                            .child(chip("launch-view", if launcher.chat { "En chat".into() } else { "Dans un terminal".into() }, false).on_click(
+                            .child(chip("launch-view", if launcher.chat { "En chat" } else { "Dans un terminal" }, false).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     if let Some(l) = this.launcher.as_mut() {
                                         l.chat = !l.chat;
@@ -412,7 +370,7 @@ impl Workspace {
                                 .into_any_element()
                             }))
                             .child(
-                                chip("launch-isolated", "Dans une copie isolée du dépôt".into(), launcher.isolated)
+                                chip("launch-isolated", "Dans une copie isolée du dépôt", launcher.isolated)
                                     .tooltip(|window, cx| {
                                         gpui_kit::component::tooltip::Tooltip::new(
                                             "Un worktree git sur sa propre branche : l'agent ne touche pas à ta copie de travail.",
@@ -717,6 +675,61 @@ pub(super) fn progress(fraction: f32, color: Hsla) -> impl IntoElement {
         .bg(theme::line())
         .overflow_hidden()
         .child(div().h_full().rounded_full().bg(color).w(relative(fraction.clamp(0., 1.))))
+}
+
+/// How an agent on `text` starts in `cwd`: a chat (the text is sent once it's open), or Claude in
+/// a terminal with the text as its prompt; in permission `mode`.
+pub(super) fn agent_start(cwd: &str, text: &str, chat: bool, mode: &str) -> PaneStart {
+    let mut args = Vec::new();
+    if mode != "default" {
+        args.extend(["--permission-mode".to_string(), mode.to_string()]);
+    }
+    if chat {
+        return PaneStart::Chat {
+            agent: Some(SavedAgent { session_id: None, cwd: cwd.to_string(), args }),
+            not_before: None,
+        };
+    }
+    let then = if cfg!(windows) { ";" } else { " &&" };
+    let mut command = format!("cd {}{then} claude", shell_quote(cwd));
+    for arg in &args {
+        command.push(' ');
+        command.push_str(&shell_quote(arg));
+    }
+    if !text.is_empty() {
+        command.push(' ');
+        command.push_str(&shell_quote(text));
+    }
+    PaneStart::Shell(Some(command))
+}
+
+/// A toggle on the launcher's row (and the scheduled task's form): accent when on.
+pub(super) fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .h(px(28.))
+        .px(px(10.))
+        .rounded(px(7.))
+        .border_1()
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .when(on, |d| d.border_color(theme::tint(theme::accent(), 0.45)).text_color(theme::accent()))
+        .when(!on, |d| d.border_color(theme::line()).text_color(theme::muted()))
+        .hover(|d| d.bg(theme::panel_2()))
+        .child(label.into())
+}
+
+/// A dropdown's button, drawn like the chips.
+pub(super) fn menu_chip(id: &'static str, label: String) -> gpui_kit::component::button::Button {
+    gpui_kit::component::button::Button::new(id).ghost().small().label(label).text_color(theme::muted())
+}
+
+/// The frame around a `menu_chip`.
+pub(super) fn framed(button: AnyElement) -> Div {
+    div().flex().items_center().h(px(28.)).rounded(px(7.)).border_1().border_color(theme::line()).child(button)
 }
 
 /// Quoted for the shell the terminal runs (POSIX shells; PowerShell on Windows).

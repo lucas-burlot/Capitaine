@@ -278,4 +278,73 @@ impl Workspace {
     pub fn save_session(&mut self, cx: &mut Context<Self>) {
         self.save_sync(cx);
     }
+
+    /// Adds a scheduled task in the active project, in a chat, every day at `time` (`08:30`), as
+    /// if saved at `saved_at`.
+    pub fn add_schedule(&mut self, name: &str, prompt: &str, time: &str, saved_at: chrono::NaiveDateTime) {
+        let task = store::schedules::ScheduledTask {
+            id: new_id(),
+            name: name.into(),
+            project_id: self.active_project.clone().unwrap_or_default(),
+            prompt: prompt.into(),
+            time: store::schedules::parse_time(time).expect("heure"),
+            days: store::schedules::EVERY_DAY,
+            chat: true,
+            isolated: false,
+            mode: "default".into(),
+            enabled: true,
+            settled_until: None,
+            last_run: None,
+        };
+        self.schedules.put(task, saved_at);
+    }
+
+    /// What the timer does at `now`: starts the scheduled tasks that are due.
+    pub fn run_schedules_at(&mut self, now: chrono::NaiveDateTime, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_due_schedules(now, window, cx);
+    }
+
+    /// The chats whose pane is named `name`.
+    pub fn chats_named(&self, name: &str) -> Vec<Entity<ChatView>> {
+        self.panes
+            .values()
+            .filter(|p| p.label() == name)
+            .filter_map(|p| match &p.view {
+                PaneView::Chat(chat) => Some(chat.clone()),
+                PaneView::Terminal(_) => None,
+            })
+            .collect()
+    }
+
+    /// Asks to delete the first scheduled task, as its trash button does (the screenshot tool).
+    pub fn ask_delete_schedule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.schedules.list().first().map(|t| t.id.clone()) {
+            self.delete_schedule(id, window, cx);
+        }
+    }
+
+    /// The deletion dialog's Annuler.
+    pub fn cancel_delete_schedule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_delete(false, window, cx);
+    }
+
+    /// Closes the panes named `name`.
+    pub fn close_panes_named(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.panes.values().filter(|p| p.label() == name).map(|p| p.id.clone()).collect();
+        for id in ids {
+            self.close_pane(&id, window, cx);
+        }
+    }
+
+    /// Shows the Tâches planifiées page (the screenshot tool), with the form of the example
+    /// open when asked.
+    pub fn show_schedules(&mut self, form: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Some(Page::Schedules);
+        if form {
+            self.schedules_page_form_example(window, cx);
+        } else {
+            self.close_form(cx);
+        }
+        cx.notify();
+    }
 }
