@@ -478,6 +478,14 @@ pub fn apply(cx: &mut App) {
         c.scrollbar = gpui_kit::transparent_black();
         c.scrollbar_thumb = hex(p.scrollbar_thumb);
         c.scrollbar_thumb_hover = terminal_selection();
+        c.table = bg();
+        c.table_even = panel();
+        c.table_head = panel();
+        c.table_head_foreground = muted();
+        c.table_hover = panel_2();
+        c.table_row_border = line();
+        c.table_active = accent().opacity(0.12);
+        c.table_active_border = accent();
         c.danger = danger();
         c.success = done();
         c.window_border = line();

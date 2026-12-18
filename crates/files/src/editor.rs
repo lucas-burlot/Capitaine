@@ -2,7 +2,8 @@
 //! on disk (unless you have unsaved changes), and Markdown files get a preview side by side. Its
 //! header says who last changed the cursor's line (git blame), and it can be opened at a line.
 //! When a language server is installed for the file, it underlines the problems, explains what the
-//! mouse rests on, and jumps to definitions (F12, Ctrl+click).
+//! mouse rests on, and jumps to definitions (F12, Ctrl+click). Images and PDF are shown instead of
+//! their bytes, a CSV file as a table, an SVG drawing beside its text (see [`crate::preview`]).
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -10,10 +11,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position, RopeExt};
+use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::text::TextView;
+use gpui_kit::component::{Sizable, Size as ComponentSize};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::preview::{self, CsvTable, Kind, PdfEvent, PdfPages, Picture};
 use crate::{FileContent, modified_at, read_text};
 use git::blame::{self, FileBlame};
 use store::ui_state::UiState;
@@ -42,13 +46,20 @@ enum LspStatus {
 
 enum Load {
     Loading,
+    /// The text is in the editor.
     Ready,
-    /// Can't be edited here (binary, too large, gone).
+    /// An image, shown instead of the editor.
+    Image(Picture),
+    /// The pages of a PDF, shown instead of the editor.
+    Pdf(PdfPages),
+    /// Can't be shown here (binary, too large, gone).
     Unavailable(String),
 }
 
 pub struct EditorView {
     pub path: PathBuf,
+    /// What it is besides text, if anything (an image, a PDF, a CSV file, an SVG drawing).
+    kind: Option<Kind>,
     state: Entity<EditorState>,
     load: Load,
     /// The text as last read or saved, to tell unsaved changes.
@@ -57,7 +68,17 @@ pub struct EditorView {
     modified: Option<SystemTime>,
     /// The file changed on disk while you had unsaved changes.
     changed_on_disk: bool,
+    /// The preview is shown: beside the text (Markdown, SVG), or in its place (CSV).
     preview: bool,
+    /// An SVG's last good drawing, and its own size.
+    svg: Option<(Arc<RenderImage>, gpui_kit::Size<f32>)>,
+    /// Why the text, as it is now, draws nothing.
+    svg_error: Option<String>,
+    /// The text changed since the preview was made.
+    preview_stale: bool,
+    table: Option<Entity<TableState<CsvTable>>>,
+    /// An image shown as large as it is, in a pane that scrolls (otherwise: fitted to the pane).
+    actual_size: bool,
     error: Option<String>,
     focus: FocusHandle,
     /// The value set by a load, whose Change event isn't an edit.
@@ -80,6 +101,9 @@ pub struct EditorView {
     _lsp_open: Task<()>,
     _lsp_listen: Task<()>,
     _lsp_sync: Task<()>,
+    _svg_draw: Task<()>,
+    /// Reads an image or a PDF, and hears the PDF's pages as they're drawn.
+    _preview_load: Task<()>,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -96,6 +120,8 @@ const POLL: Duration = Duration::from_secs(1);
 const BLAME_POLL_TICKS: u32 = 5;
 /// Typing pauses this long before the server gets the text.
 const LSP_SYNC_DELAY: Duration = Duration::from_millis(250);
+/// Typing pauses this long before an SVG is drawn again.
+const SVG_DRAW_DELAY: Duration = Duration::from_millis(300);
 
 pub use ui::languages::language_for;
 
@@ -106,6 +132,8 @@ impl EditorView {
         let subscription = cx.subscribe_in(&state, window, |this, _, event: &InputEvent, _, cx| match event {
             InputEvent::Change => {
                 this.text_changed(cx);
+                this.preview_stale = true;
+                this.refresh_svg(cx);
                 if this.loading_value {
                     return;
                 }
@@ -149,15 +177,24 @@ impl EditorView {
                 }
             }
         });
+        // The GPU forgets the images the tab drew when it closes.
+        let release = cx.on_release(|this: &mut Self, cx| this.release_images(cx));
+        let kind = preview::kind_of(&path);
         let mut this = Self {
             path,
+            kind,
             state,
             load: Load::Loading,
             saved: String::new(),
             dirty: false,
             modified: None,
             changed_on_disk: false,
-            preview: false,
+            preview: matches!(kind, Some(Kind::Svg | Kind::Table)),
+            svg: None,
+            svg_error: None,
+            preview_stale: true,
+            table: None,
+            actual_size: false,
             error: None,
             focus: cx.focus_handle(),
             loading_value: false,
@@ -174,7 +211,9 @@ impl EditorView {
             _lsp_open: Task::ready(()),
             _lsp_listen: Task::ready(()),
             _lsp_sync: Task::ready(()),
-            _subscriptions: vec![subscription, cursor],
+            _svg_draw: Task::ready(()),
+            _preview_load: Task::ready(()),
+            _subscriptions: vec![subscription, cursor, release],
             _poll: poll,
         };
         this.reload(cx);
@@ -189,6 +228,200 @@ impl EditorView {
         language_for(&self.path) == "markdown"
     }
 
+    /// Whether the text has a preview to show (Markdown, CSV, SVG).
+    pub fn has_preview(&self) -> bool {
+        self.is_markdown() || self.kind.is_some_and(Kind::is_text)
+    }
+
+    #[cfg(feature = "headless")]
+    /// What the tab shows: `texte`, `aperçu`, `image 2×1`, `pdf 1 page(s), 1 dessinée(s)`,
+    /// `tableau 3×2`, `svg 24×24`, or why it shows nothing.
+    pub fn shown(&self, cx: &App) -> String {
+        match &self.load {
+            Load::Loading => "chargement".into(),
+            Load::Unavailable(reason) => reason.clone(),
+            Load::Image(p) => format!("image {}×{}", p.width, p.height),
+            Load::Pdf(p) => format!("pdf {} page(s), {} dessinée(s)", p.page_count(), p.drawn()),
+            Load::Ready if !self.preview => "texte".into(),
+            Load::Ready => match self.kind {
+                Some(Kind::Table) => match &self.table {
+                    Some(table) => {
+                        let (columns, rows) = table.read(cx).delegate().size();
+                        format!("tableau {columns}×{rows}")
+                    }
+                    None => "tableau".into(),
+                },
+                Some(Kind::Svg) => match (&self.svg, &self.svg_error) {
+                    (_, Some(error)) => error.clone(),
+                    (Some((_, size)), None) => format!("svg {}×{}", size.width, size.height),
+                    (None, None) => "svg".into(),
+                },
+                _ => "aperçu".into(),
+            },
+        }
+    }
+
+    /// The text: in the editor, or about to go in.
+    fn current_text(&self, cx: &App) -> String {
+        self.pending_text.clone().unwrap_or_else(|| self.state.read(cx).value().to_string())
+    }
+
+    /// Takes what the tab drew out of the GPU's memory.
+    fn release_images(&mut self, cx: &mut App) {
+        match &mut self.load {
+            Load::Image(picture) => cx.drop_image(picture.image.clone(), None),
+            Load::Pdf(pages) => pages.release(cx),
+            _ => {}
+        }
+        if let Some((image, _)) = self.svg.take() {
+            cx.drop_image(image, None);
+        }
+    }
+
+    /// Shows something else, and forgets the images of what was shown.
+    fn set_load(&mut self, load: Load, cx: &mut App) {
+        match &mut self.load {
+            Load::Image(picture) => cx.drop_image(picture.image.clone(), None),
+            Load::Pdf(pages) => pages.release(cx),
+            _ => {}
+        }
+        self.load = load;
+    }
+
+    /// Reads and decodes an image file; the one shown stays until the new one is ready.
+    fn load_image(&mut self, format: ImageFormat, cx: &mut Context<Self>) {
+        let path = self.path.clone();
+        let svg = cx.svg_renderer();
+        self._preview_load = cx.spawn(async move |this, cx| {
+            let (modified, picture) = cx
+                .background_executor()
+                .spawn(async move {
+                    let modified = modified_at(&path);
+                    (modified, preview::read_bytes(&path).and_then(|bytes| preview::decode_image(bytes, format, svg)))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.modified = modified;
+                let load = match picture {
+                    Ok(picture) => Load::Image(picture),
+                    Err(reason) => Load::Unavailable(reason),
+                };
+                this.set_load(load, cx);
+                cx.notify();
+            });
+        });
+    }
+
+    /// Opens a PDF, and hears its pages as they're drawn. Reopened (the file changed), it stays
+    /// where you were in it.
+    fn load_pdf(&mut self, cx: &mut Context<Self>) {
+        let path = self.path.clone();
+        self._preview_load = cx.spawn(async move |this, cx| {
+            let (modified, bytes) =
+                cx.background_executor().spawn(async move { (modified_at(&path), preview::read_bytes(&path)) }).await;
+            let bytes = match bytes {
+                Ok(bytes) => bytes,
+                Err(reason) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.modified = modified;
+                        this.set_load(Load::Unavailable(reason), cx);
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let (renderer, events) = preview::open_pdf(bytes);
+            let mut renderer = Some(renderer);
+            if this.update(cx, |this, _| this.modified = modified).is_err() {
+                return;
+            }
+            while let Ok(event) = events.recv().await {
+                let heard = this.update(cx, |this, cx| {
+                    match event {
+                        PdfEvent::Opened(sizes) => {
+                            if let Some(renderer) = renderer.take() {
+                                let mut pages = PdfPages::new(renderer, sizes);
+                                if let Load::Pdf(previous) = &this.load {
+                                    pages.keep_place(previous);
+                                }
+                                this.set_load(Load::Pdf(pages), cx);
+                            }
+                        }
+                        PdfEvent::Failed(reason) => this.set_load(Load::Unavailable(reason), cx),
+                        PdfEvent::Page { index, width, image } => match &mut this.load {
+                            Load::Pdf(pages) => pages.received(index, width, image, cx),
+                            _ => {
+                                if let Some(image) = image {
+                                    cx.drop_image(image, None);
+                                }
+                            }
+                        },
+                    }
+                    cx.notify();
+                });
+                if heard.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    /// Draws the SVG again from its text, once typing pauses.
+    fn refresh_svg(&mut self, cx: &mut Context<Self>) {
+        if self.kind != Some(Kind::Svg) || !self.preview || !self.preview_stale || !matches!(self.load, Load::Ready) {
+            return;
+        }
+        self.preview_stale = false;
+        let text = self.current_text(cx);
+        let svg = cx.svg_renderer();
+        let first = self.svg.is_none() && self.svg_error.is_none();
+        self._svg_draw = cx.spawn(async move |this, cx| {
+            if !first {
+                cx.background_executor().timer(SVG_DRAW_DELAY).await;
+            }
+            let drawn = cx.background_executor().spawn(async move { preview::draw_svg(&text, &svg) }).await;
+            let _ = this.update(cx, |this, cx| {
+                match drawn {
+                    Ok(drawing) => {
+                        if let Some((old, _)) = this.svg.replace(drawing) {
+                            cx.drop_image(old, None);
+                        }
+                        this.svg_error = None;
+                    }
+                    // While you type, the last good drawing stays.
+                    Err(error) => this.svg_error = Some(error),
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    /// The CSV file as a table, read again if the text changed.
+    fn table_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.preview_stale || self.table.is_none() {
+            self.preview_stale = false;
+            let text = self.current_text(cx);
+            let delegate = CsvTable::new(preview::parse_csv(&text, preview::delimiter(&self.path, &text)));
+            match &self.table {
+                Some(table) => table.update(cx, |table, cx| {
+                    *table.delegate_mut() = delegate;
+                    table.refresh(cx);
+                }),
+                None => {
+                    self.table = Some(cx.new(|cx| TableState::new(delegate, window, cx).col_movable(false)));
+                }
+            }
+        }
+        let Some(table) = &self.table else { return div().into_any_element() };
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .text_size(px(12.5))
+            .child(DataTable::new(table).stripe(true).bordered(false).with_size(ComponentSize::Small))
+            .into_any_element()
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.state.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
@@ -196,6 +429,10 @@ impl EditorView {
 
     /// Puts the cursor on a 1-based line (and column), now or once the file is loaded.
     pub fn go_to(&mut self, line: u32, column: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        // A line is in the text, not in the table.
+        if self.kind == Some(Kind::Table) {
+            self.preview = false;
+        }
         let position = (line.saturating_sub(1), column.unwrap_or(1).saturating_sub(1));
         if matches!(self.load, Load::Ready) && self.pending_text.is_none() {
             self.state.update(cx, |state, cx| {
@@ -266,7 +503,19 @@ impl EditorView {
 
     /// Follows a rename made in the explorer.
     pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let kind = preview::kind_of(&path);
         self.path = path;
+        if kind != self.kind {
+            let was_text = self.kind.is_none_or(Kind::is_text);
+            self.kind = kind;
+            self.preview = matches!(kind, Some(Kind::Svg | Kind::Table));
+            self.preview_stale = true;
+            self.table = None;
+            // Another extension may be another way to show it: read it again.
+            if was_text != kind.is_none_or(Kind::is_text) {
+                self.reload(cx);
+            }
+        }
         self.blame_key = None;
         self.refresh_blame(cx);
         // Another name may be another language, or another project.
@@ -280,6 +529,11 @@ impl EditorView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        match self.kind {
+            Some(Kind::Image(format)) => return self.load_image(format, cx),
+            Some(Kind::Pdf) => return self.load_pdf(cx),
+            _ => {}
+        }
         let path = self.path.clone();
         cx.spawn(async move |this, cx| {
             let content = cx.background_executor().spawn(async move { read_text(&path) }).await;
@@ -292,6 +546,7 @@ impl EditorView {
                         this.saved = content.clone();
                         this.modified = modified;
                         this.pending_text = Some(content);
+                        this.preview_stale = true;
                         Load::Ready
                     }
                     FileContent::Binary => {
@@ -302,6 +557,7 @@ impl EditorView {
                     }
                     FileContent::Missing => Load::Unavailable("Le fichier n’existe plus.".into()),
                 };
+                this.refresh_svg(cx);
                 if this.dirty {
                     this.dirty = false;
                     cx.emit(EditorEvent::DirtyChanged);
@@ -315,7 +571,13 @@ impl EditorView {
     }
 
     fn on_disk_check(&mut self, modified: Option<SystemTime>, cx: &mut Context<Self>) {
-        if modified.is_none() || modified == self.modified || !matches!(self.load, Load::Ready) {
+        let watched = match self.load {
+            Load::Ready | Load::Image(_) | Load::Pdf(_) => true,
+            // An image caught half written reads again once it's whole.
+            Load::Unavailable(_) => self.kind.is_some_and(|k| !k.is_text()) && self.modified.is_some(),
+            Load::Loading => false,
+        };
+        if modified.is_none() || modified == self.modified || !watched {
             return;
         }
         // An agent wrote the file: take its version, unless you were editing it too.
@@ -330,6 +592,10 @@ impl EditorView {
     }
 
     pub fn save(&mut self, cx: &mut Context<Self>) {
+        // An image, a PDF, a binary file: the editor holds none of it, and would write it empty.
+        if !matches!(self.load, Load::Ready) {
+            return;
+        }
         let text = self.state.read(cx).value().to_string();
         match std::fs::write(&self.path, &text) {
             Ok(()) => {
@@ -352,8 +618,9 @@ impl EditorView {
     }
 
     pub fn toggle_preview(&mut self, cx: &mut Context<Self>) {
-        if self.is_markdown() {
+        if self.has_preview() {
             self.preview = !self.preview;
+            self.refresh_svg(cx);
             cx.notify();
         }
     }
@@ -635,6 +902,36 @@ impl EditorView {
     }
 }
 
+impl EditorView {
+    /// The header's word on an image (its size), a PDF (the page on screen) or a table.
+    fn preview_info(&self) -> Option<AnyElement> {
+        let info = match &self.load {
+            Load::Image(p) => format!("{} × {} px · {}", p.width, p.height, preview::human_size(p.bytes)),
+            Load::Pdf(p) => format!("Page {} / {}", p.current_page(), p.page_count()),
+            _ => return None,
+        };
+        Some(div().flex_shrink_0().text_color(theme::faint()).child(info).into_any_element())
+    }
+}
+
+/// A button of the tab's header: an icon and a word, in the accent color while it's on.
+fn header_button(id: &'static str, icon: &str, label: &'static str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .py(px(2.))
+        .rounded_md()
+        .cursor_pointer()
+        .text_color(if on { theme::accent() } else { theme::muted() })
+        .hover(|d| d.bg(theme::panel_2()))
+        .child(icons::icon(icon).size(px(12.)))
+        .child(label)
+}
+
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A loaded text goes into the editor here, where the window is at hand.
@@ -649,11 +946,21 @@ impl Render for EditorView {
             self.state.update(cx, |state, cx| state.set_cursor_position(Position { line, character }, window, cx));
         }
         // Unsaved lines no longer match the saved file's: no blame then.
-        let blamed = (self.blame_on && !self.dirty)
+        let text = matches!(self.load, Load::Ready);
+        // The table has no cursor line to blame.
+        let table_shown = self.preview && self.kind == Some(Kind::Table);
+        let blamed = (text && !table_shown && self.blame_on && !self.dirty)
             .then(|| self.blame.as_ref().and_then(|b| b.at(self.cursor_line)).cloned())
             .flatten();
         let save_key = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+        // What needs the tab itself to draw: the PDF's pages, the table.
+        let drawn = match &mut self.load {
+            Load::Pdf(pages) => Some(pages.element(window, cx)),
+            Load::Ready if self.preview && self.kind == Some(Kind::Table) => Some(self.table_element(window, cx)),
+            _ => None,
+        };
         let body = match &self.load {
+            _ if drawn.is_some() => div().flex().flex_1().min_h_0().children(drawn).into_any_element(),
             Load::Loading => div().flex_1().into_any_element(),
             Load::Unavailable(reason) => {
                 let path = self.path.clone();
@@ -682,10 +989,82 @@ impl Render for EditorView {
                     )
                     .into_any_element()
             }
+            Load::Image(picture) => {
+                let (width, height) = (picture.width as f32, picture.height as f32);
+                if self.actual_size {
+                    div()
+                        .id("image-actual-size")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_scroll()
+                        .bg(theme::panel())
+                        .child(div().p_6().child(img(picture.image.clone()).w(px(width)).h(px(height))))
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .items_center()
+                        .justify_center()
+                        .p_6()
+                        .bg(theme::panel())
+                        .child(preview::fitted(picture.image.clone(), width, height))
+                        .into_any_element()
+                }
+            }
+            // Drawn above.
+            Load::Pdf(_) => div().flex_1().into_any_element(),
             Load::Ready => {
                 let editor =
                     div().flex_1().min_w_0().h_full().child(Editor::new(&self.state).appearance(false).h_full());
-                if self.preview {
+                if self.preview && self.kind == Some(Kind::Svg) {
+                    let drawing = match &self.svg {
+                        // The drawing as large as it is, larger when it's small: it's a vector.
+                        Some((image, size)) => {
+                            let zoom = (480. / size.width.max(size.height)).max(1.);
+                            preview::fitted(image.clone(), size.width * zoom, size.height * zoom).into_any_element()
+                        }
+                        None if self.svg_error.is_some() => div().into_any_element(),
+                        None => preview::drawing().into_any_element(),
+                    };
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .child(editor)
+                        .child(div().w(px(1.)).h_full().bg(theme::line()))
+                        .child(
+                            div()
+                                .id("svg-preview")
+                                .relative()
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .items_center()
+                                .justify_center()
+                                .p_6()
+                                .bg(theme::panel())
+                                .child(drawing)
+                                .when_some(self.svg_error.clone(), |d, error| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .bottom_0()
+                                            .left_0()
+                                            .right_0()
+                                            .px_3()
+                                            .py_1()
+                                            .bg(theme::danger().opacity(0.08))
+                                            .text_size(px(12.))
+                                            .text_color(theme::danger_text())
+                                            .child(error),
+                                    )
+                                }),
+                        )
+                        .into_any_element()
+                } else if self.preview {
                     let text = self.state.read(cx).value().to_string();
                     div()
                         .flex()
@@ -755,6 +1134,7 @@ impl Render for EditorView {
                     )
                     .when(self.dirty, |d| d.child(div().text_color(theme::accent()).child("● non enregistré")))
                     .child(div().flex_1())
+                    .children(self.preview_info())
                     .children(self.lsp_badge(cx))
                     .when_some(blamed, |d, commit| {
                         let tip = if commit.uncommitted() {
@@ -780,29 +1160,61 @@ impl Render for EditorView {
                                 .child(commit.label(SystemTime::now())),
                         )
                     })
-                    .child(
-                        div()
-                            .id("toggle-blame")
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .py(px(2.))
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_color(if self.blame_on { theme::accent() } else { theme::muted() })
-                            .hover(|d| d.bg(theme::panel_2()))
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    "Qui a modifié la ligne du curseur, et quand",
-                                )
-                                .build(window, cx)
-                            })
-                            .child(icons::icon("git-branch").size(px(12.)))
-                            .child("Blame")
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_blame(cx))),
-                    )
-                    .when(self.is_markdown(), |d| {
+                    .when(text && !table_shown, |d| {
+                        d.child(
+                            div()
+                                .id("toggle-blame")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_2()
+                                .py(px(2.))
+                                .rounded_md()
+                                .cursor_pointer()
+                                .text_color(if self.blame_on { theme::accent() } else { theme::muted() })
+                                .hover(|d| d.bg(theme::panel_2()))
+                                .tooltip(|window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        "Qui a modifié la ligne du curseur, et quand",
+                                    )
+                                    .build(window, cx)
+                                })
+                                .child(icons::icon("git-branch").size(px(12.)))
+                                .child("Blame")
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_blame(cx))),
+                        )
+                    })
+                    .when(matches!(self.load, Load::Image(_)), |d| {
+                        let (icon, label, tip) = if self.actual_size {
+                            ("shrink", "Ajuster", "Faire tenir l’image dans l’onglet")
+                        } else {
+                            ("expand", "Taille réelle", "Un pixel de l’image pour un pixel de l’écran")
+                        };
+                        d.child(
+                            header_button("toggle-actual-size", icon, label, self.actual_size)
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.actual_size = !this.actual_size;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(matches!(self.load, Load::Image(_) | Load::Pdf(_)), |d| {
+                        let path = self.path.clone();
+                        d.child(
+                            header_button("open-external-header", "external-link", "Ouvrir", false)
+                                .tooltip(|window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new("Ouvrir avec l’application par défaut")
+                                        .build(window, cx)
+                                })
+                                .on_click(move |_, _, cx| cx.open_url(&format!("file://{}", path.display()))),
+                        )
+                    })
+                    .when(text && self.has_preview(), |d| {
+                        let (icon, label) =
+                            if self.kind == Some(Kind::Table) { ("table", "Tableau") } else { ("eye", "Aperçu") };
                         d.child(
                             div()
                                 .id("toggle-preview")
@@ -815,8 +1227,8 @@ impl Render for EditorView {
                                 .cursor_pointer()
                                 .text_color(if self.preview { theme::accent() } else { theme::muted() })
                                 .hover(|d| d.bg(theme::panel_2()))
-                                .child(icons::icon("eye").size(px(12.)))
-                                .child("Aperçu")
+                                .child(icons::icon(icon).size(px(12.)))
+                                .child(label)
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_preview(cx))),
                         )
                     }),

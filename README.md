@@ -134,7 +134,7 @@ Change de branche, indexe, commite, pousse, récupère, **merge** dans la branch
   <img src="docs/images/editor.png" alt="L'éditeur intégré : le README de boussole en Markdown, avec son aperçu côte à côte et l'explorateur de fichiers" width="49%" />
 </p>
 
-**Rechercher partout** : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste. Et un **éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, le **blame** de la ligne du curseur, et les **serveurs de langue** (LSP) : erreurs soulignées et comptées dans l'en-tête (<kbd>F8</kbd> pour aller à la suivante), description du symbole sous la souris, définition en <kbd>F12</kbd> ou <kbd>Ctrl</kbd>+clic, même dans un autre fichier. rust-analyzer, typescript-language-server, pyright, gopls, clangd, csharp-ls… : celui de ta machine passe en premier, et sinon Capitaine l'installe lui-même dans son dossier, comme Zed (désactivable dans Paramètres → Éditeur).
+**Rechercher partout** : les actions de l'app, tes agents avec leur statut, tes projets et les fichiers du projet, dans une seule liste. Et un **éditeur intégré** : coloration Tree-sitter, rechargement quand un agent modifie le fichier ouvert, aperçu Markdown côte à côte, les **images** et les **PDF** affichés tels quels (rechargés quand un agent les régénère), les **CSV** en tableau triable (séparateur `,` `;` ou tabulation deviné), les **SVG** dessinés à côté de leur texte, le **blame** de la ligne du curseur, et les **serveurs de langue** (LSP) : erreurs soulignées et comptées dans l'en-tête (<kbd>F8</kbd> pour aller à la suivante), description du symbole sous la souris, définition en <kbd>F12</kbd> ou <kbd>Ctrl</kbd>+clic, même dans un autre fichier. rust-analyzer, typescript-language-server, pyright, gopls, clangd, csharp-ls… : celui de ta machine passe en premier, et sinon Capitaine l'installe lui-même dans son dossier, comme Zed (désactivable dans Paramètres → Éditeur).
 
 ### 🎨 Quatre thèmes
 
@@ -252,7 +252,7 @@ Les essentiels : <kbd>⌘</kbd> <kbd>K</kbd> pour **tout chercher**, <kbd>⌘</k
 | Ajouter un projet | <kbd>⌘</kbd> <kbd>O</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> |
 | Barre latérale | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> |
 | Panneau de droite (git, fichiers) | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> |
-| Aperçu Markdown | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> |
+| Aperçu Markdown, CSV, SVG | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> |
 | Paramètres | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
 Sur Windows et Linux, <kbd>Ctrl</kbd> + lettre reste au shell (<kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>Ctrl</kbd> <kbd>R</kbd>…), d'où les raccourcis en <kbd>Ctrl</kbd> <kbd>Shift</kbd>. Le menu de l'application est dans la barre de menus sur macOS, et derrière le bouton ⋯ en haut à droite ailleurs. La liste est aussi dans les **Paramètres**.
