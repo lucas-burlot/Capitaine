@@ -1,6 +1,6 @@
 # On every pull request and push to main: formatting, dependencies (cargo-deny), clippy, the unit
 # tests, and the app driven headlessly through its critical paths against stand-ins for Claude
-# (crates/capitaine/tests).
+# (crates/capitaine/tests). The release workflow runs it too, first: nothing is published when it fails.
 name: CI
 
 on:
@@ -8,6 +8,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 env:
   CARGO_TERM_COLOR: always

@@ -17,7 +17,12 @@ env:
   LINUX_DEPS: clang cmake pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev libvulkan-dev libssl-dev libzstd-dev
 
 jobs:
+  # The same checks as every push (ci.yml), on the tagged commit: a red CI publishes nothing.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   create-release:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
