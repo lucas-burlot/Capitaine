@@ -1,6 +1,6 @@
 [package]
 name = "chat"
-description = "Claude Code en chat : processus claude -p en stream-json, fil de messages, rendu"
+description = "Les agents en chat : Claude Code (claude -p en stream-json) et les agents ACP (Gemini, Codex), fil de messages, rendu"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -50,6 +50,16 @@ impl ChatView {
         self.permissions.len()
     }
 
+    /// The choices an ACP agent offers, as the composer labels them (current value).
+    pub fn acp_choice_names(&self) -> Vec<String> {
+        self.acp_choices().iter().map(|c| c.current_name()).collect()
+    }
+
+    /// Picks `value` for the ACP choice `id`, as the composer's menu does.
+    pub fn pick_acp_choice(&mut self, id: &str, value: &str, cx: &mut Context<Self>) {
+        self.set_acp_choice(id.to_string(), value.to_string(), cx);
+    }
+
     /// How many images each of your messages carries.
     pub fn sent_images(&self) -> Vec<usize> {
         self.fold

@@ -1,5 +1,9 @@
-//! Claude Code as a chat: transcript, pending prompts and composer, in a pane of the workspace.
+//! A coding agent as a chat: transcript, pending prompts and composer, in a pane of the workspace.
+//! Claude Code runs as `claude -p` in stream-json (`process`, `claude`); the other agents speak the
+//! Agent Client Protocol (`acp`, `acp_chat`). Both fold into the same rows, and the interface
+//! branches on what the agent can do (`Capabilities`), never on its name.
 
+pub mod acp;
 pub mod digest;
 mod find;
 // What the end-to-end test and the screenshots tool drive a chat with.
@@ -13,6 +17,7 @@ pub mod mentions;
 pub mod process;
 pub mod tools;
 
+mod acp_chat;
 mod agent;
 mod claude;
 mod messages;
@@ -36,6 +41,7 @@ use agents::status::{AgentChild, AgentSession, AgentState, BlockKind};
 use fold::{ChatFold, ChatImage, ItemKind, Signals, Tone};
 pub use mentions::Terminals;
 use process::{ChatEvent, ChatProcess};
+use store::session::AgentKind;
 use store::settings::AgentSettings;
 
 gpui_kit::actions!(chat, [FindInChat]);
@@ -82,6 +88,8 @@ pub struct Permission {
     pub decision_reason: Option<String>,
     /// Set when a subagent asks.
     pub agent_id: Option<String>,
+    /// Who asks: the agent's name.
+    pub agent: &'static str,
 }
 
 impl Permission {
@@ -92,8 +100,8 @@ impl Permission {
     /// One line for the sidebar and the notification: what Claude is waiting on.
     fn summary(&self) -> String {
         match self.tool_name.as_str() {
-            "AskUserQuestion" => return "Claude te pose une question".into(),
-            "ExitPlanMode" => return "Claude propose un plan".into(),
+            "AskUserQuestion" => return format!("{} te pose une question", self.agent),
+            "ExitPlanMode" => return format!("{} propose un plan", self.agent),
             _ => {}
         }
         let what = self.input.get("command").or_else(|| self.input.get("file_path")).and_then(Value::as_str);
@@ -117,6 +125,24 @@ pub enum ChatViewEvent {
     OpenFile(links::FileTarget),
 }
 
+/// What the chat offers, by what its agent can do.
+#[derive(Clone, Copy, Debug)]
+pub struct Capabilities {
+    /// "Revenir ici": the conversation and the files back to before a message.
+    pub rewind: bool,
+    /// The same conversation goes on in a terminal (chat ↔ terminal).
+    pub terminal: bool,
+    /// Claude's own model, permission mode and effort pickers; the others offer theirs (ACP choices).
+    pub claude_options: bool,
+}
+
+impl Capabilities {
+    pub fn of(kind: AgentKind) -> Self {
+        let claude = kind.is_claude();
+        Self { rewind: claude, terminal: claude, claude_options: claude }
+    }
+}
+
 /// Where the chat starts from.
 pub struct ChatOptions {
     pub cwd: String,
@@ -126,6 +152,9 @@ pub struct ChatOptions {
 }
 
 pub struct ChatView {
+    /// The agent the chat runs.
+    pub kind: AgentKind,
+    pub caps: Capabilities,
     pub cwd: String,
     pub session_id: Option<String>,
     pub status: Status,
@@ -149,6 +178,9 @@ pub struct ChatView {
     /// Claude said its turn is over, though queued messages kept the chat busy.
     idle_seen: bool,
     process: Option<Arc<ChatProcess>>,
+    /// The ACP agent, for the agents other than Claude.
+    acp: Option<Arc<acp::AcpProcess>>,
+    acp_state: acp_chat::AcpChat,
     not_before: Option<Instant>,
     titled: bool,
 
@@ -213,12 +245,14 @@ fn str_field(value: &Value, key: &str) -> Option<String> {
 impl ChatView {
     pub fn new(options: ChatOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let defaults = AgentSettings::load();
+        let kind = options.agent.as_ref().map(|a| a.kind).unwrap_or_default();
+        let name = kind.label();
         let carried = options.agent.as_ref().map(|a| carried_options(&a.args)).unwrap_or_default();
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 12)
                 .submit_on_enter(true)
-                .placeholder("Écris à Claude…  ( / pour les commandes, @ pour un fichier, @diff, @issue… )")
+                .placeholder(format!("Écris à {name}…  ( / pour les commandes, @ pour un fichier, @diff, @issue… )"))
         });
         let mut subscriptions =
             vec![cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -242,6 +276,8 @@ impl ChatView {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
         let mut this = Self {
+            kind,
+            caps: Capabilities::of(kind),
             cwd: options
                 .agent
                 .as_ref()
@@ -268,6 +304,8 @@ impl ChatView {
             capabilities: Vec::new(),
             idle_seen: false,
             process: None,
+            acp: None,
+            acp_state: Default::default(),
             not_before: options.not_before,
             titled: false,
             focus,
@@ -300,13 +338,19 @@ impl ChatView {
             _subscriptions: subscriptions,
             _tasks: Vec::new(),
         };
-        if let Some(id) = session_id {
+        // Claude's conversation is read from its file; an ACP agent reads it back itself (`session/load`).
+        if let Some(id) = session_id.filter(|_| kind.is_claude()) {
             this.load_history(id, cx);
         }
         this
     }
 
-    /// The pane was shown: Claude starts then (restored background tabs stay idle until looked at).
+    /// The agent's name, as the interface says it.
+    pub fn agent_name(&self) -> &'static str {
+        self.kind.label()
+    }
+
+    /// The pane was shown: the agent starts then (restored background tabs stay idle until looked at).
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         if self.unseen_done {
             self.unseen_done = false;

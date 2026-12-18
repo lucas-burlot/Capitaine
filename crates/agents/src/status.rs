@@ -183,6 +183,16 @@ pub struct AgentSession {
     /// When the current state started.
     pub since: Instant,
     pub children: Vec<AgentChild>,
+    /// The agent says what it does (OSC 7501, or a chat). False: only seen running in a terminal
+    /// (an agent that doesn't report), so its state isn't known.
+    pub tracked: bool,
+}
+
+impl AgentSession {
+    /// Its state as the interface says it; an agent that doesn't report is only known to run.
+    pub fn state_text(&self) -> &'static str {
+        if self.tracked { state_label(self.state, self.kind) } else { "Ouvert dans le terminal" }
+    }
 }
 
 /// Applies one report; returns the new session, or None when the agent is gone.
@@ -201,6 +211,7 @@ pub fn apply(session: Option<&AgentSession>, report: &AgentReport, now: Instant)
             progress: report.progress,
             since,
             children: session.map(|s| s.children.clone()).unwrap_or_default(),
+            tracked: true,
         });
     };
 
@@ -212,6 +223,7 @@ pub fn apply(session: Option<&AgentSession>, report: &AgentReport, now: Instant)
         progress: None,
         since: now,
         children: Vec::new(),
+        tracked: true,
     });
     let ReportState::State(state) = report.state else {
         let nested = format!("{id}/");

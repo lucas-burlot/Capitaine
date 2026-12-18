@@ -162,6 +162,10 @@ impl Workspace {
                 // Read again each time it's shown.
                 p.update(cx, |p, cx| p.reload(cx));
             }
+            // The accounts too: an agent may have been installed or signed in since.
+            if page == Page::Settings && self.settings_tab == settings::SettingsTab::Accounts {
+                self.refresh_accounts(cx);
+            }
         }
         cx.notify();
     }
@@ -399,7 +403,7 @@ impl Workspace {
         let entity = cx.entity();
         let front = self.is_front_pane(pane);
         let elapsed = agent.since.elapsed().as_secs();
-        let state = agent_status::state_label(agent.state, agent.kind);
+        let state = agent.state_text();
         let state_line = if agent.state == AgentState::Working && elapsed >= 5 {
             format!("{state} · {}", format_duration(elapsed))
         } else {
@@ -485,7 +489,15 @@ impl Workspace {
                     .gap(px(1.))
                     .child(match self.rename_field(&RenameTarget::Agent(pane_id.clone()), cx) {
                         Some(field) => field,
-                        None => div().truncate().font_weight(FontWeight::MEDIUM).child(title).into_any_element(),
+                        // The agent's mark before its name: Claude, Gemini or Codex at a glance.
+                        None => div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_w_0()
+                            .children(icons::agent_logo(&agent.app).map(|logo| logo.size(px(13.))))
+                            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(title))
+                            .into_any_element(),
                     })
                     .child(div().text_size(px(12.5)).text_color(tone).child(state_line))
                     .when_some(branch, |this, branch| {

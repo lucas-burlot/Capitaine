@@ -58,6 +58,11 @@ path = "tests/fixtures/fake_claude.rs"
 required-features = ["headless"]
 
 [[bin]]
+name = "fake-acp"
+path = "tests/fixtures/fake_acp.rs"
+required-features = ["headless"]
+
+[[bin]]
 name = "fake-agent"
 path = "tests/fixtures/fake_agent.rs"
 required-features = ["headless"]

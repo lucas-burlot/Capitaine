@@ -19,7 +19,7 @@ pub(super) struct Palette {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Command {
     Home,
-    NewAgent,
+    NewAgent(AgentKind),
     NewTerminal,
     Review,
     Skills,
@@ -34,9 +34,11 @@ enum Command {
     Updates,
 }
 
-const COMMANDS: [(&str, Command); 14] = [
+const COMMANDS: [(&str, Command); 16] = [
     ("Accueil", Command::Home),
-    ("Nouvel agent Claude", Command::NewAgent),
+    ("Nouvel agent Claude", Command::NewAgent(AgentKind::Claude)),
+    ("Nouvel agent Gemini", Command::NewAgent(AgentKind::Gemini)),
+    ("Nouvel agent Codex", Command::NewAgent(AgentKind::Codex)),
     ("Nouveau terminal", Command::NewTerminal),
     ("Revue Git du projet", Command::Review),
     ("Skills et agents", Command::Skills),
@@ -55,9 +57,24 @@ const COMMANDS: [(&str, Command); 14] = [
 #[derive(Clone)]
 enum Item {
     Command(&'static str, Command),
-    Agent { pane_id: String, title: String, project: String, state: AgentState, kind: Option<BlockKind> },
-    Project { id: String, name: String },
-    File { project_id: String, path: String },
+    Agent {
+        pane_id: String,
+        title: String,
+        project: String,
+        state: AgentState,
+        kind: Option<BlockKind>,
+        /// Its state as the list says it.
+        label: &'static str,
+        app: String,
+    },
+    Project {
+        id: String,
+        name: String,
+    },
+    File {
+        project_id: String,
+        path: String,
+    },
 }
 
 const FILES_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -158,6 +175,8 @@ impl Workspace {
                             project: project.name.clone(),
                             state: agent.state,
                             kind: agent.kind,
+                            label: agent.state_text(),
+                            app: agent.app.clone(),
                         },
                     ));
                 }
@@ -231,7 +250,7 @@ impl Workspace {
             }
             Item::Command(_, command) => match command {
                 Command::Home => self.go_home(window, cx),
-                Command::NewAgent => self.on_new_agent(&NewAgent, window, cx),
+                Command::NewAgent(kind) => self.new_agent_of(kind, AgentSettings::load().chat, window, cx),
                 Command::NewTerminal => self.on_new_terminal(&NewTerminal, window, cx),
                 Command::Review => self.open_review(window, cx),
                 Command::Skills => self.toggle_page(Page::ClaudeConfig, window, cx),
@@ -268,11 +287,17 @@ impl Workspace {
                         None,
                         "Action".into(),
                     ),
-                    Item::Agent { pane_id, title, project, state, kind } => (
-                        sidebar::status_glyph(&format!("palette-{pane_id}"), *state, *kind),
+                    Item::Agent { pane_id, title, project, state, kind, label, app } => (
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(sidebar::status_glyph(&format!("palette-{pane_id}"), *state, *kind))
+                            .children(icons::agent_logo(app).map(|logo| logo.size(px(13.))))
+                            .into_any_element(),
                         title.clone(),
                         Some(project.clone()),
-                        agent_status::state_label(*state, *kind).to_string(),
+                        label.to_string(),
                     ),
                     Item::Project { name, .. } => {
                         (icons::icon("folder").size(px(14.)).into_any_element(), name.clone(), None, "Projet".into())

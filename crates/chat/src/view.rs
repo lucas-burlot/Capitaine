@@ -204,7 +204,11 @@ impl Render for ChatView {
                             .text_size(px(12.))
                             .text_color(theme::muted())
                             .child(Spinner::new().xsmall().color(theme::working()))
-                            .child(if activity.is_empty() { "Claude travaille…".to_string() } else { activity }),
+                            .child(if activity.is_empty() {
+                                format!("{} travaille…", self.agent_name())
+                            } else {
+                                activity
+                            }),
                     )
                 },
             )

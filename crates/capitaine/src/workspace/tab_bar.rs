@@ -46,19 +46,31 @@ impl Workspace {
                     .items_center()
                     .gap_1()
                     .px_2()
-                    .child(
-                        icon_button("new-agent", "bot", "Nouvel agent Claude")
-                            .on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx))),
-                    )
+                    .child({
+                        let agent = AgentSettings::load().agent;
+                        icon_button("new-agent", "bot", format!("Nouvel agent {}", agent.label()))
+                            .on_click(cx.listener(|this, _, window, cx| this.on_new_agent(&NewAgent, window, cx)))
+                    })
                     .child({
                         let entity = cx.entity();
-                        let chat = AgentSettings::load().chat;
+                        let settings = AgentSettings::load();
+                        let (chat, agent) = (settings.chat, settings.agent);
                         gpui_kit::component::button::Button::new("agent-view")
                             .ghost()
                             .xsmall()
                             .icon(gpui_kit::component::IconName::ChevronDown)
-                            .tooltip("Ouvrir les agents en chat ou en terminal")
-                            .dropdown_menu(move |menu, _, _| {
+                            .tooltip("Choisir l'agent, en chat ou en terminal")
+                            .dropdown_menu(move |mut menu, _, _| {
+                                // Which agent the button starts: Claude, Gemini or Codex.
+                                menu = menu.label("Agent");
+                                for kind in AgentKind::ALL {
+                                    menu = menu.item(
+                                        PopupMenuItem::new(kind.label())
+                                            .checked(agent == kind)
+                                            .on_click(move |_, _, _| AgentSettings::update(|s| s.agent = kind)),
+                                    );
+                                }
+                                menu = menu.separator();
                                 let (e1, e2) = (entity.clone(), entity.clone());
                                 menu.item(PopupMenuItem::new("Nouvel agent en chat").checked(chat).on_click(
                                     move |_, window, cx| {

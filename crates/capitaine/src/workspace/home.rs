@@ -2,6 +2,7 @@
 //! start a new one.
 
 use gpui_kit::component::input::{Textarea, TextareaState};
+use store::session::AgentKind;
 use store::settings::{PERMISSION_MODES, mode_label};
 
 use super::*;
@@ -13,6 +14,8 @@ pub(super) struct Launcher {
     task: Entity<TextareaState>,
     /// The project the agent starts in; the active one when None.
     project: Option<String>,
+    /// The agent to start: the last one picked.
+    agent: AgentKind,
     chat: bool,
     isolated: bool,
     mode: String,
@@ -60,6 +63,7 @@ impl Workspace {
             self.launcher = Some(Launcher {
                 task,
                 project: None,
+                agent: defaults.agent,
                 chat: defaults.chat,
                 isolated: false,
                 mode: defaults.permission_mode.unwrap_or_else(|| "default".into()),
@@ -89,8 +93,9 @@ impl Workspace {
             return;
         };
         let (chat, isolated, mode) = (launcher.chat, launcher.isolated, launcher.mode.clone());
+        let agent = launcher.agent;
         if !isolated {
-            return self.start_agent(&project.id, project.path.clone(), &text, chat, &mode, window, cx);
+            return self.start_agent(&project.id, project.path.clone(), &text, (agent, chat), &mode, window, cx);
         }
         if let Some(l) = self.launcher.as_mut() {
             l.busy = true;
@@ -109,7 +114,7 @@ impl Workspace {
                 match made {
                     Ok(dir) => {
                         let dir = dir.to_string_lossy().into_owned();
-                        this.start_agent(&project.id, dir, &text, chat, &mode, window, cx);
+                        this.start_agent(&project.id, dir, &text, (agent, chat), &mode, window, cx);
                     }
                     Err(error) => {
                         if let Some(l) = this.launcher.as_mut() {
@@ -129,13 +134,13 @@ impl Workspace {
         project_id: &str,
         cwd: String,
         text: &str,
-        chat: bool,
+        (agent, chat): (AgentKind, bool),
         mode: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.active_project = Some(project_id.to_string());
-        self.new_tab(project_id, agent_start(&cwd, text, chat, mode), window, cx);
+        self.new_tab(project_id, agent_start(&cwd, text, chat, mode, agent), window, cx);
         if chat
             && !text.is_empty()
             && let Some(PaneView::Chat(chat)) =
@@ -289,11 +294,17 @@ impl Workspace {
         let entity = cx.entity();
         let mode = launcher.mode.clone();
         let busy = launcher.busy;
+        let agent = launcher.agent;
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Que veux-tu confier à Claude ?"))
+            .child(
+                div()
+                    .text_size(px(22.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Que veux-tu confier à {} ?", agent.label())),
+            )
             .child(
                 div()
                     .flex()
@@ -337,6 +348,27 @@ impl Workspace {
                                     })
                                     .into_any_element()
                             }))
+                            .child(framed({
+                                let e = entity.clone();
+                                menu_chip("launch-agent", format!("Agent : {}", agent.label())).dropdown_menu(move |mut menu, _, _| {
+                                    for kind in AgentKind::ALL {
+                                        let e = e.clone();
+                                        menu = menu.item(PopupMenuItem::new(kind.label()).checked(agent == kind).on_click(
+                                            move |_, _, cx| {
+                                                e.update(cx, |this, cx| {
+                                                    if let Some(l) = this.launcher.as_mut() {
+                                                        l.agent = kind;
+                                                    }
+                                                    AgentSettings::update(|s| s.agent = kind);
+                                                    cx.notify();
+                                                })
+                                            },
+                                        ));
+                                    }
+                                    menu
+                                })
+                                .into_any_element()
+                            }))
                             .child(chip("launch-view", if launcher.chat { "En chat" } else { "Dans un terminal" }, false).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     if let Some(l) = this.launcher.as_mut() {
@@ -345,7 +377,8 @@ impl Workspace {
                                     cx.notify();
                                 }),
                             ))
-                            .child(framed({
+                            // Claude's permission modes; the other agents offer their own modes in the chat.
+                            .when(agent.is_claude(), |d| d.child(framed({
                                 let e = entity.clone();
                                 menu_chip("launch-mode", mode_label(&mode).to_string()).dropdown_menu(move |mut menu, _, _| {
                                     for (value, label, _) in PERMISSION_MODES {
@@ -368,7 +401,7 @@ impl Workspace {
                                     menu
                                 })
                                 .into_any_element()
-                            }))
+                            })))
                             .child(
                                 chip("launch-isolated", "Dans une copie isolée du dépôt", launcher.isolated)
                                     .tooltip(|window, cx| {
@@ -409,7 +442,7 @@ impl Workspace {
         let (text, code) = match &prompt {
             Some(p) if p.question => (p.title.clone(), (!p.detail.is_empty()).then(|| p.detail.clone())),
             Some(p) => (p.title.clone(), (!p.detail.is_empty()).then(|| p.detail.clone())),
-            None => (agent_status::state_label(entry.agent.state, entry.agent.kind).to_string(), message),
+            None => (entry.agent.state_text().to_string(), message),
         };
         let pane_id = entry.pane_id.clone();
         let actions: Vec<AnyElement> = match (&prompt, &entry.chat) {
@@ -541,7 +574,7 @@ impl Workspace {
             .digest
             .as_ref()
             .and_then(|d| d.last_text.clone())
-            .unwrap_or_else(|| agent_status::state_label(entry.agent.state, entry.agent.kind).to_string());
+            .unwrap_or_else(|| entry.agent.state_text().to_string());
         card_row(&entry.pane_id, transparent_black(), theme::line())
             .child(sidebar::status_glyph(&format!("home-{}", entry.pane_id), entry.agent.state, entry.agent.kind))
             .child(self.entry_text(entry, text, None, cx))
@@ -569,9 +602,10 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .gap(px(10.))
                     .min_w_0()
+                    .children(icons::agent_logo(&entry.agent.app).map(|logo| logo.size(px(14.))))
                     .child(
                         div()
                             .truncate()
@@ -677,26 +711,34 @@ pub(super) fn progress(fraction: f32, color: Hsla) -> impl IntoElement {
         .child(div().h_full().rounded_full().bg(color).w(relative(fraction.clamp(0., 1.))))
 }
 
-/// How an agent on `text` starts in `cwd`: a chat (the text is sent once it's open), or Claude in
-/// a terminal with the text as its prompt; in permission `mode`.
-pub(super) fn agent_start(cwd: &str, text: &str, chat: bool, mode: &str) -> PaneStart {
+/// How `kind` on `text` starts in `cwd`: a chat (the text is sent once it's open), or the agent's
+/// command line in a terminal with the text as its prompt; Claude in permission `mode`.
+pub(super) fn agent_start(cwd: &str, text: &str, chat: bool, mode: &str, kind: AgentKind) -> PaneStart {
     let mut args = Vec::new();
-    if mode != "default" {
+    if kind.is_claude() && mode != "default" {
         args.extend(["--permission-mode".to_string(), mode.to_string()]);
     }
     if chat {
         return PaneStart::Chat {
-            agent: Some(SavedAgent { session_id: None, cwd: cwd.to_string(), args }),
+            agent: Some(SavedAgent { kind, session_id: None, cwd: cwd.to_string(), args }),
             not_before: None,
         };
     }
+    let (program, prompt_flag) = match agents::acp::profile(kind) {
+        Some(profile) => (profile.terminal, profile.terminal_prompt),
+        None => ("claude", None),
+    };
     let then = if cfg!(windows) { ";" } else { " &&" };
-    let mut command = format!("cd {}{then} claude", shell_quote(cwd));
+    let mut command = format!("cd {}{then} {program}", shell_quote(cwd));
     for arg in &args {
         command.push(' ');
         command.push_str(&shell_quote(arg));
     }
     if !text.is_empty() {
+        if let Some(flag) = prompt_flag {
+            command.push(' ');
+            command.push_str(flag);
+        }
         command.push(' ');
         command.push_str(&shell_quote(text));
     }

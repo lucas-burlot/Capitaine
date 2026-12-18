@@ -489,7 +489,7 @@ impl GitPanel {
         let send = (failed > 0).then(|| {
             let pr = pr.clone();
             div().flex().pl(px(19.)).child(
-                pill("pr-send-failures", "Envoyer l’échec à Claude", true)
+                pill("pr-send-failures", "Envoyer l’échec à l’agent", true)
                     .child(icons::icon("sparkles").size(px(11.)).text_color(theme::accent()))
                     .on_click(cx.listener(move |this, _, _, cx| this.send_failures(pr.clone(), cx))),
             )
@@ -520,7 +520,7 @@ impl GitPanel {
             .children(comments);
         let send = (pr.comments > 0).then(|| {
             div().flex().pl(px(19.)).child(
-                pill("pr-send-comments", "Envoyer les commentaires à Claude", true)
+                pill("pr-send-comments", "Envoyer les commentaires à l’agent", true)
                     .child(icons::icon("sparkles").size(px(11.)).text_color(theme::accent()))
                     .on_click(cx.listener(move |this, _, _, cx| this.send_comments(pr_clone.clone(), cx))),
             )

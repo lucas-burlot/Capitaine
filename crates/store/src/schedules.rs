@@ -24,6 +24,9 @@ pub struct ScheduledTask {
     pub time: Time,
     /// The days it starts, Monday first.
     pub days: [bool; 7],
+    /// The agent it starts: Claude, Gemini or Codex.
+    #[serde(default, skip_serializing_if = "crate::session::AgentKind::is_claude")]
+    pub agent: crate::session::AgentKind,
     /// In a chat (true) or in a terminal.
     #[serde(default = "yes")]
     pub chat: bool,
@@ -253,6 +256,7 @@ mod tests {
     // 2026-12-14 is a Monday.
     fn task(days: [bool; 7], time: &str, settled: Option<DateTime>) -> ScheduledTask {
         ScheduledTask {
+            agent: Default::default(),
             id: "t".into(),
             name: "Revue du matin".into(),
             project_id: "p".into(),

@@ -272,7 +272,7 @@ impl ChatView {
                 // "Revenir ici", on hover, for the messages the conversation can go back to.
                 let rewind = uuid
                     .clone()
-                    .filter(|_| !matches!(self.status, Status::Working | Status::Starting))
+                    .filter(|_| self.caps.rewind && !matches!(self.status, Status::Working | Status::Starting))
                     .filter(|uuid| self.digest(cx).checkpoints.iter().any(|c| &c.uuid == uuid))
                     .map(|uuid| {
                         div()
@@ -333,7 +333,7 @@ impl ChatView {
                                         .mt_1()
                                         .text_size(px(11.))
                                         .text_color(theme::faint())
-                                        .child("En attente — Claude le lira ensuite"),
+                                        .child(format!("En attente — {} le lira ensuite", self.agent_name())),
                                 )
                             })
                             .when(cancelled, |d| {
@@ -606,12 +606,16 @@ impl ChatView {
             .justify_center()
             .gap_2()
             .child(icons::icon("sparkles").size(px(22.)).text_color(theme::accent()))
-            .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child("Nouvelle conversation avec Claude"))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(format!("Nouvelle conversation avec {}", self.agent_name())))
             .child(div().max_w(px(440.)).text_center().font_family(ui::theme::mono_family()).text_size(px(12.)).text_color(theme::faint()).child(store::paths::tildify(&self.cwd)))
-            .child(div().mt_2().max_w(px(440.)).text_center().text_size(px(12.)).text_color(theme::muted()).child(format!(
-                "/ pour les commandes et skills, @ pour citer un fichier. {} pour passer la conversation dans un terminal.",
-                if cfg!(target_os = "macos") { "⌘⇧M" } else { "Ctrl+Shift+M" }
-            )))
+            .child(div().mt_2().max_w(px(440.)).text_center().text_size(px(12.)).text_color(theme::muted()).child(if self.caps.terminal {
+                format!(
+                    "/ pour les commandes et skills, @ pour citer un fichier. {} pour passer la conversation dans un terminal.",
+                    if cfg!(target_os = "macos") { "⌘⇧M" } else { "Ctrl+Shift+M" }
+                )
+            } else {
+                "/ pour les commandes, @ pour citer un fichier.".to_string()
+            }))
     }
 
     /// A message's Markdown with its file paths linked (kept until the message changes).

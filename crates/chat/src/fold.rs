@@ -13,6 +13,10 @@ use serde_json::{Map, Value};
 
 use ui::text::strip_ansi;
 
+mod acp;
+pub use acp::acp_tool_row;
+pub(crate) use acp::tool_shape as acp_tool_shape_of;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolResult {
     pub text: String,
@@ -121,6 +125,8 @@ pub struct ChatFold {
     partial_json: HashMap<String, String>,
     local_counter: u64,
     replay_seen: bool,
+    /// What ACP updates carry over from one to the next.
+    acp: acp::AcpState,
     rev: u64,
     /// Rows changed since the last `take_changed`.
     changed: bool,

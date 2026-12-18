@@ -70,6 +70,7 @@ impl ChatView {
 
     pub(super) fn send_with(&mut self, text: &str, images: Vec<ChatImage>, cx: &mut Context<Self>) {
         if images.is_empty()
+            && self.caps.claude_options
             && let Some(model) =
                 text.strip_prefix("/model ").map(str::trim).filter(|m| !m.is_empty() && !m.contains(' '))
             && self.status != Status::Working
@@ -189,8 +190,11 @@ impl ChatView {
         }
     }
 
-    /// Hands a message to Claude, starting it first if needed.
+    /// Hands a message to the agent, starting it first if needed.
     fn deliver(&mut self, uuid: String, content: Value, cx: &mut Context<Self>) {
+        if !self.kind.is_claude() {
+            return self.deliver_acp(uuid, content, cx);
+        }
         match &self.process {
             Some(process) if matches!(self.status, Status::Ready | Status::Working) => {
                 self.status = Status::Working;
@@ -264,7 +268,9 @@ impl ChatView {
         if let Some(tool_use) = &permission.tool_use_id {
             response["toolUseID"] = Value::String(tool_use.clone());
         }
-        if let Some(process) = &self.process {
+        if request_id.starts_with("acp:") {
+            self.answer_acp_permission(request_id, &response, cx);
+        } else if let Some(process) = &self.process {
             process.respond(request_id, response);
         }
         self.permissions.retain(|p| p.request_id != request_id);

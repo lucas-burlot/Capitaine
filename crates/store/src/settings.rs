@@ -1,4 +1,4 @@
-//! How new Claude agents open, and the chat's starting options. Remembered across launches
+//! How new agents open, and the chat's starting options. Remembered across launches
 //! (`settings.json`).
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,9 @@ pub struct AgentSettings {
     /// Where `Nouvel agent` opens Claude: false for a terminal (the default), true for a chat.
     #[serde(default)]
     pub chat: bool,
+    /// The agent new agents start with: the last one picked.
+    #[serde(default)]
+    pub agent: crate::session::AgentKind,
     /// Model for new chats; None: Claude's own default.
     #[serde(default)]
     pub model: Option<String>,

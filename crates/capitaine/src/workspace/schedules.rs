@@ -46,6 +46,7 @@ struct Form {
     time: Entity<InputState>,
     project: Option<String>,
     days: [bool; 7],
+    agent: AgentKind,
     chat: bool,
     isolated: bool,
     mode: String,
@@ -123,7 +124,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let start = agent_start(&cwd, &task.prompt, task.chat, &task.mode);
+        let start = agent_start(&cwd, &task.prompt, task.chat, &task.mode, task.agent);
         let pane_id = if show {
             self.active_project = Some(project.id.clone());
             self.new_tab(&project.id, start, window, cx);
@@ -195,6 +196,7 @@ impl Workspace {
             prompt: if example { EXAMPLE_PROMPT.into() } else { String::new() },
             time: jiff::civil::Time::new(8, 30, 0, 0).expect("08:30"),
             days: WEEKDAYS,
+            agent: defaults.agent,
             chat: true,
             isolated: false,
             // A review reads and doesn't write: Plan keeps it from changing anything.
@@ -228,6 +230,7 @@ impl Workspace {
             time,
             project: Some(task.project_id).filter(|p| !p.is_empty()),
             days: task.days,
+            agent: task.agent,
             chat: task.chat,
             isolated: task.isolated,
             mode: task.mode,
@@ -276,6 +279,7 @@ impl Workspace {
             prompt,
             time: time.expect("heure vérifiée"),
             days: form.days,
+            agent: form.agent,
             chat: form.chat,
             isolated: form.isolated,
             mode: form.mode.clone(),
@@ -559,7 +563,11 @@ impl Workspace {
                 .is_none()
                 .then(|| "Son projet n'est plus dans Capitaine : modifie-la pour en choisir un.".to_string())
         });
-        let mut how = vec![if task.chat { "En chat" } else { "Dans un terminal" }, mode_label(&task.mode)];
+        let mut how = vec![task.agent.label(), if task.chat { "En chat" } else { "Dans un terminal" }];
+        // The other agents' modes are their own, picked in the chat.
+        if task.agent.is_claude() {
+            how.push(mode_label(&task.mode));
+        }
         if task.isolated {
             how.push("copie isolée");
         }
@@ -798,25 +806,18 @@ impl Workspace {
                 })
                 .into_any_element()
             }))
-            .child(
-                chip("schedule-view", if form.chat { "En chat" } else { "Dans un terminal" }, false)
-                    .on_click(update(|f| f.chat = !f.chat)),
-            )
             .child(framed({
                 let e = entity.clone();
-                menu_chip("schedule-mode", mode_label(&mode).to_string())
+                let agent = form.agent;
+                menu_chip("schedule-agent", format!("Agent : {}", agent.label()))
                     .dropdown_menu(move |mut menu, _, _| {
-                        for (value, label, _) in PERMISSION_MODES {
-                            // Nobody's there to see what an agent allowed everything does.
-                            if value == "bypassPermissions" {
-                                continue;
-                            }
+                        for kind in AgentKind::ALL {
                             let e = e.clone();
-                            menu = menu.item(PopupMenuItem::new(label).checked(mode == value).on_click(
+                            menu = menu.item(PopupMenuItem::new(kind.label()).checked(agent == kind).on_click(
                                 move |_, _, cx| {
                                     e.update(cx, |this, cx| {
                                         if let Some(form) = this.schedules_page.form.as_mut() {
-                                            form.mode = value.to_string();
+                                            form.agent = kind;
                                         }
                                         cx.notify();
                                     })
@@ -827,6 +828,37 @@ impl Workspace {
                     })
                     .into_any_element()
             }))
+            .child(
+                chip("schedule-view", if form.chat { "En chat" } else { "Dans un terminal" }, false)
+                    .on_click(update(|f| f.chat = !f.chat)),
+            )
+            .when(form.agent.is_claude(), |d| {
+                d.child(framed({
+                    let e = entity.clone();
+                    menu_chip("schedule-mode", mode_label(&mode).to_string())
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (value, label, _) in PERMISSION_MODES {
+                                // Nobody's there to see what an agent allowed everything does.
+                                if value == "bypassPermissions" {
+                                    continue;
+                                }
+                                let e = e.clone();
+                                menu = menu.item(PopupMenuItem::new(label).checked(mode == value).on_click(
+                                    move |_, _, cx| {
+                                        e.update(cx, |this, cx| {
+                                            if let Some(form) = this.schedules_page.form.as_mut() {
+                                                form.mode = value.to_string();
+                                            }
+                                            cx.notify();
+                                        })
+                                    },
+                                ));
+                            }
+                            menu
+                        })
+                        .into_any_element()
+                }))
+            })
             .child(
                 chip("schedule-isolated", "Dans une copie isolée du dépôt", form.isolated)
                     .on_click(update(|f| f.isolated = !f.isolated)),
@@ -840,6 +872,12 @@ impl Workspace {
         // Nobody's there when it starts: an agent that asks waits until you come.
         if form.mode == "default" {
             mode_hint.push_str(" Personne n'est là pour répondre : l'agent t'attendra à chaque action.");
+        }
+        if !form.agent.is_claude() {
+            mode_hint = format!(
+                "{} part dans son mode par défaut : s'il demande une permission, il t'attendra.",
+                form.agent.label()
+            );
         }
         let editing = form.id.clone();
         div()
