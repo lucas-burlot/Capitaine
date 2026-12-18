@@ -22,6 +22,9 @@ gpui-kit.workspace = true
 trash.workspace = true
 uuid.workspace = true
 log.workspace = true
+hayro.workspace = true
+image.workspace = true
+async-channel.workspace = true
 
 [lints]
 workspace = true

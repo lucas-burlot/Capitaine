@@ -263,6 +263,17 @@ impl Workspace {
         self.open_file_at(project_id, path, Some(line), None, window, cx);
     }
 
+    /// Opens a file of a project in an editor tab, as the explorer does.
+    pub fn open_path(
+        &mut self,
+        project_id: &str,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file(project_id, path, window, cx);
+    }
+
     /// Saves the session and the layout now, as quitting does.
     pub fn save_session(&mut self, cx: &mut Context<Self>) {
         self.save_sync(cx);

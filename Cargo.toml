@@ -55,6 +55,8 @@ lsp-types = { version = "0.97", features = ["proposed"] }
 flate2 = "1"
 tar = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# The editor's PDF preview: pages drawn in pure Rust, no system library.
+hayro = "0.10"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

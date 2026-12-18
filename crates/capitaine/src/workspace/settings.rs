@@ -54,7 +54,7 @@ fn shortcut_groups() -> Vec<(&'static str, Vec<Shortcut>)> {
             vec![
                 ("Copier la sélection", Box::new(Copy), Some("Terminal")),
                 ("Coller", Box::new(Paste), Some("Terminal")),
-                ("Aperçu Markdown", Box::new(TogglePreview), Some("FileEditor")),
+                ("Aperçu (Markdown, CSV, SVG)", Box::new(TogglePreview), Some("FileEditor")),
                 ("Aller à la définition (aussi Ctrl+clic)", Box::new(GoToDefinition), Some("FileEditor")),
                 ("Problème suivant du fichier", Box::new(NextProblem), Some("FileEditor")),
             ],

@@ -525,6 +525,68 @@ fn main() {
     run.press("escape");
     let (query, _) = found(&mut run.cx);
     run.check("Échap vide la recherche", ensure(query.is_empty(), || format!("requête restante : « {query} »")));
+
+    // Previews: an image, a CSV file as a table, the pages of a PDF, the drawing of an SVG (outside
+    // the repository: they'd count as changes).
+    let previews = base.join("apercus");
+    std::fs::create_dir_all(&previews).unwrap();
+    std::fs::write(previews.join("pixel.png"), tiny_png()).unwrap();
+    std::fs::write(previews.join("scores.csv"), "nom;score\nAda;12\nBob;9\n").unwrap();
+    std::fs::write(previews.join("doc.pdf"), files::preview::tiny_pdf()).unwrap();
+    std::fs::write(
+        previews.join("rond.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="orange"/></svg>"#,
+    )
+    .unwrap();
+    let shown = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| workspace.read(cx).active_editor().map(|e| e.read(cx).shown(cx))).unwrap_or_default()
+    };
+    for (file, expected, what) in [
+        ("pixel.png", "image 2×2", "une image s’affiche dans son onglet"),
+        ("scores.csv", "tableau 2×2", "un CSV s’affiche en tableau (séparateur ;)"),
+        ("doc.pdf", "pdf 1 page(s), 1 dessinée(s)", "un PDF s’affiche, ses pages dessinées"),
+        ("rond.svg", "svg 24×24", "un SVG s’affiche à côté de son texte"),
+    ] {
+        run.ws(|ws, window, cx| ws.open_path("p1", previews.join(file), window, cx));
+        let ok = run.wait(Duration::from_secs(10), |cx| shown(cx) == expected);
+        let got = shown(&mut run.cx);
+        run.shot(&format!("3-apercu-{file}"));
+        run.check(what, ensure(ok, || format!("attendu « {expected} », montré « {got} »")));
+    }
+    // The zoom of a PDF: + zooms in from the fitted page, Ctrl+0 fits it again.
+    run.ws(|ws, window, cx| ws.open_path("p1", previews.join("doc.pdf"), window, cx));
+    run.settle(Duration::from_millis(300));
+    let zoom = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| workspace.read(cx).active_editor().and_then(|e| e.update(cx, |e, _| e.zoom())))
+    };
+    let fitted = zoom(&mut run.cx);
+    if let Some(editor) = run.read(|ws, _| ws.active_editor()) {
+        run.cx.update(|cx| editor.update(cx, |e, cx| e.zoom_step(true, cx)));
+        run.settle(Duration::from_millis(300));
+        let zoomed = zoom(&mut run.cx);
+        run.shot("3-apercu-zoom");
+        run.ws(|_, window, cx| editor.update(cx, |e, cx| e.focus(window, cx)));
+        run.press("ctrl-0");
+        run.settle(Duration::from_millis(300));
+        let back = zoom(&mut run.cx);
+        run.check(
+            "le zoom d’un PDF grandit avec +, et Ctrl+0 l’ajuste à nouveau",
+            ensure(
+                matches!((fitted, zoomed, back), (Some((a, true)), Some((b, false)), Some((c, true))) if b > a && c == a),
+                || format!("ajusté {fitted:?}, zoomé {zoomed:?}, Ctrl+0 {back:?}"),
+            ),
+        );
+    }
+    // Ctrl+S on an image writes nothing (the editor holds none of it).
+    run.ws(|ws, window, cx| ws.open_path("p1", previews.join("pixel.png"), window, cx));
+    if let Some(editor) = run.read(|ws, _| ws.active_editor()) {
+        run.cx.update(|cx| editor.update(cx, |e, cx| e.save(cx)));
+    }
+    let kept = std::fs::read(previews.join("pixel.png")).is_ok_and(|bytes| bytes == tiny_png());
+    run.check(
+        "enregistrer un onglet d’image ne touche pas au fichier",
+        ensure(kept, || "l’image a été réécrite".into()),
+    );
     run.ws(|ws, _, cx| ws.set_right_panel(true, cx));
 
     run.cx.update(|cx| panel.update(cx, |p, cx| p.start_merge("feat/x", "main", cx)));

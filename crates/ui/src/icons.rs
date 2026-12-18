@@ -53,7 +53,9 @@ gpui_kit::assets::icon_assets!(
         X,
         Check,
         HeartPulse,
-        Bot
+        Bot,
+        Table,
+        Shrink
     ]
 );
 
