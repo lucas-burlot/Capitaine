@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub use store::session::SavedAgent;
+pub use store::session::{AgentKind, SavedAgent};
 
 // Claude may sit under wrappers (npx, a script…); never walk further than this.
 const MAX_DEPTH: usize = 16;
@@ -37,6 +37,16 @@ pub fn has_transcript(session_id: &str) -> bool {
 
 /// Checks a saved agent; None when it can't be relaunched.
 pub fn sanitize(agent: &SavedAgent) -> Option<SavedAgent> {
+    // The other agents (ACP) keep their own session ids and take no command-line options from here.
+    if !agent.kind.is_claude() {
+        let session_id = agent.session_id.clone().filter(|id| crate::acp::is_session_id(id));
+        return store::paths::is_dir(&agent.cwd).then(|| SavedAgent {
+            kind: agent.kind,
+            session_id,
+            cwd: agent.cwd.clone(),
+            args: Vec::new(),
+        });
+    }
     if let Some(id) = &agent.session_id
         && !is_session_id(id)
     {
@@ -47,13 +57,19 @@ pub fn sanitize(agent: &SavedAgent) -> Option<SavedAgent> {
     }
     let mut argv = vec!["claude".to_string()];
     argv.extend(agent.args.iter().cloned());
-    Some(SavedAgent { session_id: agent.session_id.clone(), cwd: agent.cwd.clone(), args: launch_options(&argv) })
+    Some(SavedAgent {
+        kind: agent.kind,
+        session_id: agent.session_id.clone(),
+        cwd: agent.cwd.clone(),
+        args: launch_options(&argv),
+    })
 }
 
 /// The saved agent as it can be relaunched now; one with no conversation on disk restarts fresh.
 pub fn resumable(agent: &SavedAgent) -> Option<SavedAgent> {
     let mut agent = sanitize(agent)?;
-    if agent.session_id.as_deref().is_some_and(|id| !has_transcript(id)) {
+    // Whether an ACP agent still has the conversation is only known by asking it (`session/load`).
+    if agent.kind.is_claude() && agent.session_id.as_deref().is_some_and(|id| !has_transcript(id)) {
         agent.session_id = None;
     }
     Some(agent)
@@ -164,27 +180,40 @@ fn claude_processes() -> Vec<ClaudeProcess> {
 }
 
 #[cfg(target_os = "linux")]
+fn read_process(pid: u32) -> Option<ProcessInfo> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name (field 2) may hold spaces and parentheses; the fields after it are plain.
+    let rest = &stat[stat.rfind(')')? + 2..];
+    let fields: Vec<&str> = rest.split(' ').collect();
+    let args = std::fs::read(format!("/proc/{pid}/cmdline"))
+        .map(|raw| {
+            raw.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+        })
+        .unwrap_or_default();
+    Some(ProcessInfo { ppid: fields.get(1)?.parse().ok()?, start: fields.get(19).map(|s| s.to_string()), args })
+}
+
+#[cfg(target_os = "linux")]
 fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
-    Some(|pid: u32| {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        // The name (field 2) may hold spaces and parentheses; the fields after it are plain.
-        let rest = &stat[stat.rfind(')')? + 2..];
-        let fields: Vec<&str> = rest.split(' ').collect();
-        let args = std::fs::read(format!("/proc/{pid}/cmdline"))
-            .map(|raw| {
-                raw.split(|b| *b == 0)
-                    .filter(|a| !a.is_empty())
-                    .map(|a| String::from_utf8_lossy(a).into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(ProcessInfo { ppid: fields.get(1)?.parse().ok()?, start: fields.get(19).map(|s| s.to_string()), args })
-    })
+    Some(read_process)
+}
+
+/// Every process: pid → (parent, arguments).
+#[cfg(target_os = "linux")]
+fn all_processes() -> HashMap<u32, (u32, Vec<String>)> {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return HashMap::new() };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter_map(|pid| read_process(pid).map(|p| (pid, (p.ppid, p.args))))
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
-fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
-    let output = std::process::Command::new("ps").args(["-A", "-ww", "-o", "pid=,ppid=,args="]).output().ok()?;
+fn all_processes() -> HashMap<u32, (u32, Vec<String>)> {
+    let Ok(output) = std::process::Command::new("ps").args(["-A", "-ww", "-o", "pid=,ppid=,args="]).output() else {
+        return HashMap::new();
+    };
     let mut rows: HashMap<u32, (u32, Vec<String>)> = HashMap::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let mut words = line.split_whitespace();
@@ -195,6 +224,17 @@ fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
         };
         rows.insert(pid, (ppid, words.map(String::from).collect()));
     }
+    rows
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn all_processes() -> HashMap<u32, (u32, Vec<String>)> {
+    HashMap::new()
+}
+
+#[cfg(target_os = "macos")]
+fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
+    let rows = all_processes();
     Some(move |pid: u32| {
         rows.get(&pid).map(|(ppid, args)| ProcessInfo { ppid: *ppid, start: None, args: args.clone() })
     })
@@ -203,6 +243,63 @@ fn process_table() -> Option<impl Fn(u32) -> Option<ProcessInfo>> {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn process_table() -> Option<fn(u32) -> Option<ProcessInfo>> {
     None
+}
+
+/// The agent a command line runs, for the agents that don't report their state in the terminal
+/// (Claude does, by OSC 7501): `gemini`, `codex`, or their npm scripts run by node.
+fn program_agent(args: &[String]) -> Option<AgentKind> {
+    let base = |arg: &String| {
+        let name = arg.rsplit(['/', '\\']).next().unwrap_or(arg).to_lowercase();
+        name.trim_end_matches(".exe").trim_end_matches(".cmd").trim_end_matches(".js").to_string()
+    };
+    let first = base(args.first()?);
+    let named = |name: &str| match name {
+        "gemini" => Some(AgentKind::Gemini),
+        "codex" => Some(AgentKind::Codex),
+        _ => None,
+    };
+    if let Some(kind) = named(&first) {
+        return Some(kind);
+    }
+    if first == "node" || first == "bun" {
+        let script = args.iter().skip(1).find(|a| !a.starts_with('-'))?;
+        let lower = script.to_lowercase();
+        return named(&base(script))
+            .or_else(|| lower.contains("gemini-cli").then_some(AgentKind::Gemini))
+            .or_else(|| lower.contains("@openai/codex").then_some(AgentKind::Codex));
+    }
+    None
+}
+
+/// The agents (other than Claude) running in terminals, keyed by terminal id, for the shells given
+/// as terminal id → shell pid. The one closest to the shell wins.
+pub fn find_programs(shells: &HashMap<String, u32>) -> HashMap<String, AgentKind> {
+    if shells.is_empty() {
+        return HashMap::new();
+    }
+    let table = all_processes();
+    let terminal_of: HashMap<u32, &String> = shells.iter().map(|(t, pid)| (*pid, t)).collect();
+    let mut found: HashMap<String, (AgentKind, usize)> = HashMap::new();
+    for (pid, (ppid, args)) in &table {
+        if terminal_of.contains_key(pid) {
+            continue;
+        }
+        let Some(kind) = program_agent(args) else { continue };
+        let mut parent = *ppid;
+        for depth in 0..MAX_DEPTH {
+            if parent <= 1 {
+                break;
+            }
+            if let Some(terminal) = terminal_of.get(&parent) {
+                if found.get(*terminal).is_none_or(|(_, d)| depth < *d) {
+                    found.insert((*terminal).clone(), (kind, depth));
+                }
+                break;
+            }
+            parent = table.get(&parent).map(|(p, _)| *p).unwrap_or(0);
+        }
+    }
+    found.into_iter().map(|(k, (kind, _))| (k, kind)).collect()
 }
 
 /// Claude sessions, keyed by terminal id, for the shells given as terminal id → shell pid.
@@ -234,6 +331,7 @@ pub fn find_agents(shells: &HashMap<String, u32>) -> HashMap<String, SavedAgent>
                 let closer = found.get(*terminal).is_none_or(|(_, d)| depth < *d);
                 if closer {
                     let agent = SavedAgent {
+                        kind: Default::default(),
                         session_id: Some(claude.session_id.clone()),
                         cwd: claude.cwd.clone(),
                         args: launch_options(&me.args),
@@ -276,8 +374,42 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_agent_programs() {
+        assert_eq!(program_agent(&strings(&["/usr/local/bin/gemini", "-i", "x"])), Some(AgentKind::Gemini));
+        assert_eq!(
+            program_agent(&strings(&["node", "/home/u/.npm/lib/node_modules/@openai/codex/bin/codex.js"])),
+            Some(AgentKind::Codex)
+        );
+        assert_eq!(program_agent(&strings(&["node", "--no-warnings", "/x/bin/gemini"])), Some(AgentKind::Gemini));
+        assert_eq!(program_agent(&strings(&["/bin/zsh"])), None);
+        assert_eq!(program_agent(&strings(&["claude"])), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn finds_an_agent_under_a_shell() {
+        let dir = std::env::temp_dir().join(format!("capitaine-programs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = dir.join("gemini");
+        let _ = std::fs::remove_file(&link);
+        // A shell under another name stands in for the agent (some `sleep`s refuse to).
+        std::os::unix::fs::symlink("/bin/sh", &link).unwrap();
+        // `; true`: the shell stays, its child is the agent.
+        let mut shell = std::process::Command::new("/bin/sh")
+            .args(["-c", &format!("'{}' -c 'sleep 5'; true", link.display())])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let found = find_programs(&HashMap::from([("t".to_string(), shell.id())]));
+        let _ = shell.kill();
+        let _ = shell.wait();
+        assert_eq!(found.get("t"), Some(&AgentKind::Gemini));
+    }
+
+    #[test]
     fn builds_resume_command() {
         let agent = SavedAgent {
+            kind: Default::default(),
             session_id: Some("9827e671-b9e1-4534-a1a9-3dca86c348d9".into()),
             cwd: "/".into(),
             args: strings(&["--model", "opus[1m]"]),

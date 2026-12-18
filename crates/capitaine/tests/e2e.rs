@@ -2,7 +2,8 @@
 //! (tests/fixtures), through the critical paths, driven the way the interface does it:
 //!
 //! 1. agents in terminals: a shell, a split, an agent's status, a notification's click
-//! 2. Claude in a chat: an answer, an image, a permission, the search, the agent in the sidebar
+//! 2. Claude in a chat: an answer, an image, a permission, the search, the agent in the sidebar;
+//!    then an ACP agent (Gemini) in a chat: an answer, its modes, a permission, a restart
 //! 3. files and Git: a file at a line with its blame, the changes, a merge and its follow-up
 //! 4. the session: what was open comes back after a restart, layout included
 //!
@@ -213,6 +214,7 @@ fn main() {
         std::env::set_var("CAPITAINE_DATA_DIR", &data);
         std::env::set_var("CLAUDE_CONFIG_DIR", &claude_config);
         std::env::set_var("CAPITAINE_CLAUDE_BIN", env!("CARGO_BIN_EXE_fake-claude"));
+        std::env::set_var("CAPITAINE_GEMINI_BIN", env!("CARGO_BIN_EXE_fake-acp"));
         std::env::set_var("FAKE_CLAUDE_SLOW_MS", "300");
     }
 
@@ -504,6 +506,100 @@ fn main() {
     run.check("une tâche planifiée ne part qu’une fois par jour", ensure(count == 1, || format!("{count} agents")));
     run.shot("tache-planifiee");
     run.ws(|ws, window, cx| ws.close_panes_named("Revue du matin", window, cx));
+
+    // ---- 2b. An ACP agent in a chat ----------------------------------------------------------------
+    println!("2b. Gemini en chat (ACP)");
+    store::settings::AgentSettings::update(|s| s.agent = store::session::AgentKind::Gemini);
+    run.ws(|ws, window, cx| ws.new_agent(true, window, cx));
+    store::settings::AgentSettings::update(|s| s.agent = Default::default());
+    run.settle(Duration::from_millis(300));
+    let gemini = run.read(|ws, _| ws.active_chat()).expect("chat Gemini");
+    run.cx.update(|cx| gemini.update(cx, |c, cx| c.send("Bonjour Gemini", cx)));
+    let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &gemini).contains("Réponse à : Bonjour Gemini"));
+    let text = transcript(&mut run.cx, &gemini);
+    let name = run.cx.update(|cx| gemini.read(cx).agent_name());
+    run.check(
+        "un chat Gemini (ACP) envoie un message et affiche la réponse et le plan",
+        ensure(ok && name == "Gemini" && text.contains("[TodoWrite]"), || format!("{name} : {text:?}")),
+    );
+    let choices = run.cx.update(|cx| gemini.read(cx).acp_choice_names());
+    run.cx.update(|cx| gemini.update(cx, |c, cx| c.pick_acp_choice("mode", "yolo", cx)));
+    let picked = run.wait(Duration::from_secs(5), |cx| {
+        cx.update(|cx| gemini.read(cx).acp_choice_names()) == ["Tout accepter".to_string()]
+    });
+    run.check(
+        "le chat propose les modes de l’agent, et en change",
+        ensure(choices == ["Demander".to_string()] && picked, || format!("choix : {choices:?}")),
+    );
+    run.shot("2b-chat-gemini");
+
+    run.cx.update(|cx| gemini.update(cx, |c, cx| c.send("Lance les tests", cx)));
+    let asked = run.wait(Duration::from_secs(15), |cx| cx.update(|cx| gemini.read(cx).pending_permissions()) == 1);
+    let answered = run.ws(|ws, _, cx| ws.answer_waiting_from_home(true, cx));
+    let done = run.wait(Duration::from_secs(15), |cx| transcript(cx, &gemini).contains("Les 42 tests passent"));
+    let text = transcript(&mut run.cx, &gemini);
+    run.check(
+        "une demande de permission ACP s’affiche, et l’accord donné depuis l’accueil fait continuer l’agent",
+        ensure(asked && answered && done && text.contains("[Bash]"), || {
+            format!("demande : {asked}, réponse : {answered}, fil : {text:?}")
+        }),
+    );
+    let (app, blocker) = run.cx.update(|cx| {
+        let chat = gemini.read(cx);
+        (chat.agent_session(None).map(|s| s.app).unwrap_or_default(), chat.switch_blocker())
+    });
+    run.check(
+        "la barre latérale nomme l’agent, et sa conversation reste en chat",
+        ensure(app == "gemini" && blocker.is_some(), || format!("app : {app}, bascule : {blocker:?}")),
+    );
+    // Stopped, then written to again: the agent comes back on the same session, without drawing
+    // the conversation read back twice.
+    run.cx.update(|cx| gemini.update(cx, |c, _| c.stop()));
+    run.cx.update(|cx| gemini.update(cx, |c, cx| c.send("Encore", cx)));
+    let ok = run.wait(Duration::from_secs(15), |cx| transcript(cx, &gemini).contains("Réponse à : Encore"));
+    let text = transcript(&mut run.cx, &gemini);
+    run.check(
+        "l’agent relancé reprend sa session sans redessiner l’historique",
+        ensure(ok && !text.contains("Réponse d’hier"), || format!("fil : {text:?}")),
+    );
+    run.ws(|ws, window, cx| ws.close_panes_named("Bonjour Gemini", window, cx));
+
+    // Gemini started in a terminal: it doesn't report its state, so it's found among the terminal's
+    // processes, and listed with its mark.
+    let bin = base.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    // The ACP stand-in under Gemini's name: it waits on its input like the real one.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_fake-acp"), bin.join("gemini")).unwrap();
+    run.ws(|ws, window, cx| ws.open_tab(Some(format!("'{}'", bin.join("gemini").display())), window, cx));
+    let terminal_pane = run.read(|ws, _| ws.active_pane_id()).expect("terminal Gemini");
+    let found = run.wait(Duration::from_secs(15), |cx| {
+        cx.update(|cx| workspace.read(cx).agent_apps())
+            .iter()
+            .any(|(id, app, tracked)| *id == terminal_pane && app == "gemini" && !tracked)
+    });
+    let apps = run.read(|ws, _| ws.agent_apps());
+    run.check(
+        "Gemini lancé dans un terminal apparaît dans la barre latérale, avec son logo",
+        ensure(found, || format!("agents : {apps:?}")),
+    );
+    run.shot("2c-terminal-gemini");
+    run.ws(|ws, window, cx| ws.close_pane_for_test(&terminal_pane, window, cx));
+
+    // Paramètres › Comptes: each agent, installed or not, signed in or not.
+    run.ws(|ws, _, cx| ws.show_accounts(cx));
+    let listed = run.wait(Duration::from_secs(10), |cx| cx.update(|cx| workspace.read(cx).account_rows()).is_some());
+    let rows = run.read(|ws, _| ws.account_rows()).unwrap_or_default();
+    run.shot("2d-comptes");
+    run.ws(|ws, _, cx| ws.show_settings(true, cx));
+    run.settle(Duration::from_millis(200));
+    run.shot("2e-parametres");
+    run.ws(|ws, _, cx| ws.show_settings(false, cx));
+    let names: Vec<&str> = rows.iter().map(|(n, _)| n.as_str()).collect();
+    run.check(
+        "l’onglet Comptes liste Claude, Gemini et Codex, et trouve Claude installé",
+        ensure(listed && names == ["Claude", "Gemini", "Codex"] && rows[0].1, || format!("comptes : {rows:?}")),
+    );
 
     // ---- 3. Files and Git -------------------------------------------------------------------------
     println!("3. Fichiers et Git");

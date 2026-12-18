@@ -18,6 +18,14 @@ impl Workspace {
         }
     }
 
+    /// Selects the project named `name` (the README's demo).
+    pub fn select_project_named(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.projects.list().iter().find(|p| p.name == name).map(|p| p.id.clone()) {
+            self.page = None;
+            self.select_project(&id, window, cx);
+        }
+    }
+
     /// Shows the Skills et agents page (`true`) or the Docker page (the screenshot tool).
     pub fn show_page(&mut self, claude: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_page(if claude { Page::ClaudeConfig } else { Page::Docker }, window, cx);
@@ -88,7 +96,35 @@ impl Workspace {
     /// Shows or hides the Paramètres page (the screenshot tool).
     pub fn show_settings(&mut self, open: bool, cx: &mut Context<Self>) {
         self.page = open.then_some(Page::Settings);
+        self.settings_tab = settings::SettingsTab::General;
         cx.notify();
+    }
+
+    /// Paramètres, on its Comptes tab.
+    pub fn show_accounts(&mut self, cx: &mut Context<Self>) {
+        self.page = Some(Page::Settings);
+        self.show_settings_tab(settings::SettingsTab::Accounts, cx);
+    }
+
+    /// The accounts the Comptes tab lists: (agent, installed), once read.
+    pub fn account_rows(&self) -> Option<Vec<(String, bool)>> {
+        Some(self.accounts.as_ref()?.iter().map(|a| (a.kind.label().to_string(), a.program.is_some())).collect())
+    }
+
+    /// The active project's agents as the sidebar lists them: (pane id, app, reports its state).
+    pub fn agent_apps(&self) -> Vec<(String, String, bool)> {
+        let Some(project) = &self.active_project else { return Vec::new() };
+        self.pane_order
+            .get(project)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.panes.get(id)?.agent.as_ref().map(|a| (id.clone(), a.app.clone(), a.tracked)))
+            .collect()
+    }
+
+    /// Closes a pane, as its close button does.
+    pub fn close_pane_for_test(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_pane(pane_id, window, cx);
     }
 
     /// Opens the quota's detail at the bottom of the sidebar (the screenshot tool).
@@ -283,6 +319,7 @@ impl Workspace {
     /// if saved at `saved_at`.
     pub fn add_schedule(&mut self, name: &str, prompt: &str, time: &str, saved_at: jiff::civil::DateTime) {
         let task = store::schedules::ScheduledTask {
+            agent: Default::default(),
             id: new_id(),
             name: name.into(),
             project_id: self.active_project.clone().unwrap_or_default(),

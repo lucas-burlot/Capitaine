@@ -8,10 +8,52 @@ use std::path::PathBuf;
 use crate::layout::LayoutNode;
 use crate::paths;
 
-/// A Claude Code session that was open in a terminal or a chat, to resume it.
+/// Which coding agent a chat runs. Claude speaks its own stream-json; the others speak the Agent
+/// Client Protocol (ACP). Saved with each chat; an unknown name reads as Claude.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentKind {
+    #[default]
+    Claude,
+    Gemini,
+    Codex,
+}
+
+impl AgentKind {
+    pub const ALL: [AgentKind; 3] = [Self::Claude, Self::Gemini, Self::Codex];
+
+    /// Its name in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Gemini => "Gemini",
+            Self::Codex => "Codex",
+        }
+    }
+
+    pub fn is_claude(&self) -> bool {
+        *self == Self::Claude
+    }
+}
+
+impl<'de> Deserialize<'de> for AgentKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Ok(match name.as_str() {
+            "gemini" => Self::Gemini,
+            "codex" => Self::Codex,
+            _ => Self::Claude,
+        })
+    }
+}
+
+/// A coding agent's session that was open in a terminal or a chat, to resume it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedAgent {
+    /// Claude when absent (files written before the other agents).
+    #[serde(default, skip_serializing_if = "AgentKind::is_claude")]
+    pub kind: AgentKind,
     /// None when Claude was open but the conversation had no message yet: it reopens fresh.
     pub session_id: Option<String>,
     /// Where Claude ran; its conversations are stored per folder.

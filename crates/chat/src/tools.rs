@@ -97,19 +97,19 @@ pub fn display(name: &str, input: &Map<String, Value>, cwd: &str) -> ToolDisplay
     }
 }
 
-/// Permission prompt wording: "Claude veut …".
-pub fn permission_title(name: &str) -> String {
+/// Permission prompt wording: "Claude veut …", with the agent's name.
+pub fn permission_title(name: &str, agent: &str) -> String {
     match name {
-        "Bash" => "Claude veut lancer une commande".into(),
-        "Write" => "Claude veut créer un fichier".into(),
-        "Edit" | "MultiEdit" | "NotebookEdit" => "Claude veut modifier un fichier".into(),
-        "WebFetch" => "Claude veut ouvrir une page web".into(),
-        "WebSearch" => "Claude veut faire une recherche web".into(),
-        "Read" => "Claude veut lire un fichier".into(),
+        "Bash" => format!("{agent} veut lancer une commande"),
+        "Write" => format!("{agent} veut créer un fichier"),
+        "Edit" | "MultiEdit" | "NotebookEdit" => format!("{agent} veut modifier un fichier"),
+        "WebFetch" => format!("{agent} veut ouvrir une page web"),
+        "WebSearch" => format!("{agent} veut faire une recherche web"),
+        "Read" => format!("{agent} veut lire un fichier"),
         _ if name.starts_with("mcp__") => {
-            format!("Claude veut utiliser {}", name.split("__").skip(1).collect::<Vec<_>>().join(" · "))
+            format!("{agent} veut utiliser {}", name.split("__").skip(1).collect::<Vec<_>>().join(" · "))
         }
-        _ => format!("Claude veut utiliser {name}"),
+        _ => format!("{agent} veut utiliser {name}"),
     }
 }
 

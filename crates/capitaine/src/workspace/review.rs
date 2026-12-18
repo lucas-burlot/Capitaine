@@ -200,7 +200,7 @@ impl Workspace {
         }
     }
 
-    /// A new chat in the project, with `text` as its first message.
+    /// A new chat in the project (the default agent), with `text` as its first message.
     pub(super) fn start_chat_with(
         &mut self,
         project_id: &str,
@@ -209,7 +209,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.active_project = Some(project_id.to_string());
-        self.new_tab(project_id, PaneStart::Chat { agent: None, not_before: None }, window, cx);
+        let start = self.chat_start(project_id, AgentSettings::load().agent);
+        self.new_tab(project_id, start, window, cx);
         if let Some(PaneView::Chat(chat)) =
             self.current_tab().and_then(|t| self.panes.get(&t.active_pane)).map(|p| p.view.clone())
         {
@@ -296,7 +297,7 @@ impl Workspace {
                 d.child(
                     button(
                         "review-send",
-                        format!("Envoyer {comments} commentaire{} à Claude", if comments > 1 { "s" } else { "" }),
+                        format!("Envoyer {comments} commentaire{} à l’agent", if comments > 1 { "s" } else { "" }),
                         ButtonTone::Primary,
                     )
                     .h(px(30.))
@@ -307,7 +308,7 @@ impl Workspace {
             })
             .child({
                 let project = project_id.clone();
-                button("review-ask", "Demander une relecture à Claude", ButtonTone::Secondary).h(px(30.)).on_click(
+                button("review-ask", "Demander une relecture à l’agent", ButtonTone::Secondary).h(px(30.)).on_click(
                     cx.listener(move |this, _, window, cx| this.start_chat_with(&project, REVIEW_PROMPT, window, cx)),
                 )
             });
@@ -323,7 +324,7 @@ impl Workspace {
                     "git-branch",
                     "Choisis un fichier à gauche",
                     "Son diff s’affiche ici. Passe sur une ligne et clique + pour la commenter : tes commentaires \
-                     partent ensemble vers Claude, qui reprend le travail.",
+                     partent ensemble vers l’agent du projet, qui reprend le travail.",
                 ))
                 .into_any_element(),
         };

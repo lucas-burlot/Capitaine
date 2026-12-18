@@ -47,7 +47,7 @@ fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-struct Credentials {
+pub(crate) struct Credentials {
     token: String,
     /// Epoch ms.
     expires_at: Option<i64>,
@@ -68,7 +68,7 @@ fn keychain(service: &str) -> Option<String> {
 }
 
 /// Claude Code's OAuth login: macOS Keychain first, then the credentials file it uses elsewhere.
-fn read_credentials() -> Option<Credentials> {
+pub(crate) fn read_credentials() -> Option<Credentials> {
     let dir = std::env::var("CLAUDE_CONFIG_DIR").ok();
     #[cfg(target_os = "macos")]
     {

@@ -26,9 +26,10 @@ impl ChatView {
         self._tasks.push(task);
     }
 
-    /// Starts Claude for the chat if it isn't running.
+    /// Starts the agent for the chat if it isn't running.
     pub fn ensure_started(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.status, Status::Starting | Status::Ready | Status::Working) && self.process.is_some() {
+        let running = self.process.is_some() || self.acp.is_some();
+        if matches!(self.status, Status::Starting | Status::Ready | Status::Working) && running {
             return;
         }
         if self.status == Status::Starting {
@@ -39,6 +40,9 @@ impl ChatView {
         self.error = None;
         cx.emit(ChatViewEvent::StatusChanged);
         cx.notify();
+        if let Some(profile) = self.acp_profile() {
+            return self.start_acp(profile, cx);
+        }
         let options = process::StartOptions {
             cwd: self.cwd.clone(),
             session_id: self.session_id.clone(),
@@ -232,6 +236,7 @@ impl ChatView {
             description: str_field(request, "description"),
             decision_reason: str_field(request, "decision_reason"),
             agent_id: str_field(request, "agent_id"),
+            agent: self.kind.label(),
         });
     }
 
@@ -242,6 +247,10 @@ impl ChatView {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Result<Value, String>, &mut Context<Self>) + 'static,
     ) {
+        // Control requests are Claude's; the other agents have their own requests (`acp_chat`).
+        if !self.kind.is_claude() {
+            return then(self, Err(format!("{} ne le permet pas.", self.kind.label())), cx);
+        }
         if self.process.is_none() {
             self.ensure_started(cx);
         }
@@ -265,6 +274,9 @@ impl ChatView {
     pub fn interrupt(&mut self, cx: &mut Context<Self>) {
         if self.status != Status::Working {
             return;
+        }
+        if !self.kind.is_claude() {
+            return self.interrupt_acp(cx);
         }
         let request = if self.capabilities.iter().any(|c| c == "interrupt_cancel_queued_v1") {
             json!({"subtype": "interrupt", "cancel_queued": true})
@@ -299,11 +311,12 @@ impl ChatView {
         self.ensure_started(cx);
     }
 
-    /// Stops Claude (pane closed or switched to a terminal).
+    /// Stops the agent (pane closed or switched to a terminal).
     pub fn stop(&mut self) {
         if let Some(p) = self.process.take() {
             p.stop();
         }
+        self.stop_acp();
     }
 }
 

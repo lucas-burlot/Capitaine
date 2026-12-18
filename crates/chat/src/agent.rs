@@ -5,12 +5,18 @@ use super::*;
 
 impl ChatView {
     /// Why the pane can't switch to a terminal right now.
-    pub fn switch_blocker(&self) -> Option<&'static str> {
+    pub fn switch_blocker(&self) -> Option<String> {
+        let name = self.kind.label();
+        if !self.caps.terminal {
+            return Some(format!("La conversation avec {name} reste en chat : elle ne passe pas dans un terminal."));
+        }
         if matches!(self.status, Status::Working | Status::Starting) {
-            return Some("Claude travaille : attends la fin de son tour (ou interromps-le) avant de basculer.");
+            return Some(format!(
+                "{name} travaille : attends la fin de son tour (ou interromps-le) avant de basculer."
+            ));
         }
         if !self.permissions.is_empty() {
-            return Some("Claude attend ta réponse : réponds-lui avant de basculer.");
+            return Some(format!("{name} attend ta réponse : réponds-lui avant de basculer."));
         }
         None
     }
@@ -18,6 +24,9 @@ impl ChatView {
     /// What a terminal needs to carry on this conversation (also what the session file keeps).
     pub fn agent(&self) -> SavedAgent {
         let mut args = Vec::new();
+        if !self.caps.claude_options {
+            return SavedAgent { kind: self.kind, session_id: self.session_id.clone(), cwd: self.cwd.clone(), args };
+        }
         if let Some(model) = &self.model {
             args.extend(["--model".to_string(), model.clone()]);
         }
@@ -27,7 +36,7 @@ impl ChatView {
         if let Some(effort) = &self.effort {
             args.extend(["--effort".to_string(), effort.clone()]);
         }
-        SavedAgent { session_id: self.session_id.clone(), cwd: self.cwd.clone(), args }
+        SavedAgent { kind: self.kind, session_id: self.session_id.clone(), cwd: self.cwd.clone(), args }
     }
 
     /// The chat as the sidebar shows agents: like a terminal Claude would report itself. A chat at
@@ -53,13 +62,17 @@ impl ChatView {
             _ => Instant::now(),
         };
         Some(AgentSession {
-            app: "claude-code".into(),
+            app: match self.kind {
+                AgentKind::Claude => "claude-code".into(),
+                other => other.label().to_lowercase(),
+            },
             state,
             kind,
             msg,
             progress: None,
             since,
             children: self.running_subagents(),
+            tracked: true,
         })
     }
 

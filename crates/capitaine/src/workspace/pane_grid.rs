@@ -173,9 +173,13 @@ impl Workspace {
             (None, _, _) => String::new(),
         };
         let (state, kind) = pane.agent.as_ref().map(|a| (a.state, a.kind)).unwrap_or((AgentState::Idle, None));
-        let label = agent_status::state_label(state, kind);
+        let label = pane.agent.as_ref().map(|a| a.state_text()).unwrap_or(agent_status::state_label(state, kind));
         let color = sidebar::state_color(state);
         let chat = pane.view.is_chat();
+        let switchable = match &pane.view {
+            PaneView::Chat(view) => view.read(cx).caps.terminal,
+            PaneView::Terminal(_) => true,
+        };
         let segment = |id: &'static str, text: &'static str, on: bool, cx: &mut Context<Self>| {
             let pane_id = pane_id.clone();
             div()
@@ -243,18 +247,21 @@ impl Workspace {
                     .child(sidebar::status_glyph(&format!("header-{}", pane.id), state, kind))
                     .child(div().min_w_0().truncate().child(label)),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .p(px(2.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_2())
-                    .border_1()
-                    .border_color(theme::line())
-                    .child(segment("view-chat", "Chat", chat, cx))
-                    .child(segment("view-terminal", "Terminal", !chat, cx)),
-            )
+            // A conversation that can't go on in a terminal (an ACP agent's) has no switch.
+            .when(switchable, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .p(px(2.))
+                        .rounded(px(8.))
+                        .bg(theme::panel_2())
+                        .border_1()
+                        .border_color(theme::line())
+                        .child(segment("view-chat", "Chat", chat, cx))
+                        .child(segment("view-terminal", "Terminal", !chat, cx)),
+                )
+            })
             .when(closable, |d| {
                 d.child(icon_button(SharedString::from(format!("pane-close-{close}")), "close", "Fermer").on_click(
                     cx.listener(move |this, _, window, cx| {
@@ -279,7 +286,7 @@ impl Workspace {
                 div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::fg()).child("Capitaine"),
             )
             .child(div().text_size(px(13.)).child(if has_project {
-                "Lance un agent Claude ou ouvre un terminal."
+                "Lance un agent (Claude, Gemini ou Codex) ou ouvre un terminal."
             } else {
                 "Ajoute un projet pour commencer."
             }))

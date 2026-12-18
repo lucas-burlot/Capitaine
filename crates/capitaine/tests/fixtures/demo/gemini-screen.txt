@@ -1,0 +1,11 @@
+[38;5;75m✦[0m [1mGemini CLI[0m [2m· ~/Projets/ancre-api[0m
+
+[2m>[0m Vérifie que les routes de l'API sont à jour avec la spec OpenAPI
+
+[38;5;75m✦[0m Je compare [1mopenapi.yaml[0m aux routes déclarées dans [1mapp/routes.py[0m.
+
+  [38;5;114m✓[0m  ReadFile openapi.yaml
+  [38;5;114m✓[0m  SearchText "@router" in app/
+  [38;5;179m⊷[0m  Shell pytest tests/test_routes.py
+
+[2m⠼ Exécution des tests… (esc pour annuler, 12 s)[0m

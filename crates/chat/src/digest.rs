@@ -163,9 +163,9 @@ impl ChatView {
         let prompt = self.permissions.first().map(|p| PendingPrompt {
             request_id: p.request_id.clone(),
             title: match p.tool_name.as_str() {
-                "AskUserQuestion" => "Claude te pose une question".into(),
-                "ExitPlanMode" => "Claude propose un plan".into(),
-                other => tools::permission_title(other),
+                "AskUserQuestion" => format!("{} te pose une question", p.agent),
+                "ExitPlanMode" => format!("{} propose un plan", p.agent),
+                other => tools::permission_title(other, p.agent),
             },
             detail: match p.tool_name.as_str() {
                 "AskUserQuestion" => p.input["questions"][0]["question"].as_str().unwrap_or_default().to_string(),

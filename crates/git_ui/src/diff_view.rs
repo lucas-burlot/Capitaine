@@ -214,7 +214,7 @@ impl DiffView {
         let id = self.next_comment;
         self.next_comment += 1;
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Ton commentaire pour Claude… (Entrée pour l’enregistrer)")
+            InputState::new(window, cx).placeholder("Ton commentaire pour l’agent… (Entrée pour l’enregistrer)")
         });
         let subscription = cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _, cx| {
             if let InputEvent::PressEnter { .. } = event {

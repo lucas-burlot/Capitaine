@@ -50,11 +50,22 @@ path = "src/main.rs"
 name = "screenshots"
 required-features = ["headless"]
 
+# The README's images (docs/images), from a demo set up from scratch: `cargo run --features headless --bin readme-shots -- docs/images`.
+[[bin]]
+name = "readme-shots"
+path = "src/bin/readme_shots.rs"
+required-features = ["headless"]
+
 # Stand-ins for Claude Code, for the tests and the screenshots: the chat (`claude -p` in stream-json)
 # and the status a terminal Claude reports (OSC 7501).
 [[bin]]
 name = "fake-claude"
 path = "tests/fixtures/fake_claude.rs"
+required-features = ["headless"]
+
+[[bin]]
+name = "fake-acp"
+path = "tests/fixtures/fake_acp.rs"
 required-features = ["headless"]
 
 [[bin]]

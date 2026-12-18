@@ -62,6 +62,13 @@ gpui_kit::assets::icon_assets!(
 
 const LOGO: &[u8] = include_bytes!("../../../assets/icon.svg");
 
+// The agents' marks, one color each (Claude's and OpenAI's from their brand glyphs).
+const AGENT_LOGOS: [(&str, &[u8]); 3] = [
+    ("claude", include_bytes!("../assets/agents/claude.svg")),
+    ("gemini", include_bytes!("../assets/agents/gemini.svg")),
+    ("codex", include_bytes!("../assets/agents/codex.svg")),
+];
+
 /// The kit's default icons, the extra ones above, and the app's logo.
 pub struct Assets;
 
@@ -69,6 +76,11 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
         if path == "capitaine/logo.svg" {
             return Ok(Some(Cow::Borrowed(LOGO)));
+        }
+        if let Some(name) = path.strip_prefix("agents/").and_then(|p| p.strip_suffix(".svg"))
+            && let Some((_, bytes)) = AGENT_LOGOS.iter().find(|(n, _)| *n == name)
+        {
+            return Ok(Some(Cow::Borrowed(bytes)));
         }
         if let Some(name) = path.strip_prefix("file-icons/") {
             return Ok(crate::file_icons::FileIconAssets::get(name).map(|f| f.data));
@@ -97,4 +109,16 @@ pub fn icon(name: &str) -> Svg {
 
 pub fn logo() -> Img {
     img("capitaine/logo.svg").flex_shrink_0()
+}
+
+/// The mark of the agent an app id names (`claude-code`, `gemini`, `codex`), in its color; None for
+/// an agent without one.
+pub fn agent_logo(app: &str) -> Option<Svg> {
+    let (name, color) = match app {
+        "claude-code" | "claude" => ("claude", rgb(0xD97757).into()),
+        "gemini" => ("gemini", rgb(0x4E8CF7).into()),
+        "codex" => ("codex", crate::theme::fg()),
+        _ => return None,
+    };
+    Some(svg().path(SharedString::from(format!("agents/{name}.svg"))).flex_shrink_0().size(px(14.)).text_color(color))
 }

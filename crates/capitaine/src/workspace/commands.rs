@@ -20,9 +20,9 @@ impl Workspace {
         }
     }
 
-    pub(super) fn toast(&mut self, message: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toast(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::WindowExt as _;
-        window.push_notification(message, cx);
+        window.push_notification(SharedString::from(message.to_string()), cx);
     }
 
     pub(super) fn on_close(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {

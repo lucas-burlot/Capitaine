@@ -181,12 +181,13 @@ impl ChatView {
         let selected = self.suggestion.min(suggestions.len().saturating_sub(1));
         let working = self.status == Status::Working;
         let blocked = !self.permissions.is_empty();
+        let name = self.agent_name();
         let placeholder: SharedString = if blocked {
-            "Réponds à Claude ci-dessus, ou écris un message…".into()
+            format!("Réponds à {name} ci-dessus, ou écris un message…").into()
         } else if working {
-            "Claude travaille — ton message sera lu ensuite (Échap pour interrompre)".into()
+            format!("{name} travaille — ton message sera lu ensuite (Échap pour interrompre)").into()
         } else {
-            "Écris à Claude…  ( / pour les commandes, @ pour un fichier, @diff, @issue… )".into()
+            format!("Écris à {name}…  ( / pour les commandes, @ pour un fichier, @diff, @issue… )").into()
         };
         if self.composer_placeholder != placeholder {
             self.composer_placeholder = placeholder.clone();
@@ -256,6 +257,10 @@ impl ChatView {
         let mode = self.permission_mode.clone();
         let effort = self.effort.clone();
         let entity = cx.entity();
+        let claude_options = self.caps.claude_options;
+        // The other agents offer their own choices (mode, model…), drawn the same way.
+        let choices: Vec<crate::acp_chat::AcpChoice> =
+            if claude_options { Vec::new() } else { self.acp_choices().to_vec() };
 
         let toolbar = div()
             .flex()
@@ -281,45 +286,75 @@ impl ChatView {
                     .child(icons::icon("image").size(px(14.)))
                     .on_click(cx.listener(|this, _, window, cx| this.pick_images(window, cx))),
             )
-            .child({
+            .children(choices.into_iter().map(|choice| {
                 let e = entity.clone();
-                Button::new("model").ghost().xsmall().label(model_label).dropdown_menu(move |mut menu, _, _| {
-                    for (value, label) in &models {
-                        let (e, value) = (e.clone(), value.clone());
-                        let checked = value == model_value;
-                        menu =
-                            menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| {
-                                e.update(cx, |this, cx| {
-                                    this.set_model((value != "default").then(|| value.clone()), cx)
-                                });
-                            }));
-                    }
-                    menu
+                let current = choice.current.clone();
+                let id = choice.id.clone();
+                Button::new(SharedString::from(format!("acp-choice-{}", choice.id)))
+                    .ghost()
+                    .xsmall()
+                    .label(choice.current_name())
+                    .tooltip(choice.label.clone())
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (value, name) in &choice.values {
+                            let (e, id, value) = (e.clone(), id.clone(), value.clone());
+                            let checked = value == current;
+                            menu = menu.item(PopupMenuItem::new(name.clone()).checked(checked).on_click(
+                                move |_, _, cx| {
+                                    e.update(cx, |this, cx| this.set_acp_choice(id.clone(), value.clone(), cx));
+                                },
+                            ));
+                        }
+                        menu
+                    })
+            }))
+            .when(claude_options, |d| {
+                d.child({
+                    let e = entity.clone();
+                    Button::new("model").ghost().xsmall().label(model_label).dropdown_menu(move |mut menu, _, _| {
+                        for (value, label) in &models {
+                            let (e, value) = (e.clone(), value.clone());
+                            let checked = value == model_value;
+                            menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(
+                                move |_, _, cx| {
+                                    e.update(cx, |this, cx| {
+                                        this.set_model((value != "default").then(|| value.clone()), cx)
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    })
                 })
             })
-            .child({
-                let e = entity.clone();
-                let current = mode.clone();
-                Button::new("mode").ghost().xsmall().label(mode_label(&mode)).dropdown_menu(move |mut menu, _, _| {
-                    for (value, label, _) in PERMISSION_MODES {
-                        let e = e.clone();
-                        menu =
-                            menu.item(PopupMenuItem::new(label).checked(current == value).on_click(move |_, _, cx| {
-                                e.update(cx, |this, cx| {
-                                    if value == "bypassPermissions" {
-                                        // Asked each time: "Tout autoriser" lets Claude run anything without a word.
-                                        this.confirming_bypass = true;
-                                        cx.notify();
-                                    } else {
-                                        this.set_permission_mode(value, cx);
-                                    }
-                                });
-                            }));
-                    }
-                    menu
+            .when(claude_options, |d| {
+                d.child({
+                    let e = entity.clone();
+                    let current = mode.clone();
+                    Button::new("mode").ghost().xsmall().label(mode_label(&mode)).dropdown_menu(
+                        move |mut menu, _, _| {
+                            for (value, label, _) in PERMISSION_MODES {
+                                let e = e.clone();
+                                menu = menu.item(PopupMenuItem::new(label).checked(current == value).on_click(
+                                    move |_, _, cx| {
+                                        e.update(cx, |this, cx| {
+                                            if value == "bypassPermissions" {
+                                                // Asked each time: "Tout autoriser" lets Claude run anything without a word.
+                                                this.confirming_bypass = true;
+                                                cx.notify();
+                                            } else {
+                                                this.set_permission_mode(value, cx);
+                                            }
+                                        });
+                                    },
+                                ));
+                            }
+                            menu
+                        },
+                    )
                 })
             })
-            .when(!efforts.is_empty(), |d| {
+            .when(claude_options && !efforts.is_empty(), |d| {
                 let e = entity.clone();
                 let current = effort.clone();
                 d.child(

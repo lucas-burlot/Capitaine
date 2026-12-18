@@ -68,7 +68,7 @@ impl ChatView {
 
         let mut card = self.card(
             "shield-alert",
-            tools::permission_title(&permission.tool_name),
+            tools::permission_title(&permission.tool_name, permission.agent),
             permission.agent_id.as_ref().map(|_| "demandé par un sous-agent"),
         );
         card = if let Some(command) = &command {
@@ -167,8 +167,8 @@ impl ChatView {
     }
 
     pub(crate) fn start_refusing(&mut self, request_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Dire à Claude quoi faire à la place (facultatif)"));
+        let placeholder = format!("Dire à {} quoi faire à la place (facultatif)", self.agent_name());
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let id = request_id.to_string();
         let sub = cx.subscribe_in(
             &input,
@@ -198,7 +198,7 @@ impl ChatView {
         let questions: Vec<Value> =
             permission.input.get("questions").and_then(Value::as_array).cloned().unwrap_or_default();
         let request = permission.request_id.clone();
-        let mut card = self.card("circle-question-mark", "Claude te pose une question", None);
+        let mut card = self.card("circle-question-mark", format!("{} te pose une question", self.agent_name()), None);
         let mut complete = true;
         let mut answers = Map::new();
         for (qi, question) in questions.iter().enumerate() {
@@ -359,7 +359,7 @@ impl ChatView {
         };
         let keep_id = request.clone();
         let f2 = feedback.clone();
-        self.card("clipboard-list", "Claude propose un plan", None)
+        self.card("clipboard-list", format!("{} propose un plan", self.agent_name()), None)
             .child(
                 div()
                     .id(SharedString::from(format!("{request}:plan")))

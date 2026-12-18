@@ -426,13 +426,18 @@ impl Workspace {
         self.select_tab(&next, window, cx);
     }
 
-    /// New tab running Claude, as a chat or in a terminal.
+    /// New tab running the agent last picked, as a chat or in a terminal.
     pub fn new_agent(&mut self, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_agent_of(AgentSettings::load().agent, chat, window, cx);
+    }
+
+    /// New tab running `kind`, as a chat or in a terminal.
+    pub fn new_agent_of(&mut self, kind: AgentKind, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.active_project.clone() else { return };
-        let start = if chat {
-            PaneStart::Chat { agent: None, not_before: None }
-        } else {
-            PaneStart::Shell(Some("claude".into()))
+        let start = match (chat, agents::acp::profile(kind)) {
+            (true, _) => self.chat_start(&project, kind),
+            (false, None) => PaneStart::Shell(Some("claude".into())),
+            (false, Some(profile)) => PaneStart::Shell(Some(profile.terminal.into())),
         };
         self.new_tab(&project, start, window, cx);
     }
@@ -445,7 +450,7 @@ impl Workspace {
         let start = match &pane.view {
             PaneView::Chat(chat) => {
                 if let Some(blocker) = chat.read(cx).switch_blocker() {
-                    return self.toast(blocker, window, cx);
+                    return self.toast(&blocker, window, cx);
                 }
                 let agent = chat.update(cx, |chat, _| {
                     chat.stop();
@@ -470,7 +475,8 @@ impl Workspace {
                     claude_sessions::find_agents(&shells).remove(pane_id)
                 });
                 let cwd = session.as_ref().and_then(|s| s.cwd()).unwrap_or(project_path.clone());
-                let agent = found.unwrap_or(SavedAgent { session_id: None, cwd, args: Vec::new() });
+                let agent =
+                    found.unwrap_or(SavedAgent { kind: Default::default(), session_id: None, cwd, args: Vec::new() });
                 // Time for the terminal's Claude to die once its shell is killed, before the chat resumes it.
                 let not_before = agent.session_id.is_some().then(|| Instant::now() + Duration::from_millis(1200));
                 PaneStart::Chat { agent: Some(agent), not_before }
@@ -492,5 +498,56 @@ impl Workspace {
         self.focus_pane(pane_id, window, cx);
         self.schedule_save(cx);
         cx.notify();
+    }
+
+    /// A new chat of `kind` in the project.
+    pub(super) fn chat_start(&self, project_id: &str, kind: AgentKind) -> PaneStart {
+        if kind.is_claude() {
+            return PaneStart::Chat { agent: None, not_before: None };
+        }
+        let cwd = self.projects.get(project_id).map(|p| p.path.clone()).unwrap_or_default();
+        PaneStart::Chat { agent: Some(SavedAgent { kind, session_id: None, cwd, args: Vec::new() }), not_before: None }
+    }
+
+    /// Each terminal's shell pid, for the terminals whose agent doesn't report its state.
+    pub(super) fn terminal_shells(&self, cx: &App) -> HashMap<String, u32> {
+        self.panes
+            .values()
+            .filter(|p| p.agent.as_ref().is_none_or(|a| !a.tracked))
+            .filter_map(|p| match &p.view {
+                PaneView::Terminal(t) => Some((p.id.clone(), t.read(cx).session()?.shell_pid?)),
+                PaneView::Chat(_) => None,
+            })
+            .collect()
+    }
+
+    /// The agents found running in terminals (`find_programs`): listed in the sidebar with their
+    /// mark, their state unknown; gone from it when they exit.
+    pub(super) fn apply_programs(&mut self, found: HashMap<String, AgentKind>, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for pane in self.panes.values_mut() {
+            if !matches!(pane.view, PaneView::Terminal(_)) || pane.agent.as_ref().is_some_and(|a| a.tracked) {
+                continue;
+            }
+            let app = found.get(&pane.id).map(|k| k.label().to_lowercase());
+            let current = pane.agent.as_ref().map(|a| a.app.clone());
+            if app == current {
+                continue;
+            }
+            pane.agent = app.map(|app| AgentSession {
+                app,
+                state: AgentState::Idle,
+                kind: None,
+                msg: None,
+                progress: None,
+                since: Instant::now(),
+                children: Vec::new(),
+                tracked: false,
+            });
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
     }
 }

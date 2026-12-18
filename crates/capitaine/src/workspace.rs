@@ -25,6 +25,7 @@ use git_ui::panel::{GitPanel, GitPanelEvent};
 use pages::{ClaudeConfigPage, DockerPage, PageEvent, UsageFooter};
 use store::layout::{self, LayoutNode, SplitDirection};
 use store::projects::{Project, ProjectStore};
+use store::session::AgentKind;
 use store::session::{self, SavedPane, SavedSession, SavedTab, SavedTerminal, SavedWorkspace};
 use store::settings::AgentSettings;
 use store::ui_state::{UiState, WindowPlace};
@@ -197,6 +198,9 @@ pub struct Workspace {
     usage: Entity<UsageFooter>,
     /// The box at the top of the home screen.
     launcher: Option<home::Launcher>,
+    /// The Paramètres tab shown, and the agents' accounts its Comptes tab lists (read when shown).
+    settings_tab: settings::SettingsTab,
+    accounts: Option<Vec<agents::accounts::Account>>,
     /// The scheduled tasks, and their page's form.
     schedules: store::schedules::Schedules,
     schedules_page: schedules::SchedulesPage,
@@ -243,6 +247,8 @@ const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
 // Screens change without the workspace knowing; this bounds what a crash can lose.
 const SAVE_INTERVAL: Duration = Duration::from_secs(30);
 const BRANCH_POLL: Duration = Duration::from_secs(10);
+/// How often the terminals' processes are looked through for agents that don't report.
+const PROGRAM_POLL: Duration = Duration::from_secs(3);
 const RESTORED_QUIET: Duration = Duration::from_secs(3);
 
 fn new_id() -> String {
@@ -341,6 +347,8 @@ impl Workspace {
             docker_page: None,
             usage: cx.new(UsageFooter::new),
             launcher: None,
+            settings_tab: Default::default(),
+            accounts: None,
             schedules: store::schedules::Schedules::load(),
             schedules_page: Default::default(),
             review_agent: None,
@@ -393,6 +401,18 @@ impl Workspace {
             loop {
                 cx.background_executor().timer(SAVE_INTERVAL).await;
                 if this.update(cx, |this, cx| this.save_now(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+        // The agents that don't report their state (Gemini, Codex) are found in the terminals' processes.
+        this._tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PROGRAM_POLL).await;
+                let Ok(shells) = this.update(cx, |this, cx| this.terminal_shells(cx)) else { break };
+                let found =
+                    cx.background_executor().spawn(async move { claude_sessions::find_programs(&shells) }).await;
+                if this.update(cx, |this, cx| this.apply_programs(found, cx)).is_err() {
                     break;
                 }
             }
