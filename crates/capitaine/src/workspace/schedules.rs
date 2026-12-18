@@ -5,9 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Local, NaiveDateTime};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::switch::Switch;
+use jiff::ZonedDateTime;
+use jiff::civil::DateTime;
 use store::schedules::{self, DAY_LETTERS, EVERY_DAY, ScheduledTask, WEEKDAYS};
 use store::settings::{PERMISSION_MODES, mode_label};
 use ui::widgets::{ButtonTone, badge, button, empty_state, icon_tile, kbd, page_column, page_header, section_label};
@@ -51,8 +52,8 @@ struct Form {
     error: Option<String>,
 }
 
-fn local_now() -> NaiveDateTime {
-    Local::now().naive_local()
+fn local_now() -> DateTime {
+    ZonedDateTime::now().datetime()
 }
 
 impl Workspace {
@@ -70,7 +71,7 @@ impl Workspace {
     }
 
     /// Starts the tasks due at `now`, each once.
-    pub(super) fn run_due_schedules(&mut self, now: NaiveDateTime, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_due_schedules(&mut self, now: DateTime, window: &mut Window, cx: &mut Context<Self>) {
         for task in self.schedules.take_due(now) {
             self.run_schedule(task, false, window, cx);
         }
@@ -192,7 +193,7 @@ impl Workspace {
             name: if example { EXAMPLE_NAME.into() } else { String::new() },
             project_id: self.active_project.clone().unwrap_or_default(),
             prompt: if example { EXAMPLE_PROMPT.into() } else { String::new() },
-            time: chrono::NaiveTime::from_hms_opt(8, 30, 0).expect("08:30"),
+            time: jiff::civil::Time::new(8, 30, 0, 0).expect("08:30"),
             days: WEEKDAYS,
             chat: true,
             isolated: false,
@@ -550,7 +551,7 @@ impl Workspace {
     }
 
     /// A task's card: its name and project, when it starts, what it's told, and its actions.
-    fn render_task(&self, task: &ScheduledTask, now: NaiveDateTime, cx: &mut Context<Self>) -> AnyElement {
+    fn render_task(&self, task: &ScheduledTask, now: DateTime, cx: &mut Context<Self>) -> AnyElement {
         let project = self.projects.get(&task.project_id).map(|p| p.name.clone());
         let busy = self.schedules_page.busy.contains(&task.id);
         let error = self.schedules_page.errors.get(&task.id).cloned().or_else(|| {

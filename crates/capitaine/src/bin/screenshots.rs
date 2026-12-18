@@ -220,7 +220,7 @@ fn main() {
         .unwrap();
     settle(&mut cx, Duration::from_millis(500));
     shot(&mut cx, window, &out, "17c-schedules-form");
-    let saved_at = chrono::Local::now().naive_local();
+    let saved_at = jiff::ZonedDateTime::now().datetime();
     cx.update(|cx| {
         workspace.update(cx, |ws, _| {
             ws.add_schedule(

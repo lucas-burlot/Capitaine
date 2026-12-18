@@ -5,7 +5,8 @@
 //! opens later that day; a day the app never opens is skipped. Saving a task never starts it at
 //! once, even when its time today has passed.
 
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+use jiff::Span;
+use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -20,7 +21,7 @@ pub struct ScheduledTask {
     /// What the agent is told: its first message in a chat, its prompt in a terminal.
     pub prompt: String,
     /// The time of day it starts, local time.
-    pub time: NaiveTime,
+    pub time: Time,
     /// The days it starts, Monday first.
     pub days: [bool; 7],
     /// In a chat (true) or in a terminal.
@@ -37,10 +38,10 @@ pub struct ScheduledTask {
     /// The runs up to this moment are done (or skipped): moved on when it runs, and when it's saved,
     /// so that a time already past today doesn't start it at once.
     #[serde(default)]
-    pub settled_until: Option<NaiveDateTime>,
+    pub settled_until: Option<DateTime>,
     /// When it last started an agent.
     #[serde(default)]
-    pub last_run: Option<NaiveDateTime>,
+    pub last_run: Option<DateTime>,
 }
 
 fn yes() -> bool {
@@ -63,12 +64,12 @@ const DAY_SHORT: [&str; 7] = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 
 impl ScheduledTask {
     /// When it starts on `date`, if it starts that day.
-    pub fn run_on(&self, date: NaiveDate) -> Option<NaiveDateTime> {
-        self.days[date.weekday().num_days_from_monday() as usize].then(|| date.and_time(self.time))
+    pub fn run_on(&self, date: Date) -> Option<DateTime> {
+        self.days[date.weekday().to_monday_zero_offset() as usize].then(|| date.to_datetime(self.time))
     }
 
     /// Whether it should start now: its time today has come and that run isn't done yet.
-    pub fn due(&self, now: NaiveDateTime) -> bool {
+    pub fn due(&self, now: DateTime) -> bool {
         self.enabled
             && self
                 .run_on(now.date())
@@ -77,7 +78,7 @@ impl ScheduledTask {
 
     /// When it starts next: now when it's due, else its next time to come. None when it's off or
     /// has no day.
-    pub fn next_run(&self, now: NaiveDateTime) -> Option<NaiveDateTime> {
+    pub fn next_run(&self, now: DateTime) -> Option<DateTime> {
         if !self.enabled {
             return None;
         }
@@ -85,7 +86,7 @@ impl ScheduledTask {
             return Some(now);
         }
         (0..=7)
-            .filter_map(|d| now.date().checked_add_days(Days::new(d)))
+            .filter_map(|d| now.date().checked_add(Span::new().days(d)).ok())
             .filter_map(|date| self.run_on(date))
             .find(|at| *at > now)
     }
@@ -112,12 +113,12 @@ impl ScheduledTask {
 }
 
 /// `08:30`.
-pub fn format_time(time: NaiveTime) -> String {
+pub fn format_time(time: Time) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
 /// A time as typed: `8:30`, `08:30`, `8h30`, `8 h 30`, `8h`, `8`.
-pub fn parse_time(text: &str) -> Option<NaiveTime> {
+pub fn parse_time(text: &str) -> Option<Time> {
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     let (hours, minutes) = match text.split_once([':', 'h']) {
         Some((h, m)) => (h, if m.is_empty() { "0" } else { m }),
@@ -126,18 +127,18 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
     if hours.is_empty() || hours.len() > 2 || minutes.len() > 2 {
         return None;
     }
-    NaiveTime::from_hms_opt(hours.parse().ok()?, minutes.parse().ok()?, 0)
+    Time::new(hours.parse().ok()?, minutes.parse().ok()?, 0, 0).ok()
 }
 
 /// A moment, said from `now`: "aujourd'hui à 08:30", "demain à 08:30", "lundi à 08:30",
 /// "hier à 08:30", "le 12/12 à 08:30".
-pub fn when_label(at: NaiveDateTime, now: NaiveDateTime) -> String {
-    let days = (at.date() - now.date()).num_days();
+pub fn when_label(at: DateTime, now: DateTime) -> String {
+    let days = at.date().since(now.date()).map(|span| span.get_days()).unwrap_or(i32::MAX);
     let day = match days {
         0 => "aujourd'hui".to_string(),
         1 => "demain".to_string(),
         -1 => "hier".to_string(),
-        2..=6 => DAY_NAMES[at.weekday().num_days_from_monday() as usize].to_string(),
+        2..=6 => DAY_NAMES[at.weekday().to_monday_zero_offset() as usize].to_string(),
         _ => format!("le {:02}/{:02}", at.day(), at.month()),
     };
     format!("{day} à {}", format_time(at.time()))
@@ -183,7 +184,7 @@ impl Schedules {
 
     /// Adds the task, or replaces the one with its id. Its runs up to `now` are settled: saving
     /// never starts it.
-    pub fn put(&mut self, mut task: ScheduledTask, now: NaiveDateTime) {
+    pub fn put(&mut self, mut task: ScheduledTask, now: DateTime) {
         task.settled_until = Some(now);
         match self.tasks.iter_mut().find(|t| t.id == task.id) {
             Some(existing) => *existing = task,
@@ -198,7 +199,7 @@ impl Schedules {
     }
 
     /// Turns a task on or off. Turned back on, the runs it missed while off are skipped.
-    pub fn set_enabled(&mut self, id: &str, enabled: bool, now: NaiveDateTime) {
+    pub fn set_enabled(&mut self, id: &str, enabled: bool, now: DateTime) {
         if let Some(task) = self.tasks.iter_mut().find(|t| t.id == id) {
             task.enabled = enabled;
             task.settled_until = Some(now);
@@ -207,7 +208,7 @@ impl Schedules {
     }
 
     /// The tasks due at `now`, marked as run: each starts once.
-    pub fn take_due(&mut self, now: NaiveDateTime) -> Vec<ScheduledTask> {
+    pub fn take_due(&mut self, now: DateTime) -> Vec<ScheduledTask> {
         let mut due = Vec::new();
         for task in self.tasks.iter_mut().filter(|t| t.due(now)) {
             task.settled_until = Some(now);
@@ -221,7 +222,7 @@ impl Schedules {
     }
 
     /// A task started by hand ("Lancer maintenant"): its last run. Its schedule doesn't change.
-    pub fn mark_run(&mut self, id: &str, now: NaiveDateTime) {
+    pub fn mark_run(&mut self, id: &str, now: DateTime) {
         if let Some(task) = self.tasks.iter_mut().find(|t| t.id == id) {
             task.last_run = Some(now);
             self.save();
@@ -229,7 +230,7 @@ impl Schedules {
     }
 
     /// The task that starts next, and when.
-    pub fn next(&self, now: NaiveDateTime) -> Option<(&ScheduledTask, NaiveDateTime)> {
+    pub fn next(&self, now: DateTime) -> Option<(&ScheduledTask, DateTime)> {
         self.tasks.iter().filter_map(|t| Some((t, t.next_run(now)?))).min_by_key(|(_, at)| *at)
     }
 
@@ -245,12 +246,12 @@ impl Schedules {
 mod tests {
     use super::*;
 
-    fn at(date: &str, time: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M").unwrap()
+    fn at(date: &str, time: &str) -> DateTime {
+        format!("{date}T{time}").parse().unwrap()
     }
 
     // 2026-12-14 is a Monday.
-    fn task(days: [bool; 7], time: &str, settled: Option<NaiveDateTime>) -> ScheduledTask {
+    fn task(days: [bool; 7], time: &str, settled: Option<DateTime>) -> ScheduledTask {
         ScheduledTask {
             id: "t".into(),
             name: "Revue du matin".into(),
@@ -328,7 +329,7 @@ mod tests {
 
     #[test]
     fn times_as_typed() {
-        let t = |h, m| NaiveTime::from_hms_opt(h, m, 0);
+        let t = |h, m| Time::new(h, m, 0, 0).ok();
         assert_eq!(parse_time("8:30"), t(8, 30));
         assert_eq!(parse_time("08:05"), t(8, 5));
         assert_eq!(parse_time("8h30"), t(8, 30));

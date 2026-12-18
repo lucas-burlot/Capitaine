@@ -473,14 +473,15 @@ fn main() {
 
     // A scheduled task whose time has come starts its agent in the background, once.
     let page_before = run.read(|ws, _| (ws.page_open(), ws.active_pane_id()));
-    let today = chrono::Local::now().date_naive();
-    let yesterday = today.pred_opt().expect("hier").and_hms_opt(23, 0, 0).expect("23:00");
+    let today = jiff::ZonedDateTime::now().date();
+    let at = |h, m| today.to_datetime(jiff::civil::Time::new(h, m, 0, 0).expect("heure"));
+    let yesterday = today.yesterday().expect("hier").to_datetime(jiff::civil::Time::new(23, 0, 0, 0).expect("23:00"));
     run.ws(|ws, _, _| ws.add_schedule("Revue du matin", "Fais le point du matin", "08:30", yesterday));
-    let before_time = today.and_hms_opt(8, 29, 0).expect("08:29");
+    let before_time = at(8, 29);
     run.ws(|ws, window, cx| ws.run_schedules_at(before_time, window, cx));
     let early = run.read(|ws, _| ws.chats_named("Revue du matin").len());
     run.check("une tâche planifiée ne part pas avant son heure", ensure(early == 0, || format!("{early} agent(s)")));
-    let at_time = today.and_hms_opt(8, 30, 0).expect("08:30");
+    let at_time = at(8, 30);
     run.ws(|ws, window, cx| ws.run_schedules_at(at_time, window, cx));
     let started = run.read(|ws, _| ws.chats_named("Revue du matin"));
     let ok = started.len() == 1
@@ -497,7 +498,7 @@ fn main() {
         "l’agent planifié part en arrière-plan, sans changer l’onglet affiché",
         ensure(page_before == page_after, || format!("avant : {page_before:?}, après : {page_after:?}")),
     );
-    let later = today.and_hms_opt(17, 0, 0).expect("17:00");
+    let later = at(17, 0);
     run.ws(|ws, window, cx| ws.run_schedules_at(later, window, cx));
     let count = run.read(|ws, _| ws.chats_named("Revue du matin").len());
     run.check("une tâche planifiée ne part qu’une fois par jour", ensure(count == 1, || format!("{count} agents")));

@@ -32,8 +32,8 @@ portable-pty = "0.9"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Scheduled tasks: local time, weekdays.
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+# Scheduled tasks: local time, weekdays (already in the tree through GPUI).
+jiff = { version = "1", features = ["serde"] }
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
 log = "0.4"

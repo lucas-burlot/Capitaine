@@ -281,7 +281,7 @@ impl Workspace {
 
     /// Adds a scheduled task in the active project, in a chat, every day at `time` (`08:30`), as
     /// if saved at `saved_at`.
-    pub fn add_schedule(&mut self, name: &str, prompt: &str, time: &str, saved_at: chrono::NaiveDateTime) {
+    pub fn add_schedule(&mut self, name: &str, prompt: &str, time: &str, saved_at: jiff::civil::DateTime) {
         let task = store::schedules::ScheduledTask {
             id: new_id(),
             name: name.into(),
@@ -300,7 +300,7 @@ impl Workspace {
     }
 
     /// What the timer does at `now`: starts the scheduled tasks that are due.
-    pub fn run_schedules_at(&mut self, now: chrono::NaiveDateTime, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn run_schedules_at(&mut self, now: jiff::civil::DateTime, window: &mut Window, cx: &mut Context<Self>) {
         self.run_due_schedules(now, window, cx);
     }
 

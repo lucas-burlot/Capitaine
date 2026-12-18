@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 dirs.workspace = true
 log.workspace = true
 serde.workspace = true
